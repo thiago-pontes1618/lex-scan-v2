@@ -1,0 +1,6 @@
+{
+  "name": "Lex Scan",
+  "description": "Lex Scan, desenvolvido pela FeJEx Technology, Innovation & Experience: análise qualificada de PDFs nos modos Scan de Normativas Legais, Scan de Artigos e Scan de Livros / Obras, com Resumo em PDF, Mapa Mental em PDF e Mensagem para WhatsApp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

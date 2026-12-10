@@ -1,0 +1,402 @@
+export const APP_PRODUCT_NAME = 'Lex Scan';
+export const FEJEX_BRAND_NAME = 'FeJEx Technology, Innovation & Experience';
+export const APP_SIGNATURE = `${APP_PRODUCT_NAME} — ${FEJEX_BRAND_NAME}`;
+export const FEJEX_SHORT_NAME = 'FeJEx';
+export const FEJEX_LOGO_URL =
+  '/assets/aistudio/WhatsApp_Image_2026-12-05_at_09.30.04_373cee32.jpeg';
+
+// Maximum PDF size supported by the Gemini API (Files API up to 50 MB for PDFs)
+export const MAX_PDF_SIZE_BYTES = 50 * 1024 * 1024;
+export const MAX_PDF_SIZE_LABEL = '50 MB';
+
+export type ThemeMode = 'light' | 'dark';
+
+export type OutputLanguage =
+  | 'auto'
+  | 'pt-BR'
+  | 'en'
+  | 'es'
+  | 'fr'
+  | 'de'
+  | 'it';
+
+export const OUTPUT_LANGUAGES: {
+  id: OutputLanguage;
+  label: string;
+  shortLabel: string;
+  promptDirective: string;
+}[] = [
+  {
+    id: 'pt-BR',
+    label: 'Português (Brasil)',
+    shortLabel: 'Português',
+    promptDirective:
+      'Português do Brasil (pt-BR), com acentuação gráfica completa e redação clara, formal e didática',
+  },
+  {
+    id: 'auto',
+    label: 'Idioma original do documento',
+    shortLabel: 'Idioma do PDF',
+    promptDirective:
+      'o mesmo idioma predominante do documento PDF anexado (mantenha 100% da análise, títulos de seções internas, mapa mental e mensagem de WhatsApp no idioma original do PDF)',
+  },
+  {
+    id: 'en',
+    label: 'English (Inglês)',
+    shortLabel: 'English',
+    promptDirective:
+      'English (clear, precise executive and analytical English)',
+  },
+  {
+    id: 'es',
+    label: 'Español (Espanhol)',
+    shortLabel: 'Español',
+    promptDirective:
+      'Español (claro, preciso y con acentuación ortográfica completa)',
+  },
+  {
+    id: 'fr',
+    label: 'Français (Francês)',
+    shortLabel: 'Français',
+    promptDirective:
+      'Français (clair, rigoureux et avec accents orthographiques complets)',
+  },
+  {
+    id: 'de',
+    label: 'Deutsch (Alemão)',
+    shortLabel: 'Deutsch',
+    promptDirective: 'Deutsch (klar, präzise und fachlich fundiert)',
+  },
+  {
+    id: 'it',
+    label: 'Italiano',
+    shortLabel: 'Italiano',
+    promptDirective:
+      'Italiano (chiaro, preciso e con accentazione corretta)',
+  },
+];
+
+export type PdfExportFormat =
+  | 'summary'
+  | 'mindmap'
+  | 'dashboard'
+  | 'infographic'
+  | 'slides';
+
+export interface AnalysisProgressState {
+  fileName: string;
+  scanMode: ScanMode;
+  outputLanguage: OutputLanguage;
+  percent: number;
+  stageTitle: string;
+  stageDetail: string;
+  statusMessage?: string | null;
+}
+
+export type ScanMode =
+  | 'Scan de Normativas Legais'
+  | 'Scan de Artigos'
+  | 'Scan de Livros / Obras';
+
+export const SCAN_MODES: {
+  id: ScanMode;
+  label: ScanMode;
+  shortLabel: string;
+  description: string;
+  placeholderFocus: string;
+}[] = [
+  {
+    id: 'Scan de Normativas Legais',
+    label: 'Scan de Normativas Legais',
+    shortLabel: 'Normativas Legais',
+    description:
+      'Leis, decretos, resoluções, portarias, regulamentos, editais e atos institucionais',
+    placeholderFocus:
+      'Ex.: Destacar prazos obrigatórios, vedações expressas e atribuições previstas no texto.',
+  },
+  {
+    id: 'Scan de Artigos',
+    label: 'Scan de Artigos',
+    shortLabel: 'Artigos',
+    description:
+      'Artigos científicos, técnicos, acadêmicos, relatórios de pesquisa e ensaios',
+    placeholderFocus:
+      'Ex.: Priorizar tese central, metodologia, principais resultados e aplicações práticas.',
+  },
+  {
+    id: 'Scan de Livros / Obras',
+    label: 'Scan de Livros / Obras',
+    shortLabel: 'Livros / Obras',
+    description:
+      'Livros, manuais, capítulos, guias extensos, apostilas e obras de referência',
+    placeholderFocus:
+      'Ex.: Sintetizar eixos centrais, conceitos-chave, modelos e aprendizados aplicáveis.',
+  },
+];
+
+export type TargetRole =
+  | 'Diretor'
+  | 'Vice-Diretor'
+  | 'Coordenador'
+  | 'Professor'
+  | 'Servidor Administrativo';
+
+export const TARGET_ROLES: {
+  id: TargetRole;
+  label: TargetRole;
+  scope: string;
+}[] = [
+  {
+    id: 'Diretor',
+    label: 'Diretor',
+    scope: 'Gestão institucional, conformidade legal, decisões e prazos oficiais',
+  },
+  {
+    id: 'Vice-Diretor',
+    label: 'Vice-Diretor',
+    scope: 'Articulação operacional, acompanhamento diário e apoio à direção',
+  },
+  {
+    id: 'Coordenador',
+    label: 'Coordenador',
+    scope: 'Acompanhamento pedagógico, formação docente e calendário didático',
+  },
+  {
+    id: 'Professor',
+    label: 'Professor',
+    scope: 'Prática docente, avaliações, registros de classe e rotina pedagógica',
+  },
+  {
+    id: 'Servidor Administrativo',
+    label: 'Servidor Administrativo',
+    scope: 'Secretaria escolar, escrituração, protocolos, prazos e sistemas',
+  },
+];
+
+export type PriorityLevel = 'Alta' | 'Média' | 'Informativa';
+
+export type LegalClassification =
+  | 'Obrigatório'
+  | 'Facultativo'
+  | 'Permitido'
+  | 'Vedado ou Proibido'
+  | 'Condicional'
+  | 'Recomendado'
+  | 'Não especificado';
+
+export const LEGAL_CLASSIFICATIONS: LegalClassification[] = [
+  'Obrigatório',
+  'Vedado ou Proibido',
+  'Condicional',
+  'Facultativo',
+  'Permitido',
+  'Recomendado',
+  'Não especificado',
+];
+
+export type ChecklistTemporality =
+  | 'Imediata'
+  | 'Antes do início do ano letivo'
+  | 'Durante a execução'
+  | 'Acompanhamento contínuo'
+  | 'Quando necessário';
+
+export const CHECKLIST_TEMPORALITIES: ChecklistTemporality[] = [
+  'Imediata',
+  'Antes do início do ano letivo',
+  'Durante a execução',
+  'Acompanhamento contínuo',
+  'Quando necessário',
+];
+
+export interface MindMapBranch {
+  title: string;
+  items: string[];
+}
+
+export interface MindMapData {
+  centralTopic: string;
+  subtitle?: string;
+  branches: MindMapBranch[];
+}
+
+export interface ExecutiveSummaryDetails {
+  normObject: string;
+  appliesTo: string;
+  purpose: string;
+  whatEffectivelyChanges: string;
+  mainDeterminations: string;
+  schoolDecisionsNeeded: string;
+  effectiveDate: string;
+  revokedOrAlteredNorms: string;
+}
+
+export interface LegalDetermination {
+  provision: string;
+  determination: string;
+  classification: LegalClassification;
+  responsible: string;
+  practicalImpact: string;
+  whatToDo: string;
+  conditionsOrExceptions: string;
+}
+
+export interface AgentResponsibility {
+  agent: string;
+  attributions: string;
+  legalBasis: string;
+}
+
+export interface ExpressDeadlineItem {
+  item: string;
+  deadline: string;
+  legalBasis: string;
+}
+
+export interface ConditionalDeadlineItem {
+  item: string;
+  conditionOrRegulation: string;
+  legalBasis: string;
+}
+
+export interface SystemPlatformItem {
+  name: string;
+  usage: string;
+  legalBasis: string;
+}
+
+export interface RequiredRecordItem {
+  document: string;
+  responsible: string;
+  legalBasis: string;
+}
+
+export interface DeadlinesAndSystems {
+  effectiveStart: string;
+  expressDeadlines: ExpressDeadlineItem[];
+  conditionalDeadlines: ConditionalDeadlineItem[];
+  systemsAndPlatforms: SystemPlatformItem[];
+  requiredRecords: RequiredRecordItem[];
+}
+
+export interface CriticalRiskItem {
+  provision: string;
+  riskIdentified: string;
+  safestInterpretation: string;
+  recommendedAction: string;
+}
+
+export interface RelatedNormativeItem {
+  normMentioned: string;
+  relationship: string;
+  whatIsInPdf: string;
+  requiresExternalVerification: boolean;
+  legalBasis: string;
+}
+
+export interface ImplementationChecklistItem {
+  action: string;
+  responsible: string;
+  legalBasis: string;
+  temporality: ChecklistTemporality;
+  deadline: string;
+  complianceEvidence: string;
+}
+
+export interface NormativePriority {
+  urgency: PriorityLevel;
+  whatIsPriority: string;
+  whyForProfile: string;
+  documentReference: string;
+}
+
+export interface RoutineChange {
+  documentProvision: string;
+  technicalInterpretation?: string;
+  practicalGuidance: string;
+  documentReference: string;
+}
+
+export interface RequiredAction {
+  action: string;
+  deadline: string;
+  recordRequired: string;
+  documentReference: string;
+}
+
+export interface AttentionPoint {
+  topic: string;
+  detail: string;
+  isOmissionOrGap: boolean;
+  documentReference: string;
+}
+
+export interface LegalAuditReport {
+  jointReadingNotes: string;
+  preferencePossibilityProhibition: string;
+  instrumentPurposes: string;
+  classificationControlNotes: string;
+  fidelityValidationSummary: string;
+}
+
+export interface NormativeAnalysis {
+  isNormative: true;
+  identification: {
+    documentAnalyzed: string;
+    scanMode?: ScanMode;
+    outputLanguage?: OutputLanguage;
+    targetRole?: TargetRole;
+    qualifiedSummary: string;
+  };
+  mindMap?: MindMapData;
+  executiveSummary?: ExecutiveSummaryDetails;
+  determinationMap?: LegalDetermination[];
+  agentResponsibilities?: AgentResponsibility[];
+  deadlinesAndSystems?: DeadlinesAndSystems;
+  criticalRisks?: CriticalRiskItem[];
+  relatedNormatives?: RelatedNormativeItem[];
+  implementationChecklist?: ImplementationChecklistItem[];
+  legalAudit?: LegalAuditReport;
+  priorities: NormativePriority[];
+  practicalGuidance: {
+    routineChanges: RoutineChange[];
+    actionsAndDeadlines: RequiredAction[];
+    attentionAndGaps: AttentionPoint[];
+  };
+  whatsappMessage: string;
+}
+
+export interface NonNormativeRejection {
+  isNormative: false;
+  detectedDocumentType: string;
+  rejectionReason: string;
+  officialMessage: string;
+}
+
+export type AnalysisOutcome = NormativeAnalysis | NonNormativeRejection;
+
+export interface SavedAnalysisRecord {
+  id: string;
+  fileName: string;
+  fileSize: number;
+  analyzedAt: string;
+  scanMode: ScanMode;
+  outputLanguage?: OutputLanguage;
+  targetRole?: TargetRole;
+  additionalContext?: string;
+  analysis: NormativeAnalysis;
+  completedActions: number[];
+}
+
+export interface AnalysisErrorInfo {
+  stage:
+    | 'leitura_pdf'
+    | 'validacao_arquivo'
+    | 'rede'
+    | 'autenticacao'
+    | 'chamada_gemini'
+    | 'processamento_resposta';
+  stageLabel: string;
+  message: string;
+  technicalDetail?: string;
+}

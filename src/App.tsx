@@ -1,0 +1,1130 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { History, Moon, Plus, Sun } from 'lucide-react';
+import { UploadWorkspace } from './components/UploadWorkspace';
+import { AnalysisSkeleton } from './components/AnalysisSkeleton';
+import { ReportView } from './components/ReportView';
+import { HistoryDrawer } from './components/HistoryDrawer';
+import { FejexLogo } from './components/FejexLogo';
+import { HeaderAnimationSlot } from './components/HeaderAnimationSlot';
+import {
+  APP_PRODUCT_NAME,
+  FEJEX_BRAND_NAME,
+  MAX_PDF_SIZE_LABEL,
+  type AnalysisErrorInfo,
+  type AnalysisOutcome,
+  type AnalysisProgressState,
+  type OutputLanguage,
+  type SavedAnalysisRecord,
+  type ScanMode,
+  type ThemeMode,
+} from './types/normative';
+import {
+  clearLocalSessionCache,
+  getOrCreateLocalSession,
+  loadSavedHistory,
+  loadUserPreferences,
+  MAX_SAVED_RECORDS,
+  saveHistory,
+  saveUserPreferences,
+  type LocalSessionInfo,
+} from './utils/sessionCache';
+import { formatFileSize } from './utils/formatters';
+
+interface XhrUploadResult {
+  status: number;
+  statusText: string;
+  responseText: string;
+  contentType: string;
+  cacheControl: string;
+}
+
+function postFormDataWithProgress(
+  url: string,
+  formData: FormData,
+  signal: AbortSignal,
+  onUploadProgress: (loaded: number, total: number) => void
+): Promise<XhrUploadResult> {
+  return new Promise<XhrUploadResult>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+
+    const onAbort = () => {
+      xhr.abort();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && evt.total > 0) {
+        onUploadProgress(evt.loaded, evt.total);
+      }
+    };
+
+    xhr.onload = () => {
+      signal.removeEventListener('abort', onAbort);
+      resolve({
+        status: xhr.status,
+        statusText: xhr.statusText || '',
+        responseText: xhr.responseText || '',
+        contentType: xhr.getResponseHeader('content-type') || 'desconhecido',
+        cacheControl: xhr.getResponseHeader('cache-control') || '',
+      });
+    };
+
+    xhr.onerror = () => {
+      signal.removeEventListener('abort', onAbort);
+      reject(new TypeError('Failed to fetch'));
+    };
+
+    xhr.ontimeout = () => {
+      signal.removeEventListener('abort', onAbort);
+      reject(new TypeError('Tempo limite de conexão excedido no envio do PDF.'));
+    };
+
+    xhr.send(formData);
+  });
+}
+
+const PROCESSING_STAGES: { percent: number; title: string; detail: string }[] = [
+  {
+    percent: 48,
+    title: 'Lendo o documento PDF no servidor',
+    detail: 'Extraindo e validando o conteúdo integral enviado...',
+  },
+  {
+    percent: 60,
+    title: 'Analisando conteúdo e referências',
+    detail: 'Identificando pontos-chave, estrutura e evidências do documento...',
+  },
+  {
+    percent: 74,
+    title: 'Estruturando Resumo em até 3 páginas',
+    detail: 'Calibrando síntese qualificada fiel ao porte e complexidade do PDF...',
+  },
+  {
+    percent: 84,
+    title: 'Organizando Mapa Mental, Dashboard, Infográfico e Slides',
+    detail: 'Preparando os ramos temáticos, indicadores e sequência visual...',
+  },
+  {
+    percent: 91,
+    title: 'Finalizando entregáveis e mensagem de WhatsApp',
+    detail: 'Aplicando verificação de fidelidade e limpeza contra LaTeX...',
+  },
+];
+
+export default function App() {
+  const [localSession, setLocalSession] = useState<LocalSessionInfo>(() =>
+    getOrCreateLocalSession()
+  );
+
+  const initialPrefsRef = useRef(loadUserPreferences());
+  const [theme, setTheme] = useState<ThemeMode>(initialPrefsRef.current.theme);
+  const [scanMode, setScanMode] = useState<ScanMode>(
+    initialPrefsRef.current.scanMode
+  );
+  const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>(
+    initialPrefsRef.current.outputLanguage
+  );
+
+  const [history, setHistory] = useState<SavedAnalysisRecord[]>(() =>
+    loadSavedHistory()
+  );
+  const [activeRecordId, setActiveRecordId] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [additionalContext, setAdditionalContext] = useState('');
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [progressState, setProgressState] =
+    useState<AnalysisProgressState | null>(null);
+  const [errorInfo, setErrorInfo] = useState<AnalysisErrorInfo | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [workspaceResetKey, setWorkspaceResetKey] = useState(0);
+
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const analysisRequestIdRef = useRef(0);
+  const processingTickerRef = useRef<number | null>(null);
+
+  const stopProcessingTicker = useCallback(() => {
+    if (processingTickerRef.current !== null) {
+      window.clearInterval(processingTickerRef.current);
+      processingTickerRef.current = null;
+    }
+  }, []);
+
+  const cancelInFlightAnalysis = useCallback(() => {
+    analysisRequestIdRef.current += 1;
+    stopProcessingTicker();
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setIsAnalyzing(false);
+    setProgressState(null);
+  }, [stopProcessingTicker]);
+
+  // Apply light/dark theme class on <html> and persist preferences in browser cache
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+      root.style.colorScheme = 'dark';
+    } else {
+      root.classList.remove('dark');
+      root.style.colorScheme = 'light';
+    }
+    saveUserPreferences({ theme, outputLanguage, scanMode });
+  }, [theme, outputLanguage, scanMode]);
+
+  useEffect(() => {
+    saveHistory(history);
+  }, [history]);
+
+  useEffect(() => {
+    return () => {
+      stopProcessingTicker();
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
+  }, [stopProcessingTicker]);
+
+  const activeRecord =
+    history.find((item) => item.id === activeRecordId) ?? null;
+
+  const handleToggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  const handleClearErrors = useCallback(() => {
+    setErrorInfo(null);
+  }, []);
+
+  const handleSelectFile = useCallback(
+    (file: File | null) => {
+      cancelInFlightAnalysis();
+      setSelectedFile(file);
+      setErrorInfo(null);
+    },
+    [cancelInFlightAnalysis]
+  );
+
+  const handleClearCache = useCallback(() => {
+    cancelInFlightAnalysis();
+    const freshSession = clearLocalSessionCache({ keepTheme: true });
+    setLocalSession(freshSession);
+    setHistory([]);
+    setActiveRecordId(null);
+    setSelectedFile(null);
+    setAdditionalContext('');
+    setOutputLanguage('pt-BR');
+    setScanMode('Scan de Normativas Legais');
+    setErrorInfo(null);
+    setWorkspaceResetKey((prev) => prev + 1);
+  }, [cancelInFlightAnalysis]);
+
+  const runAnalysis = useCallback(
+    async (
+      file: File,
+      mode: ScanMode,
+      lang: OutputLanguage,
+      context: string
+    ) => {
+      cancelInFlightAnalysis();
+      const requestId = ++analysisRequestIdRef.current;
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      const updateProgress = (patch: Partial<AnalysisProgressState>) => {
+        if (requestId !== analysisRequestIdRef.current) return;
+        setProgressState((prev) =>
+          prev
+            ? { ...prev, ...patch }
+            : {
+                fileName: file.name,
+                scanMode: mode,
+                outputLanguage: lang,
+                percent: 4,
+                stageTitle: 'Preparando arquivo PDF',
+                stageDetail: 'Validando integridade do documento no navegador...',
+                statusMessage: null,
+                ...patch,
+              }
+        );
+      };
+
+      setSelectedFile(file);
+      setScanMode(mode);
+      setOutputLanguage(lang);
+      setAdditionalContext(context);
+      setErrorInfo(null);
+      setIsAnalyzing(true);
+      setProgressState({
+        fileName: file.name,
+        scanMode: mode,
+        outputLanguage: lang,
+        percent: 4,
+        stageTitle: 'Lendo arquivo PDF no dispositivo',
+        stageDetail: 'Verificando assinatura e integridade do arquivo...',
+        statusMessage: null,
+      });
+
+      try {
+        // Stage 1 (Client): Read PDF bytes reliably via arrayBuffer and validate PDF signature
+        let pdfBuffer: ArrayBuffer;
+        try {
+          pdfBuffer = await file.arrayBuffer();
+        } catch (readErr: unknown) {
+          if (requestId !== analysisRequestIdRef.current) return;
+          console.error(
+            '[Lex Scan][leitura_pdf] Falha ao ler bytes do arquivo PDF:',
+            readErr
+          );
+          setErrorInfo({
+            stage: 'leitura_pdf',
+            stageLabel: 'Leitura do arquivo PDF',
+            message:
+              'Não foi possível ler o arquivo PDF selecionado no dispositivo. Verifique se o arquivo não foi movido ou bloqueado pelo sistema.',
+            technicalDetail:
+              readErr instanceof Error
+                ? readErr.message
+                : 'Erro ao executar file.arrayBuffer().',
+          });
+          setActiveRecordId(null);
+          return;
+        }
+
+        if (requestId !== analysisRequestIdRef.current) return;
+
+        if (pdfBuffer.byteLength === 0) {
+          setErrorInfo({
+            stage: 'leitura_pdf',
+            stageLabel: 'Leitura do arquivo PDF',
+            message:
+              'O arquivo PDF anexado está vazio (0 bytes). Selecione um documento válido.',
+            technicalDetail: `Arquivo "${file.name}" possui 0 bytes.`,
+          });
+          setActiveRecordId(null);
+          return;
+        }
+
+        const headerBytes = new Uint8Array(
+          pdfBuffer,
+          0,
+          Math.min(pdfBuffer.byteLength, 1024)
+        );
+        const headerText = new TextDecoder('latin1').decode(headerBytes);
+        if (!headerText.includes('%PDF-')) {
+          setErrorInfo({
+            stage: 'leitura_pdf',
+            stageLabel: 'Leitura do arquivo PDF',
+            message:
+              'O arquivo selecionado não possui assinatura interna de PDF (%PDF-). Confirme se é um documento PDF válido e não outro formato renomeado.',
+            technicalDetail:
+              'Assinatura %PDF- ausente nos primeiros 1024 bytes.',
+          });
+          setActiveRecordId(null);
+          return;
+        }
+
+        updateProgress({
+          percent: 10,
+          stageTitle: 'Verificando conexão com o servidor',
+          stageDetail: 'Confirmando prontidão do serviço antes do envio do PDF...',
+        });
+
+        const verifiedBlob = new Blob([pdfBuffer], { type: 'application/pdf' });
+        const buildAnalyzeFormData = () => {
+          const fd = new FormData();
+          fd.append('pdf', verifiedBlob, file.name);
+          fd.append('scanMode', mode);
+          fd.append('outputLanguage', lang);
+          if (context.trim()) {
+            fd.append('additionalContext', context.trim());
+          }
+          return fd;
+        };
+
+        const isHtmlLikeResponse = (
+          ct: string,
+          text: string,
+          cacheControlHeader: string
+        ): boolean => {
+          const normalizedCt = ct.toLowerCase();
+          const trimmed = text.trim();
+          const hasHtmlMarkup =
+            /^(?:<!doctype\s+html|<html\b|<head\b|<title\b|<body\b|<meta\b)/i.test(
+              trimmed
+            ) ||
+            /<html\b|<\/html>|<!doctype\s+html/i.test(trimmed.slice(0, 600));
+          const hasNoStoreInterstitial =
+            /no-cache/i.test(cacheControlHeader) &&
+            /no-store/i.test(cacheControlHeader) &&
+            trimmed.startsWith('<');
+          return (
+            normalizedCt.includes('text/html') ||
+            hasHtmlMarkup ||
+            hasNoStoreInterstitial ||
+            /Starting\s+Server/i.test(text)
+          );
+        };
+
+        const isStartingServerHtml = (text: string): boolean =>
+          /Starting\s+Server/i.test(text);
+
+        const formatDelayLabel = (ms: number): string => {
+          const seconds = ms / 1000;
+          return Number.isInteger(seconds)
+            ? `${seconds}s`
+            : `${seconds.toFixed(1).replace('.', ',')}s`;
+        };
+
+        const sleepWithAbort = (ms: number, signal: AbortSignal) =>
+          new Promise<void>((resolve, reject) => {
+            if (signal.aborted) {
+              reject(new DOMException('Aborted', 'AbortError'));
+              return;
+            }
+            const timer = window.setTimeout(() => {
+              signal.removeEventListener('abort', onAbort);
+              resolve();
+            }, ms);
+            const onAbort = () => {
+              window.clearTimeout(timer);
+              reject(new DOMException('Aborted', 'AbortError'));
+            };
+            signal.addEventListener('abort', onAbort, { once: true });
+          });
+
+        const fetchWithTimeout = async (
+          url: string,
+          init: RequestInit,
+          timeoutMs: number,
+          parentSignal: AbortSignal
+        ): Promise<Response> => {
+          const timeoutController = new AbortController();
+          let timedOut = false;
+
+          const onParentAbort = () => timeoutController.abort();
+          if (parentSignal.aborted) {
+            throw new DOMException('Aborted', 'AbortError');
+          }
+          parentSignal.addEventListener('abort', onParentAbort, { once: true });
+
+          const timer = window.setTimeout(() => {
+            timedOut = true;
+            timeoutController.abort();
+          }, timeoutMs);
+
+          try {
+            return await fetch(url, {
+              ...init,
+              signal: timeoutController.signal,
+            });
+          } catch (err: unknown) {
+            if (timedOut && !parentSignal.aborted) {
+              throw new Error(
+                `Tempo limite (${formatDelayLabel(timeoutMs)}) excedido na verificação de prontidão do servidor.`
+              );
+            }
+            throw err;
+          } finally {
+            window.clearTimeout(timer);
+            parentSignal.removeEventListener('abort', onParentAbort);
+          }
+        };
+
+        // Pre-flight readiness check on /api/health
+        const HEALTH_TIMEOUT_MS = 4500;
+        const HEALTH_RETRY_DELAYS_MS = [1500, 3000, 4500];
+        let serverReady = false;
+        let lastHealthFailureDetail = '';
+
+        for (
+          let healthAttempt = 0;
+          healthAttempt <= HEALTH_RETRY_DELAYS_MS.length;
+          healthAttempt++
+        ) {
+          if (requestId !== analysisRequestIdRef.current) return;
+
+          if (healthAttempt > 0) {
+            updateProgress({
+              statusMessage: `Verificando prontidão do servidor antes de enviar o PDF — tentativa ${healthAttempt} de ${HEALTH_RETRY_DELAYS_MS.length}...`,
+            });
+          }
+
+          try {
+            const healthRes = await fetchWithTimeout(
+              '/api/health',
+              { method: 'GET', cache: 'no-store' },
+              HEALTH_TIMEOUT_MS,
+              controller.signal
+            );
+
+            if (requestId !== analysisRequestIdRef.current) return;
+
+            const healthCt = healthRes.headers.get('content-type') || '';
+            const healthCache = healthRes.headers.get('cache-control') || '';
+            const healthText = await healthRes.text().catch(() => '');
+
+            if (
+              healthRes.ok &&
+              !isHtmlLikeResponse(healthCt, healthText, healthCache)
+            ) {
+              try {
+                const parsedHealth = JSON.parse(healthText) as {
+                  ok?: boolean;
+                };
+                if (parsedHealth?.ok === true) {
+                  serverReady = true;
+                  break;
+                }
+              } catch {
+                // Non-JSON response — treat as not ready yet
+              }
+            }
+
+            const snippet = healthText.replace(/\s+/g, ' ').trim().slice(0, 140);
+            lastHealthFailureDetail = `GET /api/health -> HTTP ${healthRes.status} (${healthCt || 'sem content-type'})${snippet ? ` · ${snippet}` : ''}`;
+          } catch (healthErr: unknown) {
+            if (
+              requestId !== analysisRequestIdRef.current ||
+              (healthErr instanceof DOMException &&
+                healthErr.name === 'AbortError')
+            ) {
+              return;
+            }
+            lastHealthFailureDetail =
+              healthErr instanceof Error
+                ? `GET /api/health -> ${healthErr.name}: ${healthErr.message}`
+                : 'GET /api/health -> falha de conexão';
+          }
+
+          if (healthAttempt < HEALTH_RETRY_DELAYS_MS.length) {
+            const delayMs = HEALTH_RETRY_DELAYS_MS[healthAttempt] ?? 3000;
+            const nextProbe = healthAttempt + 1;
+            updateProgress({
+              statusMessage: `Aguardando prontidão do servidor — nova verificação (${nextProbe}/${HEALTH_RETRY_DELAYS_MS.length}) em ${formatDelayLabel(delayMs)}...`,
+            });
+            try {
+              await sleepWithAbort(delayMs, controller.signal);
+            } catch (abortErr: unknown) {
+              if (
+                requestId !== analysisRequestIdRef.current ||
+                (abortErr instanceof DOMException &&
+                  abortErr.name === 'AbortError')
+              ) {
+                return;
+              }
+            }
+            if (requestId !== analysisRequestIdRef.current) return;
+          }
+        }
+
+        if (requestId !== analysisRequestIdRef.current) return;
+
+        if (!serverReady) {
+          setErrorInfo({
+            stage: 'rede',
+            stageLabel: 'Verificação de prontidão e conexão com o servidor',
+            message:
+              'Não foi possível confirmar a disponibilidade do servidor antes do envio do PDF. Seu arquivo PDF, modo, idioma e foco opcional foram mantidos — aguarde alguns instantes e tente novamente.',
+            technicalDetail: `${lastHealthFailureDetail || 'Falha ao consultar /api/health'} · Verificações realizadas: ${HEALTH_RETRY_DELAYS_MS.length + 1}`,
+          });
+          setActiveRecordId(null);
+          return;
+        }
+
+        updateProgress({
+          percent: 15,
+          stageTitle: 'Enviando arquivo PDF',
+          stageDetail: `Transferindo ${formatFileSize(file.size)} para o servidor...`,
+          statusMessage: null,
+        });
+
+        const startServerProcessingProgress = () => {
+          stopProcessingTicker();
+          let stageIdx = 0;
+          const firstStage = PROCESSING_STAGES[0];
+          updateProgress({
+            percent: firstStage.percent,
+            stageTitle: firstStage.title,
+            stageDetail: firstStage.detail,
+          });
+
+          processingTickerRef.current = window.setInterval(() => {
+            if (requestId !== analysisRequestIdRef.current) {
+              stopProcessingTicker();
+              return;
+            }
+            if (stageIdx < PROCESSING_STAGES.length - 1) {
+              stageIdx += 1;
+              const next = PROCESSING_STAGES[stageIdx];
+              updateProgress({
+                percent: next.percent,
+                stageTitle: next.title,
+                stageDetail: next.detail,
+              });
+            } else {
+              // Gentle incremental creep up to 94% while waiting for very large PDFs
+              setProgressState((prev) => {
+                if (!prev || prev.percent >= 94) return prev;
+                return { ...prev, percent: prev.percent + 1 };
+              });
+            }
+          }, 2900);
+        };
+
+        const MAX_TRANSIENT_RETRIES = 3;
+        const TRANSIENT_RETRY_DELAYS_MS = [2000, 4000, 6000];
+
+        let uploadResult: XhrUploadResult | null = null;
+        let rawResponseText = '';
+        let contentType = 'desconhecido';
+        let cacheControl = '';
+        let bodySnippet = '';
+        let totalAttempts = 0;
+
+        for (let attempt = 0; attempt <= MAX_TRANSIENT_RETRIES; attempt++) {
+          totalAttempts = attempt + 1;
+          stopProcessingTicker();
+
+          if (attempt > 0) {
+            updateProgress({
+              percent: 16,
+              stageTitle: 'Reenviando arquivo PDF',
+              stageDetail: 'Reiniciando transferência segura do documento...',
+              statusMessage: `Reenviando o PDF após oscilação de conexão — tentativa automática ${attempt} de ${MAX_TRANSIENT_RETRIES}...`,
+            });
+          }
+
+          let serverProcessingStarted = false;
+
+          try {
+            uploadResult = await postFormDataWithProgress(
+              '/api/analyze',
+              buildAnalyzeFormData(),
+              controller.signal,
+              (loaded, total) => {
+                const ratio = Math.min(1, loaded / total);
+                const mappedPercent = Math.round(15 + ratio * 29); // 15% -> 44%
+                if (ratio >= 0.99 && !serverProcessingStarted) {
+                  serverProcessingStarted = true;
+                  startServerProcessingProgress();
+                } else if (!serverProcessingStarted) {
+                  updateProgress({
+                    percent: mappedPercent,
+                    stageTitle: 'Enviando arquivo PDF',
+                    stageDetail: `Transferindo ${formatFileSize(loaded)} de ${formatFileSize(total)}...`,
+                  });
+                }
+              }
+            );
+            stopProcessingTicker();
+          } catch (networkErr: unknown) {
+            stopProcessingTicker();
+            if (
+              requestId !== analysisRequestIdRef.current ||
+              (networkErr instanceof DOMException &&
+                networkErr.name === 'AbortError')
+            ) {
+              return;
+            }
+
+            if (attempt < MAX_TRANSIENT_RETRIES) {
+              const delayMs = TRANSIENT_RETRY_DELAYS_MS[attempt] ?? 6000;
+              const nextRetryNumber = attempt + 1;
+              updateProgress({
+                statusMessage: `Falha temporária de conexão com o servidor — tentativa automática ${nextRetryNumber} de ${MAX_TRANSIENT_RETRIES} em ${formatDelayLabel(delayMs)}...`,
+              });
+              try {
+                await sleepWithAbort(delayMs, controller.signal);
+              } catch (abortErr: unknown) {
+                if (
+                  requestId !== analysisRequestIdRef.current ||
+                  (abortErr instanceof DOMException &&
+                    abortErr.name === 'AbortError')
+                ) {
+                  return;
+                }
+              }
+              if (requestId !== analysisRequestIdRef.current) return;
+              continue;
+            }
+
+            setErrorInfo({
+              stage: 'rede',
+              stageLabel: 'Envio do PDF e conexão com o servidor',
+              message: `Não foi possível concluir a conexão com o servidor para enviar o PDF após ${MAX_TRANSIENT_RETRIES} novas tentativas automáticas. Seu arquivo PDF, modo, idioma e foco opcional foram mantidos — tente novamente em instantes.`,
+              technicalDetail: [
+                networkErr instanceof Error
+                  ? `${networkErr.name}: ${networkErr.message}`
+                  : 'Falha de rede na requisição.',
+                `Tentativas realizadas: ${totalAttempts} (1 inicial + ${MAX_TRANSIENT_RETRIES} automáticas · intervalos 2s, 4s e 6s)`,
+              ].join(' · '),
+            });
+            setActiveRecordId(null);
+            return;
+          }
+
+          if (requestId !== analysisRequestIdRef.current) return;
+
+          rawResponseText = uploadResult.responseText;
+          contentType = uploadResult.contentType;
+          cacheControl = uploadResult.cacheControl;
+          bodySnippet = rawResponseText.replace(/\s+/g, ' ').trim().slice(0, 220);
+
+          if (
+            isHtmlLikeResponse(contentType, rawResponseText, cacheControl) &&
+            attempt < MAX_TRANSIENT_RETRIES
+          ) {
+            const delayMs = TRANSIENT_RETRY_DELAYS_MS[attempt] ?? 6000;
+            const nextRetryNumber = attempt + 1;
+            updateProgress({
+              statusMessage: `O servidor está finalizando a inicialização/conexão — tentativa automática ${nextRetryNumber} de ${MAX_TRANSIENT_RETRIES} em ${formatDelayLabel(delayMs)}...`,
+            });
+            try {
+              await sleepWithAbort(delayMs, controller.signal);
+            } catch (abortErr: unknown) {
+              if (
+                requestId !== analysisRequestIdRef.current ||
+                (abortErr instanceof DOMException &&
+                  abortErr.name === 'AbortError')
+              ) {
+                return;
+              }
+            }
+            if (requestId !== analysisRequestIdRef.current) return;
+            continue;
+          }
+
+          if (attempt > 0) {
+            updateProgress({ statusMessage: null });
+          }
+
+          break;
+        }
+
+        if (!uploadResult || requestId !== analysisRequestIdRef.current) return;
+
+        // Handle persistent HTML responses after all automatic retries
+        if (isHtmlLikeResponse(contentType, rawResponseText, cacheControl)) {
+          const startingServer = isStartingServerHtml(rawResponseText);
+          setErrorInfo({
+            stage: startingServer ? 'rede' : 'processamento_resposta',
+            stageLabel: startingServer
+              ? 'Inicialização do servidor do ambiente'
+              : 'Resposta HTML temporária do servidor',
+            message: startingServer
+              ? `O servidor do ambiente continuou iniciando/reiniciando mesmo após ${MAX_TRANSIENT_RETRIES} novas tentativas automáticas. Aguarde alguns instantes e clique novamente em iniciar scan.`
+              : `O servidor retornou uma página HTML temporária em vez da análise em JSON mesmo após ${MAX_TRANSIENT_RETRIES} novas tentativas automáticas. Aguarde alguns instantes e tente novamente.`,
+            technicalDetail: [
+              `HTTP ${uploadResult.status} (${contentType})`,
+              cacheControl ? `Cache-Control: ${cacheControl}` : '',
+              `Tentativas realizadas: ${totalAttempts} (1 inicial + ${MAX_TRANSIENT_RETRIES} automáticas)`,
+              `Trecho: ${bodySnippet || '(resposta HTML)'}`,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+          });
+          setActiveRecordId(null);
+          return;
+        }
+
+        updateProgress({
+          percent: 96,
+          stageTitle: 'Preparando entregáveis para download',
+          stageDetail: 'Validando dados estruturados e salvando na sessão em cache...',
+        });
+
+        type AnalyzeApiResponse = {
+          outcome?: AnalysisOutcome;
+          error?: string;
+          stage?: AnalysisErrorInfo['stage'];
+          stageLabel?: string;
+          technicalDetail?: string;
+        };
+        let payload: AnalyzeApiResponse | null = null;
+        let jsonParseErrorDetail: string | null = null;
+
+        if (rawResponseText) {
+          try {
+            const decoded: unknown = JSON.parse(rawResponseText);
+            if (
+              decoded &&
+              typeof decoded === 'object' &&
+              !Array.isArray(decoded)
+            ) {
+              payload = decoded as AnalyzeApiResponse;
+            } else {
+              jsonParseErrorDetail = `JSON retornado não é um objeto (tipo: ${Array.isArray(decoded) ? 'array' : typeof decoded}).`;
+            }
+          } catch (parseErr: unknown) {
+            jsonParseErrorDetail =
+              parseErr instanceof Error
+                ? parseErr.message
+                : 'Falha ao interpretar JSON.';
+          }
+        }
+
+        const isOkStatus =
+          uploadResult.status >= 200 && uploadResult.status < 300;
+        const hasValidOutcome =
+          Boolean(payload?.outcome) &&
+          typeof payload?.outcome === 'object' &&
+          payload?.outcome?.isNormative === true;
+
+        if (!isOkStatus || !hasValidOutcome) {
+          if (isOkStatus && !hasValidOutcome) {
+            const receivedKeys =
+              payload && typeof payload === 'object'
+                ? Object.keys(payload)
+                : [];
+            const detailParts = [
+              `Status: HTTP ${uploadResult.status} (${contentType})`,
+              jsonParseErrorDetail
+                ? `Erro de JSON: ${jsonParseErrorDetail}`
+                : `Chaves recebidas: [${receivedKeys.join(', ') || 'nenhuma'}]`,
+              `Trecho da resposta: ${bodySnippet || '(corpo vazio)'}`,
+            ];
+            setErrorInfo({
+              stage: payload?.stage ?? 'processamento_resposta',
+              stageLabel:
+                payload?.stageLabel ?? 'Processamento da resposta da análise',
+              message: payload?.error
+                ? payload.error
+                : 'O servidor respondeu com status OK, mas o objeto estruturado da análise não foi retornado em formato JSON válido.',
+              technicalDetail:
+                payload?.technicalDetail || detailParts.join(' · '),
+            });
+            setActiveRecordId(null);
+            return;
+          }
+
+          const combinedErrorText = `${payload?.error ?? ''} ${payload?.technicalDetail ?? ''} ${bodySnippet}`;
+          const isQuotaResponse =
+            uploadResult.status === 429 ||
+            /RESOURCE_EXHAUSTED|quota/i.test(combinedErrorText);
+          const isDailyQuotaResponse =
+            isQuotaResponse &&
+            /per.?day|PerDay|daily|free_tier_requests|limit:\s*0|diári/i.test(
+              combinedErrorText
+            );
+
+          const fallbackStage: AnalysisErrorInfo['stage'] =
+            payload?.stage ??
+            (isQuotaResponse || uploadResult.status >= 500
+              ? 'chamada_gemini'
+              : 'rede');
+          const fallbackLabel = isDailyQuotaResponse
+            ? 'Limite diário de cota da API do Gemini'
+            : (payload?.stageLabel ??
+              (isQuotaResponse
+                ? 'Limite de cota da API do Gemini'
+                : uploadResult.status === 413
+                  ? 'Envio do arquivo PDF'
+                  : uploadResult.status === 504 || uploadResult.status === 502
+                    ? 'Tempo de resposta do servidor / Gemini'
+                    : uploadResult.status === 404
+                      ? 'Rota da API no servidor'
+                      : 'Processamento da análise'));
+          const fallbackMessage = isDailyQuotaResponse
+            ? payload?.error && /cota|limite/i.test(payload.error)
+              ? payload.error
+              : 'A cota diária de requisições da API do Gemini foi atingida no momento. Aguarde a reposição da cota ou reveja o plano e os limites do projeto no Google AI Studio.'
+            : (payload?.error ??
+              (isQuotaResponse
+                ? 'O limite de requisições da API do Gemini foi atingido no momento. Aguarde a reposição da cota ou reveja o plano e os limites do projeto no Google AI Studio.'
+                : uploadResult.status === 413
+                  ? `O arquivo PDF ultrapassou o limite máximo de ${MAX_PDF_SIZE_LABEL} aceito pelo servidor.`
+                  : uploadResult.status === 504
+                    ? 'O tempo limite da requisição foi atingido enquanto o PDF era processado. Tente novamente em instantes.'
+                    : `Falha na comunicação com o servidor (HTTP ${uploadResult.status}) ao analisar o PDF.`));
+          const technicalDetail =
+            payload?.technicalDetail ??
+            [
+              `HTTP ${uploadResult.status} ${uploadResult.statusText}`.trim(),
+              `Content-Type: ${contentType}`,
+              bodySnippet ? `Trecho: ${bodySnippet}` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
+
+          setErrorInfo({
+            stage: fallbackStage,
+            stageLabel: fallbackLabel,
+            message: fallbackMessage,
+            technicalDetail,
+          });
+          setActiveRecordId(null);
+          return;
+        }
+
+        const resolvedOutcome = payload!.outcome!;
+        if (
+          requestId !== analysisRequestIdRef.current ||
+          !resolvedOutcome.isNormative
+        ) {
+          return;
+        }
+
+        updateProgress({
+          percent: 100,
+          stageTitle: 'Análise concluída',
+          stageDetail: 'Todos os entregáveis em PDF e WhatsApp estão prontos.',
+        });
+
+        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const newRecord: SavedAnalysisRecord = {
+          id,
+          fileName: file.name,
+          fileSize: file.size,
+          analyzedAt: new Date().toISOString(),
+          scanMode: mode,
+          outputLanguage: lang,
+          additionalContext: context.trim() || undefined,
+          analysis: {
+            ...resolvedOutcome,
+            identification: {
+              ...resolvedOutcome.identification,
+              scanMode: mode,
+              outputLanguage: lang,
+            },
+          },
+          completedActions: [],
+        };
+
+        setHistory((prev) => [newRecord, ...prev].slice(0, MAX_SAVED_RECORDS));
+        setActiveRecordId(id);
+        setScanMode(mode);
+        setOutputLanguage(lang);
+      } catch (err: unknown) {
+        stopProcessingTicker();
+        if (
+          requestId !== analysisRequestIdRef.current ||
+          (err instanceof DOMException && err.name === 'AbortError')
+        ) {
+          return;
+        }
+        setErrorInfo({
+          stage: 'processamento_resposta',
+          stageLabel: 'Processamento da análise',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Ocorreu um erro inesperado durante a análise do PDF.',
+          technicalDetail: err instanceof Error ? err.name : undefined,
+        });
+        setActiveRecordId(null);
+      } finally {
+        stopProcessingTicker();
+        if (requestId === analysisRequestIdRef.current) {
+          if (abortControllerRef.current === controller) {
+            abortControllerRef.current = null;
+          }
+          setIsAnalyzing(false);
+          setProgressState(null);
+        }
+      }
+    },
+    [cancelInFlightAnalysis, stopProcessingTicker]
+  );
+
+  const handleSubmit = () => {
+    if (!selectedFile) return;
+    setErrorInfo(null);
+    void runAnalysis(selectedFile, scanMode, outputLanguage, additionalContext);
+  };
+
+  const handleCancelAnalysis = () => {
+    cancelInFlightAnalysis();
+    setErrorInfo(null);
+  };
+
+  const handleNewAnalysis = () => {
+    cancelInFlightAnalysis();
+    setSelectedFile(null);
+    setActiveRecordId(null);
+    setErrorInfo(null);
+    setWorkspaceResetKey((prev) => prev + 1);
+  };
+
+  const handleSelectRecord = (id: string) => {
+    cancelInFlightAnalysis();
+    setActiveRecordId(id);
+    setErrorInfo(null);
+  };
+
+  const handleDeleteRecord = (id: string) => {
+    setHistory((prev) => prev.filter((item) => item.id !== id));
+    if (activeRecordId === id) {
+      setActiveRecordId(null);
+    }
+  };
+
+  const activeViewKey =
+    isAnalyzing && progressState
+      ? 'view-analyzing'
+      : activeRecord
+        ? `view-report-${activeRecord.id}`
+        : `view-upload-${workspaceResetKey}`;
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50/70 text-slate-900 dark:bg-[#060911] dark:text-slate-100 transition-colors duration-200">
+      {/* Clean Single-Row 3-Zone Top Bar with Modular Animation Slot & Light/Dark Toggle */}
+      <header className="no-print sticky top-0 z-30 h-16 border-b border-slate-200 bg-white/95 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#060911]/95 transition-colors duration-200">
+        <div className="mx-auto flex h-full w-full max-w-6xl items-center justify-between gap-6 px-5 sm:px-8">
+          {/* Zone 1: Brand Wordmark + Dedicated Modular Animation Component */}
+          <button
+            type="button"
+            onClick={handleNewAnalysis}
+            className="group inline-flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
+          >
+            <HeaderAnimationSlot className="h-8 w-8" />
+            <span className="font-display text-base font-bold tracking-tight text-slate-950 group-hover:text-sky-700 dark:text-white dark:group-hover:text-sky-300 transition-colors">
+              {APP_PRODUCT_NAME}
+            </span>
+          </button>
+
+          {/* Zone 2: Clean single-line text navigation */}
+          <nav
+            aria-label="Navegação principal"
+            className="hidden sm:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-400"
+          >
+            <button
+              type="button"
+              onClick={handleNewAnalysis}
+              className={`inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                !activeRecord && !isAnalyzing
+                  ? 'text-slate-950 dark:text-white font-semibold'
+                  : 'hover:text-slate-950 dark:hover:text-white'
+              }`}
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" />
+              <span>Nova Análise</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              className="inline-flex items-center gap-1.5 hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 tabular-nums"
+            >
+              <History className="h-3.5 w-3.5 shrink-0" />
+              <span>Recentes ({history.length})</span>
+            </button>
+          </nav>
+
+          {/* Zone 3: Theme Switch + Mobile Recents trigger */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              aria-label="Abrir análises recentes"
+              className="sm:hidden inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:border-slate-400 dark:border-slate-800 dark:bg-[#0B1120] dark:text-slate-200 dark:hover:border-slate-600 whitespace-nowrap shrink-0 tabular-nums"
+            >
+              <History className="h-3.5 w-3.5 shrink-0" />
+              <span>{history.length}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleTheme}
+              aria-label={
+                theme === 'dark'
+                  ? 'Ativar tema branco (modo claro)'
+                  : 'Ativar tema escuro'
+              }
+              title={
+                theme === 'dark'
+                  ? 'Alternar para tema branco'
+                  : 'Alternar para tema escuro'
+              }
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-950 dark:border-slate-700 dark:bg-[#0B1120] dark:text-slate-200 dark:hover:border-slate-500 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              {theme === 'dark' ? (
+                <>
+                  <Sun className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <span>Tema claro</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="h-3.5 w-3.5 shrink-0 text-slate-700" />
+                  <span>Tema escuro</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Workspace with Smooth View Transitions */}
+      <main className="flex-1">
+        <div key={activeViewKey} className="lex-view-enter">
+          {isAnalyzing && progressState ? (
+            <AnalysisSkeleton
+              progress={progressState}
+              onCancel={handleCancelAnalysis}
+            />
+          ) : activeRecord ? (
+            <ReportView record={activeRecord} onNewAnalysis={handleNewAnalysis} />
+          ) : (
+            <UploadWorkspace
+              selectedFile={selectedFile}
+              onSelectFile={handleSelectFile}
+              onClearErrors={handleClearErrors}
+              scanMode={scanMode}
+              onSelectScanMode={setScanMode}
+              outputLanguage={outputLanguage}
+              onSelectOutputLanguage={setOutputLanguage}
+              additionalContext={additionalContext}
+              onChangeContext={setAdditionalContext}
+              onSubmit={handleSubmit}
+              isLoading={isAnalyzing}
+              errorInfo={errorInfo}
+              resetKey={workspaceResetKey}
+            />
+          )}
+        </div>
+      </main>
+
+      {/* Persistent Reduced Footer with Small FeJEx Logo + Lex Scan + FeJEx Technology, Innovation & Experience */}
+      <footer className="no-print border-t border-slate-200 bg-white dark:border-slate-800/80 dark:bg-[#060911] transition-colors duration-200">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-8">
+          <div className="flex items-center gap-3 min-w-0">
+            <FejexLogo className="h-6 w-10" />
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs min-w-0">
+              <span className="font-display font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                {APP_PRODUCT_NAME}
+              </span>
+              <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">
+                ·
+              </span>
+              <span className="text-slate-600 dark:text-slate-400 truncate">
+                {FEJEX_BRAND_NAME}
+              </span>
+            </div>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-500">
+            Leitura fiel ao documento PDF anexado · Sessão salva em cache local
+          </p>
+        </div>
+      </footer>
+
+      <HistoryDrawer
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        history={history}
+        activeRecordId={activeRecordId}
+        sessionId={localSession.sessionId}
+        onSelectRecord={handleSelectRecord}
+        onDeleteRecord={handleDeleteRecord}
+        onClearCache={handleClearCache}
+      />
+    </div>
+  );
+}

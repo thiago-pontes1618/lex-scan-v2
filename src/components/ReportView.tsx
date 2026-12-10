@@ -1,0 +1,432 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Edit3,
+  ExternalLink,
+  FileDown,
+  LayoutDashboard,
+  Layers,
+  Loader2,
+  MessageSquare,
+  Network,
+  Plus,
+  Presentation,
+  RotateCcw,
+} from 'lucide-react';
+import {
+  APP_PRODUCT_NAME,
+  FEJEX_BRAND_NAME,
+  OUTPUT_LANGUAGES,
+  type PdfExportFormat,
+  type SavedAnalysisRecord,
+} from '../types/normative';
+import { formatDateTimeBr, formatFileSize } from '../utils/formatters';
+import {
+  sanitizeNormativeAnalysis,
+  sanitizeWhatsAppText,
+} from '../utils/textSanitizer';
+import {
+  deriveMindMapData,
+  exportAnalysisToPdf,
+  exportMindMapToPdf,
+} from '../utils/pdfExport';
+import {
+  exportDashboardToPdf,
+  exportInfographicToPdf,
+  exportSlidesToPdf,
+} from '../utils/pdfVisualExports';
+import { FejexLogo } from './FejexLogo';
+
+interface ReportViewProps {
+  record: SavedAnalysisRecord;
+  onNewAnalysis: () => void;
+}
+
+export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
+  const analysis = useMemo(
+    () => sanitizeNormativeAnalysis(record.analysis),
+    [record.analysis]
+  );
+
+  const scanMode =
+    record.scanMode ??
+    analysis.identification.scanMode ??
+    'Scan de Normativas Legais';
+
+  const outputLanguage =
+    record.outputLanguage ??
+    analysis.identification.outputLanguage ??
+    'pt-BR';
+
+  const languageLabel =
+    OUTPUT_LANGUAGES.find((l) => l.id === outputLanguage)?.shortLabel ??
+    'Português';
+
+  const mindMapPreview = useMemo(
+    () =>
+      deriveMindMapData({
+        ...record,
+        scanMode,
+        outputLanguage,
+        analysis,
+      }),
+    [record, scanMode, outputLanguage, analysis]
+  );
+
+  const [exportingFormat, setExportingFormat] = useState<PdfExportFormat | null>(
+    null
+  );
+  const [copiedWhatsapp, setCopiedWhatsapp] = useState(false);
+  const [isEditingWhatsapp, setIsEditingWhatsapp] = useState(false);
+  const [whatsappDraft, setWhatsappDraft] = useState(analysis.whatsappMessage);
+
+  useEffect(() => {
+    setWhatsappDraft(analysis.whatsappMessage);
+    setIsEditingWhatsapp(false);
+    setCopiedWhatsapp(false);
+  }, [record.id, analysis.whatsappMessage]);
+
+  const sanitizedWhatsappDraft = useMemo(
+    () => sanitizeWhatsAppText(whatsappDraft),
+    [whatsappDraft]
+  );
+  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(sanitizedWhatsappDraft)}`;
+
+  const normalizedRecord: SavedAnalysisRecord = useMemo(
+    () => ({
+      ...record,
+      scanMode,
+      outputLanguage,
+      analysis,
+    }),
+    [record, scanMode, outputLanguage, analysis]
+  );
+
+  const handleExportPdf = async (format: PdfExportFormat) => {
+    if (exportingFormat) return;
+    setExportingFormat(format);
+    try {
+      switch (format) {
+        case 'summary':
+          await exportAnalysisToPdf(normalizedRecord);
+          break;
+        case 'mindmap':
+          await exportMindMapToPdf(normalizedRecord);
+          break;
+        case 'dashboard':
+          await exportDashboardToPdf(normalizedRecord);
+          break;
+        case 'infographic':
+          await exportInfographicToPdf(normalizedRecord);
+          break;
+        case 'slides':
+          await exportSlidesToPdf(normalizedRecord);
+          break;
+      }
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
+  const handleCopyWhatsapp = async () => {
+    try {
+      await navigator.clipboard.writeText(sanitizedWhatsappDraft);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = sanitizedWhatsappDraft;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+    setCopiedWhatsapp(true);
+    setTimeout(() => setCopiedWhatsapp(false), 2400);
+  };
+
+  const pdfDeliverables: {
+    id: PdfExportFormat;
+    title: string;
+    subtitle: string;
+    description: string;
+    buttonLabel: string;
+    loadingLabel: string;
+    icon: typeof FileDown;
+    isPrimary?: boolean;
+    iconClasses: string;
+  }[] = [
+    {
+      id: 'summary',
+      title: 'Resumo em PDF',
+      subtitle: 'Até 3 páginas · Adaptado ao documento',
+      description:
+        'Síntese qualificada, estruturada e alinhada — calibrada automaticamente conforme a extensão e complexidade do PDF analisado.',
+      buttonLabel: 'Baixar Resumo em PDF',
+      loadingLabel: 'Gerando Resumo...',
+      icon: FileDown,
+      isPrimary: true,
+      iconClasses:
+        'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-400',
+    },
+    {
+      id: 'mindmap',
+      title: 'Mapa Mental em PDF',
+      subtitle: `${mindMapPreview.branches.length} ramos temáticos · Paisagem A4`,
+      description:
+        'Visualização hierárquica com tema central, ramos coloridos e subtópicos objetivos para leitura rápida.',
+      buttonLabel: 'Baixar Mapa Mental',
+      loadingLabel: 'Gerando Mapa Mental...',
+      icon: Network,
+      iconClasses:
+        'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400',
+    },
+    {
+      id: 'dashboard',
+      title: 'Dashboard em PDF',
+      subtitle: 'Visão executiva · Indicadores reais',
+      description:
+        'Painel executivo em paisagem com contagens reais do documento, distribuição visual, prioridades e alertas críticos.',
+      buttonLabel: 'Baixar Dashboard',
+      loadingLabel: 'Gerando Dashboard...',
+      icon: LayoutDashboard,
+      iconClasses:
+        'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-400',
+    },
+    {
+      id: 'infographic',
+      title: 'Infográfico em PDF',
+      subtitle: 'Blocos visuais e fluxo · Retrato A4',
+      description:
+        'Diagramação em cards, pilares numerados e fluxo sequencial de aplicação pronto para consulta visual.',
+      buttonLabel: 'Baixar Infográfico',
+      loadingLabel: 'Gerando Infográfico...',
+      icon: Layers,
+      iconClasses:
+        'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400',
+    },
+    {
+      id: 'slides',
+      title: 'Slides / Apresentação',
+      subtitle: '7 slides sequenciais · Widescreen 16:9',
+      description:
+        'Apresentação executiva pronta para reunião com capa FeJEx, visão geral, prioridades, mapa temático e plano de ação.',
+      buttonLabel: 'Baixar Slides em PDF',
+      loadingLabel: 'Gerando Slides...',
+      icon: Presentation,
+      iconClasses:
+        'border-cyan-200 bg-cyan-50 text-cyan-700 dark:border-cyan-500/30 dark:bg-cyan-500/10 dark:text-cyan-400',
+    },
+  ];
+
+  return (
+    <div className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8 lg:py-10 space-y-6">
+      {/* Compact FeJEx Identity & Analyzed Document Header */}
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#0B1120] dark:shadow-none">
+        <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-950 px-6 py-4 text-white border-b border-sky-500/40">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <FejexLogo className="h-8 w-12" />
+            <div className="min-w-0">
+              <p className="font-display text-sm font-semibold tracking-tight text-white">
+                {APP_PRODUCT_NAME}
+              </p>
+              <p className="text-xs text-slate-400 truncate">
+                {FEJEX_BRAND_NAME}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="hidden sm:inline font-mono text-xs tabular-nums text-slate-400">
+              {formatDateTimeBr(record.analyzedAt)}
+            </span>
+            <button
+              type="button"
+              onClick={onNewAnalysis}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-400 hover:text-white transition-colors whitespace-nowrap"
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" />
+              <span>Nova análise</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="px-6 py-5 space-y-2">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            <span className="font-semibold text-sky-700 dark:text-sky-300">
+              {scanMode}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>Idioma: {languageLabel}</span>
+            <span aria-hidden="true">·</span>
+            <span className="truncate max-w-xs sm:max-w-md">{record.fileName}</span>
+            <span aria-hidden="true">·</span>
+            <span>{formatFileSize(record.fileSize)}</span>
+          </div>
+          <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+            {analysis.identification.documentAnalyzed}
+          </h1>
+        </div>
+      </section>
+
+      {/* 5 PDF Export Deliverables */}
+      <section aria-label="Downloads da análise em PDF" className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
+          <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+            Exportações em PDF
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Identidade {APP_PRODUCT_NAME} / FeJEx · Zero LaTeX · Sem texto de WhatsApp
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {pdfDeliverables.map((item) => {
+            const Icon = item.icon;
+            const isExporting = exportingFormat === item.id;
+            const isAnyExporting = exportingFormat !== null;
+            return (
+              <div
+                key={item.id}
+                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4 dark:border-slate-800 dark:bg-[#0B101C] dark:shadow-none"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${item.iconClasses}`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        {item.title}
+                      </h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                        {item.subtitle}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                    {item.description}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleExportPdf(item.id)}
+                  disabled={isAnyExporting}
+                  className={
+                    item.isPrimary
+                      ? 'inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-60 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors whitespace-nowrap'
+                      : 'inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-900 hover:border-sky-600 hover:bg-sky-50 hover:text-sky-800 disabled:opacity-60 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-100 dark:hover:border-sky-400 dark:hover:bg-sky-500/10 dark:hover:text-white transition-colors whitespace-nowrap'
+                  }
+                >
+                  {isExporting ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                      <span>{item.loadingLabel}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{item.buttonLabel}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Mensagem para WhatsApp (Ready to Copy & Paste) */}
+      <section
+        aria-label="Mensagem pronta para WhatsApp"
+        className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden dark:border-slate-800 dark:bg-[#0B101C] dark:shadow-none"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-400">
+              <MessageSquare className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                Mensagem para WhatsApp
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Pronta para copiar e colar · Não incluída nos PDFs baixados
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsEditingWhatsapp((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-400 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-200 dark:hover:border-slate-500 dark:hover:text-white transition-colors whitespace-nowrap"
+            >
+              <Edit3 className="h-3.5 w-3.5 shrink-0" />
+              <span>{isEditingWhatsapp ? 'Concluir edição' : 'Ajustar texto'}</span>
+            </button>
+
+            {whatsappDraft !== analysis.whatsappMessage && (
+              <button
+                type="button"
+                onClick={() => setWhatsappDraft(analysis.whatsappMessage)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-300 dark:hover:text-white transition-colors whitespace-nowrap"
+              >
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                <span>Restaurar</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void handleCopyWhatsapp()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors whitespace-nowrap"
+            >
+              {copiedWhatsapp ? (
+                <>
+                  <Check className="h-3.5 w-3.5 shrink-0" />
+                  <span>Copiada</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5 shrink-0" />
+                  <span>Copiar mensagem</span>
+                </>
+              )}
+            </button>
+
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-emerald-600 hover:text-emerald-700 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-200 dark:hover:border-emerald-400 dark:hover:text-emerald-300 transition-colors whitespace-nowrap"
+            >
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+              <span>WhatsApp</span>
+            </a>
+          </div>
+        </div>
+
+        <div className="p-6">
+          {isEditingWhatsapp ? (
+            <textarea
+              rows={11}
+              value={whatsappDraft}
+              onChange={(e) => setWhatsappDraft(e.target.value)}
+              aria-label="Editar mensagem para WhatsApp"
+              className="w-full rounded-lg border border-slate-300 bg-slate-50 p-4 font-sans text-sm leading-relaxed text-slate-900 focus:border-sky-600 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-100 dark:focus:border-sky-400 resize-y"
+            />
+          ) : (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-sm leading-relaxed text-slate-900 whitespace-pre-line dark:border-slate-800/90 dark:bg-[#070B14] dark:text-slate-100">
+              {sanitizedWhatsappDraft}
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
