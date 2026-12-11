@@ -260,22 +260,59 @@ export function sanitizePdfExportText(input: string): string {
 
 export function normalizeLegalClassification(value: string): LegalClassification {
   const cleaned = sanitizeNormativeText(value, { stripMarkdown: true }).toLowerCase();
-  if (cleaned.includes('vedad') || cleaned.includes('proib')) {
+  if (
+    cleaned.includes('vedad') ||
+    cleaned.includes('proib') ||
+    cleaned.includes('prohib') ||
+    cleaned.includes('forbid') ||
+    cleaned.includes('interdit') ||
+    cleaned.includes('untersag') ||
+    cleaned.includes('verbot') ||
+    cleaned.includes('vietat')
+  ) {
     return 'Vedado ou Proibido';
   }
-  if (cleaned.includes('obrig')) {
+  if (
+    cleaned.includes('obrig') ||
+    cleaned.includes('oblig') ||
+    cleaned.includes('mandat') ||
+    cleaned.includes('required') ||
+    cleaned.includes('verpflicht') ||
+    cleaned.includes('pflicht') ||
+    cleaned.includes('obblig')
+  ) {
     return 'Obrigatório';
   }
-  if (cleaned.includes('facult')) {
+  if (
+    cleaned.includes('facult') ||
+    cleaned.includes('option')
+  ) {
     return 'Facultativo';
   }
-  if (cleaned.includes('permit')) {
+  if (
+    cleaned.includes('permit') ||
+    cleaned.includes('allow') ||
+    cleaned.includes('autoris') ||
+    cleaned.includes('zuläss') ||
+    cleaned.includes('zulass') ||
+    cleaned.includes('consent')
+  ) {
     return 'Permitido';
   }
-  if (cleaned.includes('condic')) {
+  if (
+    cleaned.includes('condic') ||
+    cleaned.includes('condit') ||
+    cleaned.includes('condiz') ||
+    cleaned.includes('bedingt')
+  ) {
     return 'Condicional';
   }
-  if (cleaned.includes('recom')) {
+  if (
+    cleaned.includes('recom') ||
+    cleaned.includes('recommand') ||
+    cleaned.includes('raccomand') ||
+    cleaned.includes('empfohl')
+  ) {
     return 'Recomendado';
   }
   return 'Não especificado';
@@ -283,16 +320,47 @@ export function normalizeLegalClassification(value: string): LegalClassification
 
 export function normalizeChecklistTemporality(value: string): ChecklistTemporality {
   const cleaned = sanitizeNormativeText(value, { stripMarkdown: true }).toLowerCase();
-  if (cleaned.includes('imediat')) {
+  if (
+    cleaned.includes('imediat') ||
+    cleaned.includes('inmediat') ||
+    cleaned.includes('immediat') ||
+    cleaned.includes('immédiat') ||
+    cleaned.includes('sofort')
+  ) {
     return 'Imediata';
   }
-  if (cleaned.includes('antes') || cleaned.includes('início') || cleaned.includes('inicio')) {
+  if (
+    cleaned.includes('antes') ||
+    cleaned.includes('início') ||
+    cleaned.includes('inicio') ||
+    cleaned.includes('prior') ||
+    cleaned.includes('before') ||
+    cleaned.includes('avant') ||
+    cleaned.includes('vor ') ||
+    cleaned.includes('prima')
+  ) {
     return 'Antes do início do ano letivo';
   }
-  if (cleaned.includes('durante') || cleaned.includes('execu')) {
+  if (
+    cleaned.includes('durante') ||
+    cleaned.includes('execu') ||
+    cleaned.includes('during') ||
+    cleaned.includes('pendant') ||
+    cleaned.includes('während') ||
+    cleaned.includes('wahrend') ||
+    cleaned.includes('esecuz')
+  ) {
     return 'Durante a execução';
   }
-  if (cleaned.includes('contínu') || cleaned.includes('continu') || cleaned.includes('acompanh')) {
+  if (
+    cleaned.includes('contínu') ||
+    cleaned.includes('continu') ||
+    cleaned.includes('acompanh') ||
+    cleaned.includes('ongoing') ||
+    cleaned.includes('suivi') ||
+    cleaned.includes('laufend') ||
+    cleaned.includes('monitor')
+  ) {
     return 'Acompanhamento contínuo';
   }
   return 'Quando necessário';
@@ -323,18 +391,45 @@ export function sanitizeNormativeAnalysis(
       }
     : undefined;
 
+  const sanitizedDocumentTheme = analysis.documentTheme
+    ? {
+        domainArea: cleanPlain(analysis.documentTheme.domainArea),
+        documentNature: cleanPlain(analysis.documentTheme.documentNature),
+        thematicFocus: cleanPlain(analysis.documentTheme.thematicFocus),
+        verifiedMetrics: Array.isArray(analysis.documentTheme.verifiedMetrics)
+          ? analysis.documentTheme.verifiedMetrics
+              .map((m) => ({
+                label: cleanPlain(m.label),
+                value: cleanPlain(m.value),
+                reference: cleanPlain(m.reference),
+              }))
+              .filter((m) => m.label && m.value)
+              .slice(0, 6)
+          : [],
+      }
+    : undefined;
+
   return {
     isNormative: true,
     identification: {
       documentAnalyzed: cleanPlain(analysis.identification.documentAnalyzed),
       scanMode: analysis.identification.scanMode ?? 'Scan de Normativas Legais',
       outputLanguage: analysis.identification.outputLanguage,
+      detectedLanguage: analysis.identification.detectedLanguage,
       targetRole: analysis.identification.targetRole,
       qualifiedSummary: sanitizeNormativeText(
         analysis.identification.qualifiedSummary,
         { preserveLineBreaks: true, stripMarkdown: true }
       ),
     },
+    documentTheme:
+      sanitizedDocumentTheme &&
+      (sanitizedDocumentTheme.domainArea ||
+        sanitizedDocumentTheme.documentNature ||
+        sanitizedDocumentTheme.thematicFocus ||
+        sanitizedDocumentTheme.verifiedMetrics.length > 0)
+        ? sanitizedDocumentTheme
+        : undefined,
     mindMap:
       sanitizedMindMap &&
       sanitizedMindMap.centralTopic &&

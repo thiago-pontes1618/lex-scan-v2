@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   Copy,
   Edit3,
   ExternalLink,
@@ -16,12 +17,18 @@ import {
 } from 'lucide-react';
 import {
   APP_PRODUCT_NAME,
+  DEFAULT_SELECTED_FORMATS,
   FEJEX_BRAND_NAME,
   OUTPUT_LANGUAGES,
+  type DeliverableFormat,
   type PdfExportFormat,
   type SavedAnalysisRecord,
 } from '../types/normative';
 import { formatDateTimeBr, formatFileSize } from '../utils/formatters';
+import {
+  getLanguageNativeName,
+  resolveRecordLanguage,
+} from '../utils/pdfI18n';
 import {
   sanitizeNormativeAnalysis,
   sanitizeWhatsAppText,
@@ -43,6 +50,18 @@ interface ReportViewProps {
   onNewAnalysis: () => void;
 }
 
+interface PdfDeliverableCardMeta {
+  id: PdfExportFormat;
+  title: string;
+  subtitle: string;
+  description: string;
+  buttonLabel: string;
+  loadingLabel: string;
+  icon: typeof FileDown;
+  isPrimary?: boolean;
+  iconClasses: string;
+}
+
 export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
   const analysis = useMemo(
     () => sanitizeNormativeAnalysis(record.analysis),
@@ -59,9 +78,27 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
     analysis.identification.outputLanguage ??
     'pt-BR';
 
-  const languageLabel =
-    OUTPUT_LANGUAGES.find((l) => l.id === outputLanguage)?.shortLabel ??
-    'Português';
+  const selectedFormats: DeliverableFormat[] = useMemo(() => {
+    if (Array.isArray(record.selectedFormats) && record.selectedFormats.length > 0) {
+      return record.selectedFormats;
+    }
+    return DEFAULT_SELECTED_FORMATS;
+  }, [record.selectedFormats]);
+
+  const effectiveLang = useMemo(
+    () => resolveRecordLanguage({ ...record, outputLanguage, analysis }),
+    [record, outputLanguage, analysis]
+  );
+
+  const languageDisplayLabel = useMemo(() => {
+    if (outputLanguage === 'auto') {
+      return `Idioma do PDF (${getLanguageNativeName(effectiveLang)})`;
+    }
+    return (
+      OUTPUT_LANGUAGES.find((l) => l.id === outputLanguage)?.shortLabel ??
+      getLanguageNativeName(effectiveLang)
+    );
+  }, [outputLanguage, effectiveLang]);
 
   const mindMapPreview = useMemo(
     () =>
@@ -80,11 +117,13 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
   const [copiedWhatsapp, setCopiedWhatsapp] = useState(false);
   const [isEditingWhatsapp, setIsEditingWhatsapp] = useState(false);
   const [whatsappDraft, setWhatsappDraft] = useState(analysis.whatsappMessage);
+  const [showExtraFormats, setShowExtraFormats] = useState(false);
 
   useEffect(() => {
     setWhatsappDraft(analysis.whatsappMessage);
     setIsEditingWhatsapp(false);
     setCopiedWhatsapp(false);
+    setShowExtraFormats(false);
   }, [record.id, analysis.whatsappMessage]);
 
   const sanitizedWhatsappDraft = useMemo(
@@ -98,9 +137,10 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
       ...record,
       scanMode,
       outputLanguage,
+      selectedFormats,
       analysis,
     }),
-    [record, scanMode, outputLanguage, analysis]
+    [record, scanMode, outputLanguage, selectedFormats, analysis]
   );
 
   const handleExportPdf = async (format: PdfExportFormat) => {
@@ -146,17 +186,7 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
     setTimeout(() => setCopiedWhatsapp(false), 2400);
   };
 
-  const pdfDeliverables: {
-    id: PdfExportFormat;
-    title: string;
-    subtitle: string;
-    description: string;
-    buttonLabel: string;
-    loadingLabel: string;
-    icon: typeof FileDown;
-    isPrimary?: boolean;
-    iconClasses: string;
-  }[] = [
+  const allPdfDeliverables: PdfDeliverableCardMeta[] = [
     {
       id: 'summary',
       title: 'Resumo em PDF',
@@ -187,7 +217,7 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
       title: 'Dashboard em PDF',
       subtitle: 'Visão executiva · Indicadores reais',
       description:
-        'Painel executivo em paisagem com contagens reais do documento, distribuição visual, prioridades e alertas críticos.',
+        'Painel executivo em paisagem com contagens reais e métricas literais do documento, prioridades e alertas críticos.',
       buttonLabel: 'Baixar Dashboard',
       loadingLabel: 'Gerando Dashboard...',
       icon: LayoutDashboard,
@@ -220,6 +250,180 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
     },
   ];
 
+  const selectedPdfDeliverables = allPdfDeliverables.filter((item) =>
+    selectedFormats.includes(item.id)
+  );
+  const unselectedPdfDeliverables = allPdfDeliverables.filter(
+    (item) => !selectedFormats.includes(item.id)
+  );
+  const whatsappPreselected = selectedFormats.includes('whatsapp');
+  const extraFormatsCount =
+    unselectedPdfDeliverables.length + (whatsappPreselected ? 0 : 1);
+
+  const themeLine = [
+    analysis.documentTheme?.domainArea,
+    analysis.documentTheme?.documentNature,
+  ]
+    .filter((v): v is string => Boolean(v && v.trim()))
+    .join(' · ');
+
+  const renderPdfCard = (
+    item: PdfDeliverableCardMeta,
+    index: number,
+    isFirstSelected: boolean
+  ) => {
+    const Icon = item.icon;
+    const isExporting = exportingFormat === item.id;
+    const isAnyExporting = exportingFormat !== null;
+    const staggerClass = `lex-stagger-${Math.min(6, index + 1)}`;
+    const usePrimaryStyle = item.isPrimary || isFirstSelected;
+
+    return (
+      <div
+        key={item.id}
+        className={`lex-card-lift lex-card-enter ${staggerClass} flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4 dark:border-slate-800 dark:bg-[#0B101C] dark:shadow-none`}
+      >
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-2.5">
+            <div
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${item.iconClasses}`}
+            >
+              <Icon className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white truncate">
+                {item.title}
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                {item.subtitle}
+              </p>
+            </div>
+          </div>
+          <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            {item.description}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void handleExportPdf(item.id)}
+          disabled={isAnyExporting}
+          className={
+            usePrimaryStyle
+              ? 'lex-interactive inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-60 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 whitespace-nowrap'
+              : 'lex-interactive inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-900 hover:border-sky-600 hover:bg-sky-50 hover:text-sky-800 disabled:opacity-60 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-100 dark:hover:border-sky-400 dark:hover:bg-sky-500/10 dark:hover:text-white whitespace-nowrap'
+          }
+        >
+          {isExporting ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+              <span>{item.loadingLabel}</span>
+            </>
+          ) : (
+            <>
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span>{item.buttonLabel}</span>
+            </>
+          )}
+        </button>
+      </div>
+    );
+  };
+
+  const renderWhatsappSection = () => (
+    <section
+      aria-label="Mensagem pronta para WhatsApp"
+      className="lex-card-enter lex-stagger-3 rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden dark:border-slate-800 dark:bg-[#0B101C] dark:shadow-none"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-400">
+            <MessageSquare className="h-4 w-4" />
+          </div>
+          <div>
+            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+              Mensagem para WhatsApp
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Pronta para copiar e colar · Idioma: {languageDisplayLabel} · Não incluída nos PDFs
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsEditingWhatsapp((prev) => !prev)}
+            className="lex-interactive inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-400 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-200 dark:hover:border-slate-500 dark:hover:text-white whitespace-nowrap"
+          >
+            <Edit3 className="h-3.5 w-3.5 shrink-0" />
+            <span>{isEditingWhatsapp ? 'Concluir edição' : 'Ajustar texto'}</span>
+          </button>
+
+          {whatsappDraft !== analysis.whatsappMessage && (
+            <button
+              type="button"
+              onClick={() => setWhatsappDraft(analysis.whatsappMessage)}
+              className="lex-interactive lex-swap-enter inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-300 dark:hover:text-white whitespace-nowrap"
+            >
+              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+              <span>Restaurar</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleCopyWhatsapp()}
+            className="lex-interactive inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 whitespace-nowrap"
+          >
+            {copiedWhatsapp ? (
+              <>
+                <Check className="lex-check-pop h-3.5 w-3.5 shrink-0" />
+                <span>Copiada</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5 shrink-0" />
+                <span>Copiar mensagem</span>
+              </>
+            )}
+          </button>
+
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="lex-interactive inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-emerald-600 hover:text-emerald-700 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-200 dark:hover:border-emerald-400 dark:hover:text-emerald-300 whitespace-nowrap"
+          >
+            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+            <span>WhatsApp</span>
+          </a>
+        </div>
+      </div>
+
+      <div className="p-6">
+        <div
+          key={isEditingWhatsapp ? 'wa-edit' : 'wa-preview'}
+          className="lex-swap-enter"
+        >
+          {isEditingWhatsapp ? (
+            <textarea
+              rows={11}
+              value={whatsappDraft}
+              onChange={(e) => setWhatsappDraft(e.target.value)}
+              aria-label="Editar mensagem para WhatsApp"
+              className="lex-interactive w-full rounded-lg border border-slate-300 bg-slate-50 p-4 font-sans text-sm leading-relaxed text-slate-900 focus:border-sky-600 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-100 dark:focus:border-sky-400 resize-y"
+            />
+          ) : (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-sm leading-relaxed text-slate-900 whitespace-pre-line dark:border-slate-800/90 dark:bg-[#070B14] dark:text-slate-100">
+              {sanitizedWhatsappDraft}
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+
   return (
     <div className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8 lg:py-10 space-y-6">
       {/* Compact FeJEx Identity & Analyzed Document Header */}
@@ -244,7 +448,7 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
             <button
               type="button"
               onClick={onNewAnalysis}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-400 hover:text-white transition-colors whitespace-nowrap"
+              className="lex-interactive inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-400 hover:text-white whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" />
               <span>Nova análise</span>
@@ -258,7 +462,15 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
               {scanMode}
             </span>
             <span aria-hidden="true">·</span>
-            <span>Idioma: {languageLabel}</span>
+            <span>Idioma: {languageDisplayLabel}</span>
+            {themeLine && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-slate-700 dark:text-slate-300">
+                  {themeLine}
+                </span>
+              </>
+            )}
             <span aria-hidden="true">·</span>
             <span className="truncate max-w-xs sm:max-w-md">{record.fileName}</span>
             <span aria-hidden="true">·</span>
@@ -270,163 +482,71 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
         </div>
       </section>
 
-      {/* 5 PDF Export Deliverables */}
-      <section aria-label="Downloads da análise em PDF" className="space-y-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
-          <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-            Exportações em PDF
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Identidade {APP_PRODUCT_NAME} / FeJEx · Zero LaTeX · Sem texto de WhatsApp
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {pdfDeliverables.map((item) => {
-            const Icon = item.icon;
-            const isExporting = exportingFormat === item.id;
-            const isAnyExporting = exportingFormat !== null;
-            return (
-              <div
-                key={item.id}
-                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4 dark:border-slate-800 dark:bg-[#0B101C] dark:shadow-none"
-              >
-                <div className="space-y-2.5">
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${item.iconClasses}`}
-                    >
-                      <Icon className="h-4 w-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white truncate">
-                        {item.title}
-                      </h3>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                        {item.subtitle}
-                      </p>
-                    </div>
-                  </div>
-                  <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                    {item.description}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => void handleExportPdf(item.id)}
-                  disabled={isAnyExporting}
-                  className={
-                    item.isPrimary
-                      ? 'inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-60 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors whitespace-nowrap'
-                      : 'inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-900 hover:border-sky-600 hover:bg-sky-50 hover:text-sky-800 disabled:opacity-60 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-100 dark:hover:border-sky-400 dark:hover:bg-sky-500/10 dark:hover:text-white transition-colors whitespace-nowrap'
-                  }
-                >
-                  {isExporting ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                      <span>{item.loadingLabel}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Icon className="h-3.5 w-3.5 shrink-0" />
-                      <span>{item.buttonLabel}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Mensagem para WhatsApp (Ready to Copy & Paste) */}
-      <section
-        aria-label="Mensagem pronta para WhatsApp"
-        className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden dark:border-slate-800 dark:bg-[#0B101C] dark:shadow-none"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-400">
-              <MessageSquare className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-                Mensagem para WhatsApp
-              </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Pronta para copiar e colar · Não incluída nos PDFs baixados
-              </p>
-            </div>
+      {/* Pre-Selected PDF Export Deliverables */}
+      {selectedPdfDeliverables.length > 0 && (
+        <section aria-label="Downloads da análise em PDF" className="space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
+            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+              Exportações em PDF selecionadas
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Identidade {APP_PRODUCT_NAME} / FeJEx · 100% em {getLanguageNativeName(effectiveLang)} · Zero LaTeX
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIsEditingWhatsapp((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-400 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-200 dark:hover:border-slate-500 dark:hover:text-white transition-colors whitespace-nowrap"
-            >
-              <Edit3 className="h-3.5 w-3.5 shrink-0" />
-              <span>{isEditingWhatsapp ? 'Concluir edição' : 'Ajustar texto'}</span>
-            </button>
-
-            {whatsappDraft !== analysis.whatsappMessage && (
-              <button
-                type="button"
-                onClick={() => setWhatsappDraft(analysis.whatsappMessage)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-300 dark:hover:text-white transition-colors whitespace-nowrap"
-              >
-                <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-                <span>Restaurar</span>
-              </button>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {selectedPdfDeliverables.map((item, idx) =>
+              renderPdfCard(item, idx, idx === 0)
             )}
-
-            <button
-              type="button"
-              onClick={() => void handleCopyWhatsapp()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors whitespace-nowrap"
-            >
-              {copiedWhatsapp ? (
-                <>
-                  <Check className="h-3.5 w-3.5 shrink-0" />
-                  <span>Copiada</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5 shrink-0" />
-                  <span>Copiar mensagem</span>
-                </>
-              )}
-            </button>
-
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-emerald-600 hover:text-emerald-700 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-200 dark:hover:border-emerald-400 dark:hover:text-emerald-300 transition-colors whitespace-nowrap"
-            >
-              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-              <span>WhatsApp</span>
-            </a>
           </div>
-        </div>
+        </section>
+      )}
 
-        <div className="p-6">
-          {isEditingWhatsapp ? (
-            <textarea
-              rows={11}
-              value={whatsappDraft}
-              onChange={(e) => setWhatsappDraft(e.target.value)}
-              aria-label="Editar mensagem para WhatsApp"
-              className="w-full rounded-lg border border-slate-300 bg-slate-50 p-4 font-sans text-sm leading-relaxed text-slate-900 focus:border-sky-600 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-100 dark:focus:border-sky-400 resize-y"
+      {/* Pre-Selected WhatsApp Section */}
+      {whatsappPreselected && renderWhatsappSection()}
+
+      {/* Optional On-Demand Disclosure for Unselected Formats */}
+      {extraFormatsCount > 0 && (
+        <section className="space-y-3 pt-1">
+          <button
+            type="button"
+            aria-expanded={showExtraFormats}
+            onClick={() => setShowExtraFormats((prev) => !prev)}
+            className="lex-interactive inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-800 dark:bg-[#0B101C] dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200"
+          >
+            <ChevronDown
+              aria-hidden="true"
+              className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                showExtraFormats ? 'rotate-180' : ''
+              }`}
             />
-          ) : (
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-sm leading-relaxed text-slate-900 whitespace-pre-line dark:border-slate-800/90 dark:bg-[#070B14] dark:text-slate-100">
-              {sanitizedWhatsappDraft}
+            <span>
+              {showExtraFormats
+                ? 'Ocultar outros formatos disponíveis'
+                : `Exibir outros formatos disponíveis (+${extraFormatsCount})`}
+            </span>
+          </button>
+
+          <div
+            className="lex-disclosure"
+            data-open={showExtraFormats ? 'true' : 'false'}
+            aria-hidden={!showExtraFormats}
+          >
+            <div className="lex-disclosure-inner">
+              <div className="space-y-5 pt-2">
+                {unselectedPdfDeliverables.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {unselectedPdfDeliverables.map((item, idx) =>
+                      renderPdfCard(item, idx, false)
+                    )}
+                  </div>
+                )}
+                {!whatsappPreselected && renderWhatsappSection()}
+              </div>
             </div>
-          )}
-        </div>
-      </section>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

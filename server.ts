@@ -12,11 +12,15 @@ import {
 import {
   APP_PRODUCT_NAME,
   APP_SIGNATURE,
+  DEFAULT_SELECTED_FORMATS,
+  DELIVERABLE_FORMATS,
   FEJEX_BRAND_NAME,
   MAX_PDF_SIZE_BYTES,
   MAX_PDF_SIZE_LABEL,
   OUTPUT_LANGUAGES,
   type AnalysisOutcome,
+  type ConcreteLanguage,
+  type DeliverableFormat,
   type NormativeAnalysis,
   type OutputLanguage,
   type ScanMode,
@@ -26,6 +30,12 @@ import {
   normalizeLegalClassification,
   sanitizeNormativeAnalysis,
 } from './src/utils/textSanitizer.ts';
+import {
+  getLocalizedScanMode,
+  getPdfLocaleBundle,
+  normalizeConcreteLanguage,
+  resolveEffectiveLanguage,
+} from './src/utils/pdfI18n.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -39,6 +49,37 @@ const ALLOWED_SCAN_MODES: ReadonlySet<ScanMode> = new Set([
 const ALLOWED_OUTPUT_LANGUAGES: ReadonlySet<OutputLanguage> = new Set(
   OUTPUT_LANGUAGES.map((l) => l.id)
 );
+
+const ALLOWED_DELIVERABLE_FORMATS: ReadonlySet<DeliverableFormat> = new Set(
+  DELIVERABLE_FORMATS.map((f) => f.id)
+);
+
+function parseSelectedFormats(raw: unknown): DeliverableFormat[] {
+  if (!raw) return [...DEFAULT_SELECTED_FORMATS];
+  let parsedList: unknown = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [...DEFAULT_SELECTED_FORMATS];
+    try {
+      parsedList = JSON.parse(trimmed);
+    } catch {
+      parsedList = trimmed.split(',').map((s) => s.trim());
+    }
+  }
+  if (!Array.isArray(parsedList)) return [...DEFAULT_SELECTED_FORMATS];
+  const seen = new Set<DeliverableFormat>();
+  const result: DeliverableFormat[] = [];
+  for (const item of parsedList) {
+    if (typeof item === 'string' && ALLOWED_DELIVERABLE_FORMATS.has(item as DeliverableFormat)) {
+      const fmt = item as DeliverableFormat;
+      if (!seen.has(fmt)) {
+        seen.add(fmt);
+        result.push(fmt);
+      }
+    }
+  }
+  return result.length > 0 ? result : [...DEFAULT_SELECTED_FORMATS];
+}
 
 function getLanguagePromptDirective(outputLanguage: OutputLanguage): string {
   const found = OUTPUT_LANGUAGES.find((l) => l.id === outputLanguage);
@@ -66,14 +107,34 @@ const upload = multer({
 // ---------------------------------------------------------------------------
 function buildSystemInstruction(
   scanMode: ScanMode,
-  outputLanguage: OutputLanguage
+  outputLanguage: OutputLanguage,
+  selectedFormats: DeliverableFormat[]
 ): string {
   const languageDirective = getLanguagePromptDirective(outputLanguage);
+  const selectedFormatLabels = selectedFormats
+    .map((id) => DELIVERABLE_FORMATS.find((f) => f.id === id)?.label ?? id)
+    .join(', ');
+
   const commonHeader = `Você é o motor especialista do aplicativo ${APP_PRODUCT_NAME}, desenvolvido pela ${FEJEX_BRAND_NAME}, projetado para realizar leitura integral, síntese qualificada adaptável (em até 3 páginas no PDF de Resumo), estruturação de Mapa Mental, Dashboard, Infográfico, Slides e mensagem pronta para WhatsApp a partir de documentos PDF anexados.
 
-IDIOMA OBRIGATÓRIO DE SAÍDA:
-- Redija 100% do conteúdo da análise (resumo qualificado, campos estruturados, mapa mental, pontos-chave, checklist, auditoria e mensagem para WhatsApp) em: ${languageDirective}.
-- Mantenha nomes próprios de leis, artigos ou siglas oficiais fiéis ao documento original quando necessário, traduzindo ou explicando o conteúdo no idioma de saída escolhido.
+IDIOMA OBRIGATÓRIO DE SAÍDA (CONVERSÃO 100% INTEGRAL — ZERO MISTURA DE IDIOMAS):
+- Redija 100% de TODO o conteúdo textual da resposta (título do documento, resumo qualificado, perfil temático, indicadores verificados, mapa mental, pontos-chave, responsabilidades, prazos, riscos, checklist, auditoria e mensagem para WhatsApp) EXCLUSIVAMENTE em: ${languageDirective}.
+- É PROIBIDO misturar frases ou rótulos em português quando outro idioma for escolhido (ou misturar idiomas diferentes do escolhido).
+- Preencha "identification.detectedLanguage" com o código exato do idioma efetivamente usado na resposta: "pt-BR", "en", "es", "fr", "de" ou "it".
+- Para nomes próprios oficiais de leis, instituições ou siglas do documento original, preserve a identificação fiel e explique o sentido no idioma de saída escolhido.
+
+FORMATOS ESCOLHIDOS PELO USUÁRIO ANTES DA GERAÇÃO:
+- Entregáveis solicitados nesta execução: ${selectedFormatLabels}.
+- Estruture todo o JSON com máxima aderência ao tema real do PDF e aos entregáveis selecionados.
+
+PERSONALIZAÇÃO TEMÁTICA ESTRITA E POLÍTICA ANTI-ALUCINAÇÃO (RIGOR ABSOLUTO):
+- Adapte 100% do conteúdo, da estrutura argumentativa, dos ramos do mapa mental, dos destaques do dashboard/infográfico/slides e da mensagem de WhatsApp ao ASSUNTO REAL, ÁREA DE CONHECIMENTO e NATUREZA do PDF anexado.
+- Preencha "documentTheme":
+  * "domainArea": área temática real identificada no PDF (ex.: Direito Educacional, Engenharia de Software, Saúde Pública, Finanças Corporativas — sempre no idioma de saída).
+  * "documentNature": natureza real do documento (ex.: Resolução Normativa, Artigo Científico Empírico, Manual Técnico, Obra Conceitual — sempre no idioma de saída).
+  * "thematicFocus": frase curta sintetizando o recorte temático específico do documento.
+  * "verifiedMetrics": extraia de 0 a 4 indicadores numéricos, percentuais, valores, quantidades ou marcos quantitativos EXPLICITAMENTE PRESENTES NO TEXTO DO PDF (com "label", "value" e "reference"). SE O PDF NÃO CONTIVER MÉTRICAS OU INDICADORES NUMÉRICOS EXPLÍCITOS, RETORNE UM ARRAY VAZIO []. JAMAIS INVENTE NÚMEROS, PERCENTUAIS, SCORES OU ESTATÍSTICAS AUSENTES NO PDF.
+- FIDELIDADE INTEGRAL AO PDF: leia TODO o documento do início ao fim. NUNCA invente fatos, datas, números, artigos, autores, sistemas, citações, prazos ou conclusões que não constem no PDF anexado. Quando uma informação não existir no documento, declare explicitamente (no idioma de saída escolhido) que o dado não consta no PDF anexado.
 
 CALIBRAÇÃO DE EXTENSÃO DO RESUMO (ATÉ 3 PÁGINAS):
 - Adapte automaticamente a densidade e extensão do texto ao tamanho e complexidade do documento anexado:
@@ -88,8 +149,7 @@ REGRA FUNDAMENTAL DE ACEITAÇÃO DE DOCUMENTOS:
 PROIBIÇÃO ABSOLUTA DE LATEX, ARTEFATOS E EXIGÊNCIA DE TEXTO IMPECÁVEL:
 - NUNCA utilize notação LaTeX, cifrões matemáticos, barras invertidas ou chavetas (proibido $...$, $$...$$, $1^{\\circ}$, $2^{a}$, $3^{a}$, \\text{}, \\frac{}{}, ^{...}, _{...}, ^, _, {, }, \\, \\circ, \\S ou markdown bruto com ** ou ###).
 - Escreva TODOS os ordinais, frações, citações e textos em texto limpo e legível (ex.: 1º, 2º, 3º, 2ª, 3ª, § 1º, § 2º, art. 3º, a/b) — sem espaços antes de vírgulas ou parênteses e sem quebras de linha dentro de parênteses.
-- CONFERÊNCIA OBRIGATÓRIA DE PARÁGRAFOS (§): nunca confunda o símbolo "§" com o dígito "3" (nunca escreva "§ 34º" quando o texto diz "art. 5º, § 4º").
-- FIDELIDADE INTEGRAL AO PDF: leia TODO o documento do início ao fim. Nunca invente dados, datas, autores, artigos, prazos ou conclusões que não constem no PDF anexado. Quando algo não constar, declare explicitamente no idioma de saída que o item não consta no PDF anexado.`;
+- CONFERÊNCIA OBRIGATÓRIA DE PARÁGRAFOS (§): nunca confunda o símbolo "§" com o dígito "3" (nunca escreva "§ 34º" quando o texto diz "art. 5º, § 4º").`;
 
   const modeSpecificGuidance =
     scanMode === 'Scan de Normativas Legais'
@@ -98,23 +158,23 @@ PROIBIÇÃO ABSOLUTA DE LATEX, ARTEFATOS E EXIGÊNCIA DE TEXTO IMPECÁVEL:
    - NUNCA transforme recomendações em obrigações, NUNCA transforme possibilidades/faculdades em determinações, NUNCA omita condições, exceções ou ressalvas e NUNCA invente prazos, sistemas ou competências ausentes no documento.
    - Diferencie explicitamente: (a) o que está expresso na norma (com citação exata de artigo, parágrafo, inciso ou alínea); (b) interpretação técnica; e (c) recomendação administrativa/orientação prática.
    - A normativa original sempre prevalece sobre a síntese automatizada.
-2. CAMADAS ESTRUTURADAS:
-   - "identification": nome/número oficial do ato e resumo executivo qualificado com citações exatas.
+2. CAMADAS ESTRUTURADAS (REDIGIDAS 100% NO IDIOMA DE SAÍDA ESCOLHIDO):
+   - "identification": nome/número oficial do ato, código "detectedLanguage" e resumo executivo qualificado com citações exatas.
    - "executiveSummary": objeto da normativa, a quem se aplica, finalidade, o que efetivamente muda, principais determinações com artigos, decisões necessárias, vigência e normativas anteriores revogadas ou alteradas.
-   - "determinationMap": TODAS as determinações relevantes com classificação EXATA ("Obrigatório" | "Facultativo" | "Permitido" | "Vedado ou Proibido" | "Condicional" | "Recomendado" | "Não especificado"), dispositivo exato, responsável, impacto prático, o que fazer na prática e condições/exceções.
+   - "determinationMap": TODAS as determinações relevantes com classificação canônica ("Obrigatório" | "Facultativo" | "Permitido" | "Vedado ou Proibido" | "Condicional" | "Recomendado" | "Não especificado"), dispositivo exato, responsável, impacto prático, o que fazer na prática e condições/exceções.
    - "agentResponsibilities": apenas os agentes expressamente citados no documento e suas atribuições com fundamento legal.
    - "practicalGuidance": mudanças de rotina separando expresso na norma, interpretação técnica e recomendação prática; ações/prazos; pontos de atenção e lacunas.
-   - "deadlinesAndSystems": vigência, prazos expressos (ou "Prazo não especificado na normativa analisada."), prazos condicionados, sistemas/plataformas e registros exigidos.
+   - "deadlinesAndSystems": vigência, prazos expressos (ou declaração no idioma de saída de que o prazo não consta no documento), prazos condicionados, sistemas/plataformas e registros exigidos.
    - "criticalRisks" & "relatedNormatives": dispositivos sujeitos a erro de interpretação (preservando integralmente todas as condições e remissões de vedações) e normas relacionadas (separando o que está no PDF do que exige conferência externa).
-   - "implementationChecklist": providências práticas com temporalidade exata ("Imediata" | "Antes do início do ano letivo" | "Durante a execução" | "Acompanhamento contínuo" | "Quando necessário"), prazo e evidência.
+   - "implementationChecklist": providências práticas com temporalidade canônica ("Imediata" | "Antes do início do ano letivo" | "Durante a execução" | "Acompanhamento contínuo" | "Quando necessário"), prazo e evidência.
    - "legalAudit": Auditoria de Interpretação Jurídica (leitura conjunta dos dispositivos; diferenciação entre preferência, possibilidade e vedação; finalidade de cada instrumento; controle de classificação e recomendações; validação final de fidelidade).`
       : scanMode === 'Scan de Artigos'
         ? `MODO ATIVO: SCAN DE ARTIGOS (CIENTÍFICOS, TÉCNICOS, ACADÊMICOS OU ANALÍTICOS)
 1. RIGOR ANALÍTICO E FIDELIDADE AO TEXTO:
    - Leia integralmente o artigo (título, resumo/abstract, introdução, referencial teórico, metodologia, resultados, discussão, conclusão e referências).
    - Preserve a exatidão dos dados, argumentos, autores citados e limitações declaradas; nunca invente estatísticas, conclusões ou referências ausentes no PDF.
-2. COMO PREENCHER AS CAMADAS ESTRUTURADAS PARA ARTIGOS:
-   - "identification": título completo do artigo (e autores/ano, se constarem no PDF) e síntese executiva qualificada fiel com referência às seções/páginas.
+2. COMO PREENCHER AS CAMADAS ESTRUTURADAS PARA ARTIGOS (100% NO IDIOMA DE SAÍDA):
+   - "identification": título completo do artigo (e autores/ano, se constarem no PDF), "detectedLanguage" e síntese executiva qualificada fiel com referência às seções/páginas.
    - "executiveSummary":
      * "normObject": tema central e problema de pesquisa/análise;
      * "appliesTo": público, área de conhecimento ou contexto estudado;
@@ -124,7 +184,7 @@ PROIBIÇÃO ABSOLUTA DE LATEX, ARTEFATOS E EXIGÊNCIA DE TEXTO IMPECÁVEL:
      * "schoolDecisionsNeeded": aplicações práticas ou implicações diretas derivadas do estudo;
      * "effectiveDate": ano/período de publicação ou recorte temporal dos dados;
      * "revokedOrAlteredNorms": diálogos, contrapontos ou revisões em relação a estudos anteriores citados.
-   - "determinationMap": eixos argumentativos, descobertas ou recomendações principais do artigo (em "provision", cite a seção/página; em "classification", use "Obrigatório" para pressupostos essenciais, "Recomendado" para recomendações dos autores, "Condicional" para achados dependentes de contexto, "Vedado ou Proibido" para contra-indicações/erros apontados, ou "Informativa"/"Não especificado" quando descritivo; em "responsible", informe atores/instituições envolvidos).
+   - "determinationMap": eixos argumentativos, descobertas ou recomendações principais do artigo (em "provision", cite a seção/página; em "classification", use a classificação canônica adequada; em "responsible", informe atores/instituições envolvidos).
    - "agentResponsibilities": atores, autores, instituições ou grupos analisados no artigo e seus papéis segundo o texto.
    - "practicalGuidance": desdobramentos práticos (separando o que o artigo afirma em "documentProvision", a leitura analítica em "technicalInterpretation" e a aplicação prática em "practicalGuidance").
    - "deadlinesAndSystems": recorte temporal/etapas metodológicas, instrumentos/métodos/plataformas empregados e dados/evidências registrados.
@@ -136,8 +196,8 @@ PROIBIÇÃO ABSOLUTA DE LATEX, ARTEFATOS E EXIGÊNCIA DE TEXTO IMPECÁVEL:
 1. RIGOR CONCEITUAL E SÍNTESE FIEL DA OBRA:
    - Leia integralmente o PDF anexado (sumário, prefácio, capítulos, conceitos-chave, frameworks, exemplos e conclusões).
    - Preserve com fidelidade o pensamento do autor, a progressão argumentativa e os conceitos originais sem distorções nem invenções.
-2. COMO PREENCHER AS CAMADAS ESTRUTURADAS PARA LIVROS / OBRAS:
-   - "identification": título da obra (com autor/edição, se constarem no PDF) e síntese executiva qualificada cobrindo a arquitetura geral do livro/obra.
+2. COMO PREENCHER AS CAMADAS ESTRUTURADAS PARA LIVROS / OBRAS (100% NO IDIOMA DE SAÍDA):
+   - "identification": título da obra (com autor/edição, se constarem no PDF), "detectedLanguage" e síntese executiva qualificada cobrindo a arquitetura geral do livro/obra.
    - "executiveSummary":
      * "normObject": tema central e proposta da obra;
      * "appliesTo": leitores, áreas ou contextos a que a obra se destina;
@@ -158,21 +218,21 @@ PROIBIÇÃO ABSOLUTA DE LATEX, ARTEFATOS E EXIGÊNCIA DE TEXTO IMPECÁVEL:
 
   const sharedTail = `
 
-ESTRUTURA OBRIGATÓRIA DO MAPA MENTAL ("mindMap") — SEM CONSUMO EXTRA DE COTA:
-- Preencha o objeto "mindMap" para geração imediata do Mapa Mental visual em PDF, mantendo textos CURTOS, LIMPOS e DIRETOS (sem parágrafos longos, sem LaTeX e sem mencionar WhatsApp):
+ESTRUTURA OBRIGATÓRIA DO MAPA MENTAL ("mindMap") — PERSONALIZADO AO TEMA DO PDF:
+- Preencha o objeto "mindMap" 100% no idioma de saída escolhido (${languageDirective}), com textos CURTOS, LIMPOS e DIRETOS (sem parágrafos longos, sem LaTeX e sem mencionar WhatsApp):
   * "centralTopic": título curto e preciso do documento/tema central (máximo ~70 caracteres).
-  * "subtitle": subtítulo enxuto indicando o recorte ou eixo principal (máximo ~85 caracteres).
-  * "branches": exatamente 4 a 6 ramos temáticos principais cobrindo os pilares essenciais do documento. Cada ramo deve conter:
-    - "title": rótulo curto do ramo (2 a 5 palavras, ex.: "Objetivo e Alcance", "Regras Obrigatórias", "Prazos e Sistemas", "Vedações e Riscos", "Ações Práticas" ou eixos equivalentes para artigos/livros).
-    - "items": 2 a 4 subtópicos concisos e objetivos (cada item idealmente com 6 a 18 palavras, com citação breve de artigo/seção/capítulo quando relevante).
+  * "subtitle": subtítulo enxuto indicando a área temática ou recorte principal (máximo ~85 caracteres).
+  * "branches": exatamente 4 a 6 ramos temáticos principais personalizados ao assunto real do PDF. Cada ramo deve conter:
+    - "title": rótulo curto do ramo (2 a 5 palavras, fiel ao tema do documento).
+    - "items": 2 a 4 subtópicos concisos e objetivos (6 a 18 palavras cada, com citação breve de artigo/seção/capítulo quando relevante).
 
 MENSAGEM PARA WHATSAPP COM ESPAÇAMENTO, ACENTUAÇÃO COMPLETA E EMOJIS ("whatsappMessage"):
-- Escreva uma mensagem sucinta, didática, esclarecedora e pronta para copiar e colar no WhatsApp, fácil de ler no celular, no idioma de saída escolhido (${languageDirective}), SEM LaTeX e SEM markdown bruto (proibido ###, **, *, _, ^, {, } ou tabelas).
-- Estruture com respiro visual claro usando linhas em branco (\\n\\n) entre blocos temáticos, marcadores objetivos (•) e emojis sóbrios e adequados (ex.: 📌 para título/identificação, 📚 ou ⚖️ para pontos centrais, 🎯 para destaques/prioridades, 🗓️ para prazos/etapas, ⚠️ para cuidados/alertas, 📱 para o aviso de consulta completa no aplicativo e conferência na fonte oficial).
+- Escreva uma mensagem sucinta, didática, esclarecedora e pronta para copiar e colar no WhatsApp, fácil de ler no celular, 100% no idioma de saída escolhido (${languageDirective}), SEM LaTeX e SEM markdown bruto (proibido ###, **, *, _, ^, {, } ou tabelas).
+- Estruture com respiro visual claro usando linhas em branco (\\n\\n) entre blocos temáticos, marcadores objetivos (•) e emojis coerentes com o tema do documento (ex.: 📌 para título/identificação, 📚 ou ⚖️ para pontos centrais, 🎯 para destaques/prioridades, 🗓️ para prazos/etapas quando existirem no PDF, ⚠️ para cuidados/alertas, 📱 para o aviso de consulta completa e conferência na fonte oficial).
 - Inclua obrigatoriamente:
-  * O nome "${APP_PRODUCT_NAME}", o modo de leitura (${scanMode}) e a identificação breve do documento analisado;
-  * Síntese objetiva dos pontos essenciais com a referência principal limpa quando aplicável;
-  * Aviso explícito de que os materiais completos em PDF (Resumo, Mapa Mental, Dashboard, Infográfico e Slides) encontram-se disponíveis no aplicativo ${APP_PRODUCT_NAME} e de que a conferência na fonte oficial/original é recomendada;
+  * O nome "${APP_PRODUCT_NAME}" e a identificação breve do documento analisado (com o nome do modo traduzido para o idioma de saída);
+  * Síntese objetiva dos pontos essenciais estritamente fiéis ao PDF anexado;
+  * Aviso explícito (no idioma de saída) de que os entregáveis completos em PDF encontram-se disponíveis no aplicativo ${APP_PRODUCT_NAME} e de que a conferência na fonte oficial/original é recomendada;
   * Encerramento obrigatório com a assinatura final: "${APP_SIGNATURE}".`;
 
   return `${commonHeader}\n\n${modeSpecificGuidance}${sharedTail}`;
@@ -190,9 +250,34 @@ const RESPONSE_SCHEMA = {
       properties: {
         documentAnalyzed: { type: Type.STRING },
         scanMode: { type: Type.STRING },
+        detectedLanguage: {
+          type: Type.STRING,
+          description: 'Código ISO do idioma efetivamente utilizado na resposta: pt-BR, en, es, fr, de ou it.',
+        },
         qualifiedSummary: { type: Type.STRING },
       },
-      required: ['documentAnalyzed', 'scanMode', 'qualifiedSummary'],
+      required: ['documentAnalyzed', 'scanMode', 'detectedLanguage', 'qualifiedSummary'],
+    },
+    documentTheme: {
+      type: Type.OBJECT,
+      properties: {
+        domainArea: { type: Type.STRING },
+        documentNature: { type: Type.STRING },
+        thematicFocus: { type: Type.STRING },
+        verifiedMetrics: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              label: { type: Type.STRING },
+              value: { type: Type.STRING },
+              reference: { type: Type.STRING },
+            },
+            required: ['label', 'value', 'reference'],
+          },
+        },
+      },
+      required: ['domainArea', 'documentNature', 'thematicFocus', 'verifiedMetrics'],
     },
     mindMap: {
       type: Type.OBJECT,
@@ -481,6 +566,7 @@ const RESPONSE_SCHEMA = {
   required: [
     'isNormative',
     'identification',
+    'documentTheme',
     'mindMap',
     'executiveSummary',
     'determinationMap',
@@ -501,7 +587,18 @@ interface RawGeminiPayload {
   identification?: {
     documentAnalyzed?: string;
     scanMode?: string;
+    detectedLanguage?: string;
     qualifiedSummary?: string;
+  };
+  documentTheme?: {
+    domainArea?: string;
+    documentNature?: string;
+    thematicFocus?: string;
+    verifiedMetrics?: Array<{
+      label?: string;
+      value?: string;
+      reference?: string;
+    }>;
   };
   mindMap?: {
     centralTopic?: string;
@@ -793,10 +890,16 @@ async function callGeminiWithFailover(
 
   const allPlans: AttemptPlan[] = [...orderedStructured, ...orderedUnconstrained];
 
-  const unconstrainedPromptSuffix = `\n\nFORMATO DE SAÍDA (CONTINGÊNCIA): Retorne EXCLUSIVAMENTE um único objeto JSON válido (sem markdown nem texto fora do JSON e sem LaTeX) seguindo exatamente esta estrutura de chaves:
+  const unconstrainedPromptSuffix = `\n\nFORMATO DE SAÍDA (CONTINGÊNCIA): Retorne EXCLUSIVAMENTE um único objeto JSON válido (sem markdown nem texto fora do JSON e sem LaTeX), com 100% dos valores redigidos no idioma de saída escolhido, seguindo exatamente esta estrutura de chaves:
 {
   "isNormative": true,
-  "identification": { "documentAnalyzed": "título oficial do documento", "scanMode": "modo de leitura", "qualifiedSummary": "síntese executiva fiel com referências" },
+  "identification": { "documentAnalyzed": "título oficial do documento", "scanMode": "modo de leitura", "detectedLanguage": "pt-BR|en|es|fr|de|it", "qualifiedSummary": "síntese executiva fiel com referências" },
+  "documentTheme": {
+    "domainArea": "área temática real do PDF",
+    "documentNature": "natureza real do documento",
+    "thematicFocus": "recorte temático principal",
+    "verifiedMetrics": []
+  },
   "mindMap": {
     "centralTopic": "título curto do tema central",
     "subtitle": "eixo principal do documento",
@@ -1087,10 +1190,23 @@ async function callGeminiWithFailover(
 
 function normalizeUrgency(value: string): 'Alta' | 'Média' | 'Informativa' {
   const cleaned = value.trim().toLowerCase();
-  if (cleaned.startsWith('alt') || cleaned.includes('crít') || cleaned.includes('urgent')) {
+  if (
+    cleaned.startsWith('alt') ||
+    cleaned.startsWith('high') ||
+    cleaned.startsWith('haut') ||
+    cleaned.startsWith('hoch') ||
+    cleaned.includes('crít') ||
+    cleaned.includes('crit') ||
+    cleaned.includes('urgent')
+  ) {
     return 'Alta';
   }
-  if (cleaned.startsWith('méd') || cleaned.startsWith('med')) {
+  if (
+    cleaned.startsWith('méd') ||
+    cleaned.startsWith('med') ||
+    cleaned.startsWith('moy') ||
+    cleaned.startsWith('mit')
+  ) {
     return 'Média';
   }
   return 'Informativa';
@@ -1117,18 +1233,18 @@ function ensureBrandSignature(message: string): string {
 
 function ensureWhatsAppCompleteness(
   message: string,
-  outputLanguage: OutputLanguage = 'pt-BR'
+  effectiveLanguage: ConcreteLanguage = 'pt-BR'
 ): string {
   const noticeLine =
-    outputLanguage === 'en'
+    effectiveLanguage === 'en'
       ? `📱 Full PDF deliverables (Summary, Mind Map, Dashboard, Infographic & Slides) are available in ${APP_PRODUCT_NAME}. Always verify the official source document.`
-      : outputLanguage === 'es'
-        ? `📱 Los entregables completos en PDF (Resumen, Mapa Mental, Dashboard, Infografía y Slides) están disponibles en ${APP_PRODUCT_NAME}. Se recomienda conferir la fuente oficial.`
-        : outputLanguage === 'fr'
-          ? `📱 Les livrables PDF complets (Résumé, Carte Mentale, Dashboard, Infographie et Slides) sont disponibles dans ${APP_PRODUCT_NAME}. Veuillez vérifier le document officiel.`
-          : outputLanguage === 'de'
-            ? `📱 Vollständige PDF-Ausgaben (Zusammenfassung, Mindmap, Dashboard, Infografik & Slides) sind in ${APP_PRODUCT_NAME} verfügbar. Bitte prüfen Sie das Originaldokument.`
-            : outputLanguage === 'it'
+      : effectiveLanguage === 'es'
+        ? `📱 Los entregables completos en PDF (Resumen, Mapa Mental, Dashboard, Infografía y Diapositivas) están disponibles en ${APP_PRODUCT_NAME}. Se recomienda verificar la fuente oficial.`
+        : effectiveLanguage === 'fr'
+          ? `📱 Les livrables PDF complets (Résumé, Carte Mentale, Tableau de Bord, Infographie et Diapositives) sont disponibles dans ${APP_PRODUCT_NAME}. Veuillez vérifier le document officiel.`
+          : effectiveLanguage === 'de'
+            ? `📱 Vollständige PDF-Ausgaben (Zusammenfassung, Mindmap, Dashboard, Infografik & Folien) sind in ${APP_PRODUCT_NAME} verfügbar. Bitte prüfen Sie das Originaldokument.`
+            : effectiveLanguage === 'it'
               ? `📱 I documenti PDF completi (Riepilogo, Mappa Mentale, Dashboard, Infografica e Slide) sono disponibili in ${APP_PRODUCT_NAME}. Verificare sempre la fonte ufficiale.`
               : `📱 Os entregáveis completos em PDF (Resumo, Mapa Mental, Dashboard, Infográfico e Slides) encontram-se disponíveis no aplicativo ${APP_PRODUCT_NAME}. Recomenda-se conferência na fonte oficial.`;
 
@@ -1330,6 +1446,8 @@ async function createServer() {
           ? rawOutputLanguage
           : 'pt-BR';
 
+        const selectedFormats = parseSelectedFormats(req.body?.selectedFormats);
+
         const additionalContext = String(req.body?.additionalContext ?? '')
           .trim()
           .slice(0, 1000);
@@ -1402,11 +1520,19 @@ async function createServer() {
           }
         }
 
-        const systemInstruction = buildSystemInstruction(scanMode, outputLanguage);
+        const systemInstruction = buildSystemInstruction(
+          scanMode,
+          outputLanguage,
+          selectedFormats
+        );
         const languageDirective = getLanguagePromptDirective(outputLanguage);
+        const selectedFormatNames = selectedFormats
+          .map((id) => DELIVERABLE_FORMATS.find((f) => f.id === id)?.label ?? id)
+          .join(', ');
         const promptLines = [
           `MODO DE LEITURA SELECIONADO: ${scanMode}`,
-          `IDIOMA DE SAÍDA SOLICITADO: ${languageDirective}`,
+          `IDIOMA DE SAÍDA SOLICITADO (100% CONVERTIDO): ${languageDirective}`,
+          `FORMATOS PRÉ-SELECIONADOS PELO USUÁRIO: ${selectedFormatNames}`,
           `NOME DO ARQUIVO ANEXADO: ${file.originalname}`,
         ];
 
@@ -1417,7 +1543,7 @@ async function createServer() {
         }
 
         promptLines.push(
-          `Leia INTEGRALMENTE o documento PDF anexado do início ao fim no modo "${scanMode}". NUNCA recuse o PDF (defina isNormative: true). Redija TODO o conteúdo em "${languageDirective}" com ZERO notação LaTeX (nunca use $...$, $$...$$, \\text{}, \\frac{}{}, ^, _, {, }, \\). Calibre a densidade do resumo conforme o tamanho e complexidade do PDF (máximo equivalente a 3 páginas). Preencha todas as camadas estruturadas (identification, mindMap com 4 a 6 ramos principais e 2 a 4 subtópicos objetivos cada, executiveSummary, determinationMap, agentResponsibilities, deadlinesAndSystems, criticalRisks, relatedNormatives, implementationChecklist, priorities, practicalGuidance, legalAudit e whatsappMessage com linhas em branco entre blocos, bullets e emojis adequados, aviso de leitura integral dos entregáveis em PDF no aplicativo ${APP_PRODUCT_NAME} e conferência na fonte oficial, e assinatura final ${APP_SIGNATURE}).`
+          `Leia INTEGRALMENTE o documento PDF anexado do início ao fim no modo "${scanMode}". NUNCA recuse o PDF (defina isNormative: true). Redija 100% de TODO o conteúdo em "${languageDirective}" (ZERO mistura de idiomas, ZERO notação LaTeX — nunca use $...$, $$...$$, \\text{}, \\frac{}{}, ^, _, {, }, \\). Personalize estritamente todos os blocos ao tema real do PDF em "documentTheme" (e preencha "verifiedMetrics" APENAS com números/datas reais presentes no texto do PDF, ou [] se não houver métricas explícitas — JAMAIS invente números ou fatos). Calibre a densidade do resumo conforme o tamanho e complexidade do PDF (máximo equivalente a 3 páginas). Preencha todas as camadas estruturadas (identification com detectedLanguage, documentTheme, mindMap com 4 a 6 ramos temáticos personalizados e 2 a 4 subtópicos objetivos cada, executiveSummary, determinationMap, agentResponsibilities, deadlinesAndSystems, criticalRisks, relatedNormatives, implementationChecklist, priorities, practicalGuidance, legalAudit e whatsappMessage 100% no idioma de saída com linhas em branco entre blocos, bullets, emojis coerentes, aviso de conferência na fonte oficial e assinatura final ${APP_SIGNATURE}).`
         );
 
         const isLargeOrComplexPdf =
@@ -1568,13 +1694,38 @@ async function createServer() {
 
         const parsed = safeParseGeminiPayload(rawText, file.originalname, scanMode);
 
+        const detectedLanguage =
+          normalizeConcreteLanguage(parsed.identification?.detectedLanguage) ??
+          (outputLanguage !== 'auto' ? outputLanguage : 'pt-BR');
+        const effectiveLanguage = resolveEffectiveLanguage(
+          outputLanguage,
+          detectedLanguage
+        );
+        const locale = getPdfLocaleBundle(effectiveLanguage, scanMode);
+        const localizedMode = getLocalizedScanMode(scanMode, effectiveLanguage);
+
         const rawWhatsapp = String(parsed.whatsappMessage ?? '').trim();
-        const defaultNotSpecified =
-          'Não consta / não especificado no PDF anexado — requer conferência na íntegra ou verificação complementar';
-        const defaultNoDeadline =
-          scanMode === 'Scan de Normativas Legais'
-            ? 'Prazo não especificado na normativa analisada.'
-            : 'Não especificado no documento analisado.';
+        const defaultNotSpecified = locale.defaultNotSpecified;
+        const defaultNoDeadline = locale.defaultNoDeadline;
+
+        const normalizedTheme = parsed.documentTheme
+          ? {
+              domainArea: String(parsed.documentTheme.domainArea ?? '').trim(),
+              documentNature: String(parsed.documentTheme.documentNature ?? '').trim(),
+              thematicFocus: String(parsed.documentTheme.thematicFocus ?? '').trim(),
+              verifiedMetrics: Array.isArray(parsed.documentTheme.verifiedMetrics)
+                ? parsed.documentTheme.verifiedMetrics
+                    .filter((m) => m && m.label && m.value)
+                    .map((m) => ({
+                      label: String(m.label ?? '').trim(),
+                      value: String(m.value ?? '').trim(),
+                      reference:
+                        String(m.reference ?? '').trim() || locale.defaultNoRef,
+                    }))
+                    .slice(0, 6)
+                : [],
+            }
+          : undefined;
 
         const normalizedMindMap =
           parsed.mindMap && Array.isArray(parsed.mindMap.branches)
@@ -1583,7 +1734,10 @@ async function createServer() {
                   String(parsed.mindMap.centralTopic ?? '').trim() ||
                   parsed.identification?.documentAnalyzed?.trim() ||
                   file.originalname,
-                subtitle: String(parsed.mindMap.subtitle ?? '').trim() || scanMode,
+                subtitle:
+                  String(parsed.mindMap.subtitle ?? '').trim() ||
+                  normalizedTheme?.domainArea ||
+                  localizedMode,
                 branches: parsed.mindMap.branches
                   .map((b) => ({
                     title: String(b?.title ?? '').trim(),
@@ -1603,10 +1757,19 @@ async function createServer() {
               file.originalname,
             scanMode,
             outputLanguage,
+            detectedLanguage: effectiveLanguage,
             qualifiedSummary:
               parsed.identification?.qualifiedSummary?.trim() ||
               defaultNotSpecified,
           },
+          documentTheme:
+            normalizedTheme &&
+            (normalizedTheme.domainArea ||
+              normalizedTheme.documentNature ||
+              normalizedTheme.thematicFocus ||
+              normalizedTheme.verifiedMetrics.length > 0)
+              ? normalizedTheme
+              : undefined,
           mindMap:
             normalizedMindMap && normalizedMindMap.branches.length > 0
               ? normalizedMindMap
@@ -1633,7 +1796,7 @@ async function createServer() {
                   defaultNotSpecified,
                 revokedOrAlteredNorms:
                   parsed.executiveSummary.revokedOrAlteredNorms?.trim() ||
-                  'Não consta revogação ou alteração expressa no PDF anexado.',
+                  locale.defaultNoRevocation,
               }
             : undefined,
           determinationMap: Array.isArray(parsed.determinationMap)
@@ -1642,19 +1805,19 @@ async function createServer() {
                 .map((item) => ({
                   provision:
                     String(item.provision ?? '').trim() ||
-                    'Dispositivo sem numeração explícita no PDF',
+                    locale.defaultNoProvision,
                   determination: String(item.determination ?? '').trim(),
                   classification: normalizeLegalClassification(
                     String(item.classification ?? 'Não especificado')
                   ),
                   responsible:
                     String(item.responsible ?? '').trim() ||
-                    'Não especificado expressamente na norma',
+                    locale.defaultNoResponsible,
                   practicalImpact: String(item.practicalImpact ?? '').trim(),
                   whatToDo: String(item.whatToDo ?? '').trim(),
                   conditionsOrExceptions:
                     String(item.conditionsOrExceptions ?? '').trim() ||
-                    'Sem condições ou exceções expressas no dispositivo.',
+                    locale.defaultNoConditions,
                 }))
             : [],
           agentResponsibilities: Array.isArray(parsed.agentResponsibilities)
@@ -1664,8 +1827,7 @@ async function createServer() {
                   agent: String(item.agent ?? '').trim(),
                   attributions: String(item.attributions ?? '').trim(),
                   legalBasis:
-                    String(item.legalBasis ?? '').trim() ||
-                    'Referência não numerada no PDF anexado',
+                    String(item.legalBasis ?? '').trim() || locale.defaultNoRef,
                 }))
             : [],
           deadlinesAndSystems: {
@@ -1683,8 +1845,7 @@ async function createServer() {
                     deadline:
                       String(d.deadline ?? '').trim() || defaultNoDeadline,
                     legalBasis:
-                      String(d.legalBasis ?? '').trim() ||
-                      'Referência não numerada no PDF anexado',
+                      String(d.legalBasis ?? '').trim() || locale.defaultNoRef,
                   }))
               : [],
             conditionalDeadlines: Array.isArray(
@@ -1698,8 +1859,7 @@ async function createServer() {
                       d.conditionOrRegulation ?? ''
                     ).trim(),
                     legalBasis:
-                      String(d.legalBasis ?? '').trim() ||
-                      'Referência não numerada no PDF anexado',
+                      String(d.legalBasis ?? '').trim() || locale.defaultNoRef,
                   }))
               : [],
             systemsAndPlatforms: Array.isArray(
@@ -1711,8 +1871,7 @@ async function createServer() {
                     name: String(s.name ?? '').trim(),
                     usage: String(s.usage ?? '').trim(),
                     legalBasis:
-                      String(s.legalBasis ?? '').trim() ||
-                      'Referência não numerada no PDF anexado',
+                      String(s.legalBasis ?? '').trim() || locale.defaultNoRef,
                   }))
               : [],
             requiredRecords: Array.isArray(
@@ -1724,10 +1883,9 @@ async function createServer() {
                     document: String(r.document ?? '').trim(),
                     responsible:
                       String(r.responsible ?? '').trim() ||
-                      'Não especificado expressamente na norma',
+                      locale.defaultNoResponsible,
                     legalBasis:
-                      String(r.legalBasis ?? '').trim() ||
-                      'Referência não numerada no PDF anexado',
+                      String(r.legalBasis ?? '').trim() || locale.defaultNoRef,
                   }))
               : [],
           },
@@ -1737,7 +1895,7 @@ async function createServer() {
                 .map((r) => ({
                   provision:
                     String(r.provision ?? '').trim() ||
-                    'Conferir texto integral do PDF',
+                    locale.defaultCheckFullPdf,
                   riskIdentified: String(r.riskIdentified ?? '').trim(),
                   safestInterpretation: String(
                     r.safestInterpretation ?? ''
@@ -1751,14 +1909,14 @@ async function createServer() {
                 .map((n) => ({
                   normMentioned: String(n.normMentioned ?? '').trim(),
                   relationship:
-                    String(n.relationship ?? '').trim() || 'Referência',
+                    String(n.relationship ?? '').trim() ||
+                    locale.defaultReferenceWord,
                   whatIsInPdf: String(n.whatIsInPdf ?? '').trim(),
                   requiresExternalVerification: Boolean(
                     n.requiresExternalVerification
                   ),
                   legalBasis:
-                    String(n.legalBasis ?? '').trim() ||
-                    'Referência não numerada no PDF anexado',
+                    String(n.legalBasis ?? '').trim() || locale.defaultNoRef,
                 }))
             : [],
           implementationChecklist: Array.isArray(parsed.implementationChecklist)
@@ -1768,10 +1926,9 @@ async function createServer() {
                   action: String(c.action ?? '').trim(),
                   responsible:
                     String(c.responsible ?? '').trim() ||
-                    'Conforme indicado no documento',
+                    locale.defaultAsIndicated,
                   legalBasis:
-                    String(c.legalBasis ?? '').trim() ||
-                    'Referência não numerada no PDF anexado',
+                    String(c.legalBasis ?? '').trim() || locale.defaultNoRef,
                   temporality: normalizeChecklistTemporality(
                     String(c.temporality ?? 'Quando necessário')
                   ),
@@ -1779,7 +1936,7 @@ async function createServer() {
                     String(c.deadline ?? '').trim() || defaultNoDeadline,
                   complianceEvidence:
                     String(c.complianceEvidence ?? '').trim() ||
-                    'Registro documental / ata institucional',
+                    locale.defaultDocRecord,
                 }))
             : [],
           priorities: Array.isArray(parsed.priorities)
@@ -1791,7 +1948,7 @@ async function createServer() {
                   whyForProfile: String(item.whyForProfile ?? '').trim(),
                   documentReference:
                     String(item.documentReference ?? '').trim() ||
-                    'Referência não numerada no PDF anexado',
+                    locale.defaultNoRef,
                 }))
             : [],
           practicalGuidance: {
@@ -1806,7 +1963,7 @@ async function createServer() {
                     practicalGuidance: String(item.practicalGuidance ?? '').trim(),
                     documentReference:
                       String(item.documentReference ?? '').trim() ||
-                      'Referência não numerada no PDF anexado',
+                      locale.defaultNoRef,
                   }))
               : [],
             actionsAndDeadlines: Array.isArray(
@@ -1820,56 +1977,66 @@ async function createServer() {
                       String(item.deadline ?? '').trim() || defaultNoDeadline,
                     recordRequired:
                       String(item.recordRequired ?? '').trim() ||
-                      'Não especificado no PDF anexado',
+                      defaultNotSpecified,
                     documentReference:
                       String(item.documentReference ?? '').trim() ||
-                      'Referência não numerada no PDF anexado',
+                      locale.defaultNoRef,
                   }))
               : [],
             attentionAndGaps: Array.isArray(parsed.practicalGuidance?.attentionAndGaps)
               ? parsed.practicalGuidance.attentionAndGaps
                   .filter((item) => item && (item.topic || item.detail))
                   .map((item) => ({
-                    topic: String(item.topic ?? 'Ponto de conferência').trim(),
+                    topic:
+                      String(item.topic ?? '').trim() || locale.attentionTag,
                     detail: String(item.detail ?? '').trim(),
                     isOmissionOrGap: Boolean(item.isOmissionOrGap),
                     documentReference:
                       String(item.documentReference ?? '').trim() ||
-                      'Conferir texto integral do PDF',
+                      locale.defaultCheckFullPdf,
                   }))
               : [],
           },
           legalAudit: {
             jointReadingNotes:
               parsed.legalAudit?.jointReadingNotes?.trim() ||
-              'Os dispositivos do documento foram analisados em conjunto, considerando condições, exceções e complementos entre artigos, parágrafos, incisos e anexos presentes no PDF.',
+              locale.defaultAuditFallback[0],
             preferencePossibilityProhibition:
               parsed.legalAudit?.preferencePossibilityProhibition?.trim() ||
-              'As disposições foram diferenciadas entre preferências, possibilidades/alternativas e vedações expressas, sem transformar preferência em exclusividade nem ampliar proibições além do texto.',
+              locale.defaultAuditFallback[1],
             instrumentPurposes:
               parsed.legalAudit?.instrumentPurposes?.trim() ||
-              'Cada instrumento, sistema, registro ou documento citado foi delimitado conforme sua finalidade específica na normativa, sem mistura de funções.',
+              locale.defaultAuditFallback[2],
             classificationControlNotes:
               parsed.legalAudit?.classificationControlNotes?.trim() ||
-              'As classificações jurídicas refletem a leitura conjunta dos dispositivos, sem confundir ausência de previsão com autorização ou proibição, mantendo separação estrita entre comando expresso, interpretação técnica e recomendação administrativa.',
+              locale.defaultAuditFallback[3],
             fidelityValidationSummary:
               parsed.legalAudit?.fidelityValidationSummary?.trim() ||
-              'Auditoria concluída com verificação de respaldo documental, citações de referência e declaração expressa de omissões ou pontos que exigem conferência complementar. A precisão normativa prevalece sobre a extensão.',
+              locale.defaultAuditFallback[4],
           },
           whatsappMessage: ensureBrandSignature(
             rawWhatsapp ||
-              `📌 ${APP_PRODUCT_NAME} — ${scanMode}\n\n📄 Documento: ${parsed.identification?.documentAnalyzed?.trim() || file.originalname}\n\n📱 A análise completa (Resumo Qualificado e Mapa Mental em PDF) encontra-se disponível no aplicativo ${APP_PRODUCT_NAME}.`
+              `📌 ${APP_PRODUCT_NAME} — ${localizedMode}\n\n📄 ${parsed.identification?.documentAnalyzed?.trim() || file.originalname}`
           ),
         };
 
         const sanitizedAnalysis = sanitizeNormativeAnalysis(normalized);
         sanitizedAnalysis.whatsappMessage = ensureWhatsAppCompleteness(
           sanitizedAnalysis.whatsappMessage,
-          outputLanguage
+          effectiveLanguage
         );
 
         const outcome: AnalysisOutcome = sanitizedAnalysis;
-        res.json({ outcome, meta: { modelUsed, modeUsed, outputLanguage } });
+        res.json({
+          outcome,
+          meta: {
+            modelUsed,
+            modeUsed,
+            outputLanguage,
+            effectiveLanguage,
+            selectedFormats,
+          },
+        });
       } catch (error: unknown) {
         next(error);
       }

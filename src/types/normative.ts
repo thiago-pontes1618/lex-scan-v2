@@ -11,14 +11,9 @@ export const MAX_PDF_SIZE_LABEL = '50 MB';
 
 export type ThemeMode = 'light' | 'dark';
 
-export type OutputLanguage =
-  | 'auto'
-  | 'pt-BR'
-  | 'en'
-  | 'es'
-  | 'fr'
-  | 'de'
-  | 'it';
+export type ConcreteLanguage = 'pt-BR' | 'en' | 'es' | 'fr' | 'de' | 'it';
+
+export type OutputLanguage = 'auto' | ConcreteLanguage;
 
 export const OUTPUT_LANGUAGES: {
   id: OutputLanguage;
@@ -38,41 +33,42 @@ export const OUTPUT_LANGUAGES: {
     label: 'Idioma original do documento',
     shortLabel: 'Idioma do PDF',
     promptDirective:
-      'o mesmo idioma predominante do documento PDF anexado (mantenha 100% da análise, títulos de seções internas, mapa mental e mensagem de WhatsApp no idioma original do PDF)',
+      'o mesmo idioma predominante do documento PDF anexado (mantenha 100% da análise, títulos, mapa mental, indicadores e mensagem de WhatsApp exclusivamente no idioma original do PDF)',
   },
   {
     id: 'en',
     label: 'English (Inglês)',
     shortLabel: 'English',
     promptDirective:
-      'English (clear, precise executive and analytical English)',
+      'English (100% fluent, precise executive and analytical English — zero Portuguese words)',
   },
   {
     id: 'es',
     label: 'Español (Espanhol)',
     shortLabel: 'Español',
     promptDirective:
-      'Español (claro, preciso y con acentuación ortográfica completa)',
+      'Español (100% claro, preciso y con acentuación ortográfica completa — cero palabras en portugués)',
   },
   {
     id: 'fr',
     label: 'Français (Francês)',
     shortLabel: 'Français',
     promptDirective:
-      'Français (clair, rigoureux et avec accents orthographiques complets)',
+      'Français (100% clair, rigoureux et avec accents orthographiques complets — aucun mot en portugais)',
   },
   {
     id: 'de',
     label: 'Deutsch (Alemão)',
     shortLabel: 'Deutsch',
-    promptDirective: 'Deutsch (klar, präzise und fachlich fundiert)',
+    promptDirective:
+      'Deutsch (100% klar, präzise und fachlich fundiert — keine portugiesischen Wörter)',
   },
   {
     id: 'it',
     label: 'Italiano',
     shortLabel: 'Italiano',
     promptDirective:
-      'Italiano (chiaro, preciso e con accentazione corretta)',
+      'Italiano (100% chiaro, preciso e con accentazione corretta — nessuna parola in portoghese)',
   },
 ];
 
@@ -83,10 +79,68 @@ export type PdfExportFormat =
   | 'infographic'
   | 'slides';
 
+export type DeliverableFormat = PdfExportFormat | 'whatsapp';
+
+export const DELIVERABLE_FORMATS: {
+  id: DeliverableFormat;
+  label: string;
+  shortLabel: string;
+  detail: string;
+  isPdf: boolean;
+}[] = [
+  {
+    id: 'summary',
+    label: 'Resumo escrito em PDF',
+    shortLabel: 'Resumo PDF',
+    detail: 'Calibrado em até 3 páginas',
+    isPdf: true,
+  },
+  {
+    id: 'mindmap',
+    label: 'Mapa Mental em PDF',
+    shortLabel: 'Mapa Mental',
+    detail: 'Ramos hierárquicos · Paisagem',
+    isPdf: true,
+  },
+  {
+    id: 'dashboard',
+    label: 'Dashboard em PDF',
+    shortLabel: 'Dashboard',
+    detail: 'Visão executiva e dados reais',
+    isPdf: true,
+  },
+  {
+    id: 'infographic',
+    label: 'Infográfico em PDF',
+    shortLabel: 'Infográfico',
+    detail: 'Blocos visuais e fluxo',
+    isPdf: true,
+  },
+  {
+    id: 'slides',
+    label: 'Slides / Apresentação em PDF',
+    shortLabel: 'Slides PDF',
+    detail: 'Deck 16:9 sequencial',
+    isPdf: true,
+  },
+  {
+    id: 'whatsapp',
+    label: 'Mensagem para WhatsApp',
+    shortLabel: 'WhatsApp',
+    detail: 'Curta, espaçada e com emojis',
+    isPdf: false,
+  },
+];
+
+export const DEFAULT_SELECTED_FORMATS: DeliverableFormat[] = DELIVERABLE_FORMATS.map(
+  (f) => f.id
+);
+
 export interface AnalysisProgressState {
   fileName: string;
   scanMode: ScanMode;
   outputLanguage: OutputLanguage;
+  selectedFormats?: DeliverableFormat[];
   percent: number;
   stageTitle: string;
   stageDetail: string;
@@ -339,15 +393,30 @@ export interface LegalAuditReport {
   fidelityValidationSummary: string;
 }
 
+export interface DocumentMetricItem {
+  label: string;
+  value: string;
+  reference: string;
+}
+
+export interface DocumentThemeProfile {
+  domainArea: string;
+  documentNature: string;
+  thematicFocus: string;
+  verifiedMetrics: DocumentMetricItem[];
+}
+
 export interface NormativeAnalysis {
   isNormative: true;
   identification: {
     documentAnalyzed: string;
     scanMode?: ScanMode;
     outputLanguage?: OutputLanguage;
+    detectedLanguage?: ConcreteLanguage;
     targetRole?: TargetRole;
     qualifiedSummary: string;
   };
+  documentTheme?: DocumentThemeProfile;
   mindMap?: MindMapData;
   executiveSummary?: ExecutiveSummaryDetails;
   determinationMap?: LegalDetermination[];
@@ -382,6 +451,7 @@ export interface SavedAnalysisRecord {
   analyzedAt: string;
   scanMode: ScanMode;
   outputLanguage?: OutputLanguage;
+  selectedFormats?: DeliverableFormat[];
   targetRole?: TargetRole;
   additionalContext?: string;
   analysis: NormativeAnalysis;

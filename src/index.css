@@ -103,6 +103,112 @@
   animation: lex-backdrop-fade 180ms ease-out both;
 }
 
+/* Coordinated micro-transitions across all options, cards, disclosures, and fields */
+@keyframes lex-card-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lex-swap-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lex-check-pop-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.lex-interactive {
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease,
+    opacity 180ms ease,
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.lex-interactive:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.lex-card-lift {
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 200ms ease,
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.lex-card-lift:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.lex-card-lift:active:not(:disabled) {
+  transform: translateY(0) scale(0.99);
+}
+
+.lex-card-enter {
+  animation: lex-card-fade-up 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.lex-stagger-1 { animation-delay: 20ms; }
+.lex-stagger-2 { animation-delay: 48ms; }
+.lex-stagger-3 { animation-delay: 76ms; }
+.lex-stagger-4 { animation-delay: 104ms; }
+.lex-stagger-5 { animation-delay: 132ms; }
+.lex-stagger-6 { animation-delay: 160ms; }
+
+.lex-swap-enter {
+  animation: lex-swap-fade 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.lex-check-pop {
+  animation: lex-check-pop-kf 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.lex-disclosure {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 190ms ease;
+}
+
+.lex-disclosure[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.lex-disclosure-inner {
+  overflow: hidden;
+}
+
 /* Top bar modular scan-orbit & wave animations */
 @keyframes fejex-orbit-cw {
   from {
@@ -166,11 +272,19 @@
   .lex-view-enter,
   .lex-drawer-enter,
   .lex-backdrop-enter,
+  .lex-card-enter,
+  .lex-swap-enter,
+  .lex-check-pop,
   .animate-silver-ring-cw,
   .animate-silver-ring-ccw,
   .animate-lex-scan-sweep,
   .animate-lex-bar-shimmer {
     animation: none !important;
+  }
+  .lex-card-lift:hover:not(:disabled),
+  .lex-card-lift:active:not(:disabled),
+  .lex-interactive:active:not(:disabled) {
+    transform: none !important;
   }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

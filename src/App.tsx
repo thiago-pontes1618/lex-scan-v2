@@ -8,11 +8,14 @@ import { FejexLogo } from './components/FejexLogo';
 import { HeaderAnimationSlot } from './components/HeaderAnimationSlot';
 import {
   APP_PRODUCT_NAME,
+  DEFAULT_SELECTED_FORMATS,
+  DELIVERABLE_FORMATS,
   FEJEX_BRAND_NAME,
   MAX_PDF_SIZE_LABEL,
   type AnalysisErrorInfo,
   type AnalysisOutcome,
   type AnalysisProgressState,
+  type DeliverableFormat,
   type OutputLanguage,
   type SavedAnalysisRecord,
   type ScanMode,
@@ -132,6 +135,9 @@ export default function App() {
   const [outputLanguage, setOutputLanguage] = useState<OutputLanguage>(
     initialPrefsRef.current.outputLanguage
   );
+  const [selectedFormats, setSelectedFormats] = useState<DeliverableFormat[]>(
+    initialPrefsRef.current.selectedFormats
+  );
 
   const [history, setHistory] = useState<SavedAnalysisRecord[]>(() =>
     loadSavedHistory()
@@ -178,8 +184,8 @@ export default function App() {
       root.classList.remove('dark');
       root.style.colorScheme = 'light';
     }
-    saveUserPreferences({ theme, outputLanguage, scanMode });
-  }, [theme, outputLanguage, scanMode]);
+    saveUserPreferences({ theme, outputLanguage, scanMode, selectedFormats });
+  }, [theme, outputLanguage, scanMode, selectedFormats]);
 
   useEffect(() => {
     saveHistory(history);
@@ -214,6 +220,23 @@ export default function App() {
     [cancelInFlightAnalysis]
   );
 
+  const handleToggleFormat = useCallback((format: DeliverableFormat) => {
+    setSelectedFormats((prev) => {
+      if (prev.includes(format)) {
+        if (prev.length <= 1) return prev;
+        return prev.filter((item) => item !== format);
+      }
+      const nextSet = new Set([...prev, format]);
+      return DELIVERABLE_FORMATS.map((f) => f.id).filter((id) =>
+        nextSet.has(id)
+      );
+    });
+  }, []);
+
+  const handleSelectAllFormats = useCallback(() => {
+    setSelectedFormats([...DEFAULT_SELECTED_FORMATS]);
+  }, []);
+
   const handleClearCache = useCallback(() => {
     cancelInFlightAnalysis();
     const freshSession = clearLocalSessionCache({ keepTheme: true });
@@ -224,6 +247,7 @@ export default function App() {
     setAdditionalContext('');
     setOutputLanguage('pt-BR');
     setScanMode('Scan de Normativas Legais');
+    setSelectedFormats([...DEFAULT_SELECTED_FORMATS]);
     setErrorInfo(null);
     setWorkspaceResetKey((prev) => prev + 1);
   }, [cancelInFlightAnalysis]);
@@ -233,12 +257,16 @@ export default function App() {
       file: File,
       mode: ScanMode,
       lang: OutputLanguage,
+      formats: DeliverableFormat[],
       context: string
     ) => {
       cancelInFlightAnalysis();
       const requestId = ++analysisRequestIdRef.current;
       const controller = new AbortController();
       abortControllerRef.current = controller;
+
+      const resolvedFormats: DeliverableFormat[] =
+        formats.length > 0 ? formats : [...DEFAULT_SELECTED_FORMATS];
 
       const updateProgress = (patch: Partial<AnalysisProgressState>) => {
         if (requestId !== analysisRequestIdRef.current) return;
@@ -249,6 +277,7 @@ export default function App() {
                 fileName: file.name,
                 scanMode: mode,
                 outputLanguage: lang,
+                selectedFormats: resolvedFormats,
                 percent: 4,
                 stageTitle: 'Preparando arquivo PDF',
                 stageDetail: 'Validando integridade do documento no navegador...',
@@ -261,6 +290,7 @@ export default function App() {
       setSelectedFile(file);
       setScanMode(mode);
       setOutputLanguage(lang);
+      setSelectedFormats(resolvedFormats);
       setAdditionalContext(context);
       setErrorInfo(null);
       setIsAnalyzing(true);
@@ -268,6 +298,7 @@ export default function App() {
         fileName: file.name,
         scanMode: mode,
         outputLanguage: lang,
+        selectedFormats: resolvedFormats,
         percent: 4,
         stageTitle: 'Lendo arquivo PDF no dispositivo',
         stageDetail: 'Verificando assinatura e integridade do arquivo...',
@@ -344,6 +375,7 @@ export default function App() {
           fd.append('pdf', verifiedBlob, file.name);
           fd.append('scanMode', mode);
           fd.append('outputLanguage', lang);
+          fd.append('selectedFormats', JSON.stringify(resolvedFormats));
           if (context.trim()) {
             fd.append('additionalContext', context.trim());
           }
@@ -887,6 +919,7 @@ export default function App() {
           analyzedAt: new Date().toISOString(),
           scanMode: mode,
           outputLanguage: lang,
+          selectedFormats: resolvedFormats,
           additionalContext: context.trim() || undefined,
           analysis: {
             ...resolvedOutcome,
@@ -903,6 +936,7 @@ export default function App() {
         setActiveRecordId(id);
         setScanMode(mode);
         setOutputLanguage(lang);
+        setSelectedFormats(resolvedFormats);
       } catch (err: unknown) {
         stopProcessingTicker();
         if (
@@ -936,9 +970,15 @@ export default function App() {
   );
 
   const handleSubmit = () => {
-    if (!selectedFile) return;
+    if (!selectedFile || selectedFormats.length === 0) return;
     setErrorInfo(null);
-    void runAnalysis(selectedFile, scanMode, outputLanguage, additionalContext);
+    void runAnalysis(
+      selectedFile,
+      scanMode,
+      outputLanguage,
+      selectedFormats,
+      additionalContext
+    );
   };
 
   const handleCancelAnalysis = () => {
@@ -999,7 +1039,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleNewAnalysis}
-              className={`inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              className={`lex-interactive inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 !activeRecord && !isAnalyzing
                   ? 'text-slate-950 dark:text-white font-semibold'
                   : 'hover:text-slate-950 dark:hover:text-white'
@@ -1012,7 +1052,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
-              className="inline-flex items-center gap-1.5 hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 tabular-nums"
+              className="lex-interactive inline-flex items-center gap-1.5 hover:text-slate-950 dark:hover:text-white whitespace-nowrap shrink-0 tabular-nums"
             >
               <History className="h-3.5 w-3.5 shrink-0" />
               <span>Recentes ({history.length})</span>
@@ -1025,7 +1065,7 @@ export default function App() {
               type="button"
               onClick={() => setHistoryOpen(true)}
               aria-label="Abrir análises recentes"
-              className="sm:hidden inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:border-slate-400 dark:border-slate-800 dark:bg-[#0B1120] dark:text-slate-200 dark:hover:border-slate-600 whitespace-nowrap shrink-0 tabular-nums"
+              className="lex-interactive sm:hidden inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:border-slate-400 dark:border-slate-800 dark:bg-[#0B1120] dark:text-slate-200 dark:hover:border-slate-600 whitespace-nowrap shrink-0 tabular-nums"
             >
               <History className="h-3.5 w-3.5 shrink-0" />
               <span>{history.length}</span>
@@ -1044,19 +1084,24 @@ export default function App() {
                   ? 'Alternar para tema branco'
                   : 'Alternar para tema escuro'
               }
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-950 dark:border-slate-700 dark:bg-[#0B1120] dark:text-slate-200 dark:hover:border-slate-500 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
+              className="lex-interactive inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-950 dark:border-slate-700 dark:bg-[#0B1120] dark:text-slate-200 dark:hover:border-slate-500 dark:hover:text-white whitespace-nowrap shrink-0"
             >
-              {theme === 'dark' ? (
-                <>
-                  <Sun className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                  <span>Tema claro</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="h-3.5 w-3.5 shrink-0 text-slate-700" />
-                  <span>Tema escuro</span>
-                </>
-              )}
+              <span
+                key={theme}
+                className="lex-swap-enter inline-flex items-center gap-1.5"
+              >
+                {theme === 'dark' ? (
+                  <>
+                    <Sun className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <span>Tema claro</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="h-3.5 w-3.5 shrink-0 text-slate-700" />
+                    <span>Tema escuro</span>
+                  </>
+                )}
+              </span>
             </button>
           </div>
         </div>
@@ -1081,6 +1126,9 @@ export default function App() {
               onSelectScanMode={setScanMode}
               outputLanguage={outputLanguage}
               onSelectOutputLanguage={setOutputLanguage}
+              selectedFormats={selectedFormats}
+              onToggleFormat={handleToggleFormat}
+              onSelectAllFormats={handleSelectAllFormats}
               additionalContext={additionalContext}
               onChangeContext={setAdditionalContext}
               onSubmit={handleSubmit}

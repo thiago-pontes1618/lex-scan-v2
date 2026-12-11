@@ -1,6 +1,9 @@
 import {
+  DEFAULT_SELECTED_FORMATS,
+  DELIVERABLE_FORMATS,
   OUTPUT_LANGUAGES,
   SCAN_MODES,
+  type DeliverableFormat,
   type OutputLanguage,
   type SavedAnalysisRecord,
   type ScanMode,
@@ -23,16 +26,35 @@ export interface UserPreferences {
   theme: ThemeMode;
   outputLanguage: OutputLanguage;
   scanMode: ScanMode;
+  selectedFormats: DeliverableFormat[];
 }
 
 const DEFAULT_PREFS: UserPreferences = {
   theme: 'dark',
   outputLanguage: 'pt-BR',
   scanMode: 'Scan de Normativas Legais',
+  selectedFormats: [...DEFAULT_SELECTED_FORMATS],
 };
 
 const VALID_SCAN_MODES = new Set<string>(SCAN_MODES.map((m) => m.id));
 const VALID_LANGUAGES = new Set<string>(OUTPUT_LANGUAGES.map((l) => l.id));
+const VALID_FORMATS = new Set<string>(DELIVERABLE_FORMATS.map((f) => f.id));
+
+export function sanitizeSelectedFormats(input: unknown): DeliverableFormat[] {
+  if (!Array.isArray(input)) return [...DEFAULT_SELECTED_FORMATS];
+  const seen = new Set<DeliverableFormat>();
+  const valid: DeliverableFormat[] = [];
+  for (const item of input) {
+    if (typeof item === 'string' && VALID_FORMATS.has(item)) {
+      const fmt = item as DeliverableFormat;
+      if (!seen.has(fmt)) {
+        seen.add(fmt);
+        valid.push(fmt);
+      }
+    }
+  }
+  return valid.length > 0 ? valid : [...DEFAULT_SELECTED_FORMATS];
+}
 
 function generateSessionId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -77,7 +99,7 @@ export function getOrCreateLocalSession(): LocalSessionInfo {
 export function loadUserPreferences(): UserPreferences {
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_PREFS };
+    if (!raw) return { ...DEFAULT_PREFS, selectedFormats: [...DEFAULT_SELECTED_FORMATS] };
     const parsed = JSON.parse(raw) as Partial<UserPreferences>;
     const theme: ThemeMode = parsed.theme === 'light' ? 'light' : 'dark';
     const outputLanguage: OutputLanguage =
@@ -88,16 +110,23 @@ export function loadUserPreferences(): UserPreferences {
       typeof parsed.scanMode === 'string' && VALID_SCAN_MODES.has(parsed.scanMode)
         ? (parsed.scanMode as ScanMode)
         : DEFAULT_PREFS.scanMode;
+    const selectedFormats = sanitizeSelectedFormats(parsed.selectedFormats);
 
-    return { theme, outputLanguage, scanMode };
+    return { theme, outputLanguage, scanMode, selectedFormats };
   } catch {
-    return { ...DEFAULT_PREFS };
+    return { ...DEFAULT_PREFS, selectedFormats: [...DEFAULT_SELECTED_FORMATS] };
   }
 }
 
 export function saveUserPreferences(prefs: UserPreferences): void {
   try {
-    window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    window.localStorage.setItem(
+      PREFS_STORAGE_KEY,
+      JSON.stringify({
+        ...prefs,
+        selectedFormats: sanitizeSelectedFormats(prefs.selectedFormats),
+      })
+    );
   } catch {
     // Ignore storage quota errors gracefully
   }
@@ -122,11 +151,13 @@ function normalizeStoredRecords(parsed: unknown): SavedAnalysisRecord[] {
               VALID_LANGUAGES.has(item.analysis.identification.outputLanguage)
             ? (item.analysis.identification.outputLanguage as OutputLanguage)
             : 'pt-BR';
+      const resolvedFormats = sanitizeSelectedFormats(item.selectedFormats);
 
       return {
         ...item,
         scanMode: resolvedMode,
         outputLanguage: resolvedLanguage,
+        selectedFormats: resolvedFormats,
         analysis: {
           ...item.analysis,
           isNormative: true as const,

@@ -10,7 +10,15 @@ import {
   type SavedAnalysisRecord,
   type ScanMode,
 } from '../types/normative';
-import { formatDateTimeBr, formatFileSize } from './formatters';
+import { formatFileSize } from './formatters';
+import {
+  formatDateTimeForLocale,
+  getLocalizedClassification,
+  getLocalizedTemporality,
+  getLocalizedUrgency,
+  getPdfLocaleBundle,
+  resolveRecordLanguage,
+} from './pdfI18n';
 import {
   sanitizeNormativeAnalysis,
   sanitizePdfExportText,
@@ -91,97 +99,6 @@ export function clampSentence(text: string, maxChars: number): string {
   const lastSpace = sliced.lastIndexOf(' ');
   const cut = lastSpace > maxChars * 0.55 ? sliced.slice(0, lastSpace) : sliced;
   return `${cut.replace(/[,;:\-–—]+$/, '').trim()}...`;
-}
-
-function getModeLabels(scanMode: ScanMode) {
-  if (scanMode === 'Scan de Artigos') {
-    return {
-      headerSubtitle: 'Síntese qualificada de artigo gerada em',
-      principle:
-        'Princípio de Fidelidade Integral: o artigo original sempre prevalece sobre a síntese automatizada.',
-      sec1: 'Resumo Executivo Qualificado',
-      execLabels: [
-        'Tema central e problema',
-        'Área e contexto analisado',
-        'Objetivo do artigo',
-        'Principais achados e contribuições',
-        'Argumentos e evidências centrais',
-        'Implicações e aplicações práticas',
-        'Publicação / recorte temporal',
-        'Diálogos e revisões na literatura',
-      ] as const,
-      sec2: 'Mapa dos Eixos Argumentativos e Achados',
-      sec2Sub: 'Destaques e Prioridades de Leitura',
-      sec3: 'Atores, Instituições e Papéis Analisados',
-      sec4: 'Desdobramentos e Aplicações Práticas',
-      sec5: 'Etapas, Métodos, Instrumentos e Evidências',
-      sec6: 'Limitações, Pontos Críticos e Referências Citadas',
-      sec7: 'Roteiro Prático de Aplicação e Estudo',
-      sec8: 'Auditoria de Fidelidade e Coerência Analítica',
-      provisionLabel: 'Referência',
-      determinationLabel: 'Ponto central',
-      expressedLabel: 'Consta no artigo',
-      recommendationLabel: 'Aplicação prática',
-    };
-  }
-  if (scanMode === 'Scan de Livros / Obras') {
-    return {
-      headerSubtitle: 'Síntese qualificada de livro / obra gerada em',
-      principle:
-        'Princípio de Fidelidade Integral: a obra original sempre prevalece sobre a síntese automatizada.',
-      sec1: 'Resumo Executivo da Obra',
-      execLabels: [
-        'Tema central e proposta da obra',
-        'Público e contexto de leitura',
-        'Tese e propósito do autor',
-        'Ideias centrais e contribuições',
-        'Pilares teóricos e capítulos principais',
-        'Aprendizados e decisões práticas',
-        'Edição / contexto temporal',
-        'Obras e abordagens debatidas',
-      ] as const,
-      sec2: 'Mapa dos Pilares Conceituais e Capítulos',
-      sec2Sub: 'Ideias-Chave e Prioridades da Obra',
-      sec3: 'Conceitos, Papéis e Escolas de Pensamento',
-      sec4: 'Aprendizados e Aplicações Práticas',
-      sec5: 'Métodos, Frameworks, Ferramentas e Etapas',
-      sec6: 'Alertas Conceituais, Nuances e Obras Citadas',
-      sec7: 'Plano Prático de Estudo e Aplicação',
-      sec8: 'Auditoria de Fidelidade Conceitual à Obra',
-      provisionLabel: 'Capítulo / Seção',
-      determinationLabel: 'Princípio / Ideia central',
-      expressedLabel: 'Apresentado na obra',
-      recommendationLabel: 'Como aplicar na prática',
-    };
-  }
-  return {
-    headerSubtitle: 'Análise jurídico-normativa gerada em',
-    principle:
-      'Princípio de Fidelidade Integral: a normativa original sempre prevalece sobre a síntese automatizada.',
-    sec1: 'Resumo Executivo Qualificado',
-    execLabels: [
-      'Objeto da normativa',
-      'A quem se aplica',
-      'Finalidade',
-      'O que efetivamente muda',
-      'Principais determinações',
-      'Decisões necessárias na prática',
-      'Quando começa a produzir efeitos',
-      'Normativa anterior revogada ou alterada',
-    ] as const,
-    sec2: 'Mapa das Determinações Normativas e Classificação Jurídica',
-    sec2Sub: 'Prioridades Ordenadas da Normativa',
-    sec3: 'Responsabilidades dos Agentes Envolvidos',
-    sec4: 'Orientações Práticas',
-    sec5: 'Prazos, Procedimentos, Sistemas e Registros',
-    sec6: 'Pontos Críticos, Riscos de Interpretação e Normativas Relacionadas',
-    sec7: 'Checklist de Implementação Prática',
-    sec8: 'Auditoria de Interpretação Jurídica (Módulo Complementar)',
-    provisionLabel: 'Dispositivo',
-    determinationLabel: 'Determinação',
-    expressedLabel: 'Expresso na norma',
-    recommendationLabel: 'Recomendação prática',
-  };
 }
 
 const MAX_SUMMARY_PAGES = 3;
@@ -403,6 +320,8 @@ export function buildAnalysisPdfDocument(
     while (finalDoc.getNumberOfPages() > MAX_SUMMARY_PAGES) {
       finalDoc.deletePage(finalDoc.getNumberOfPages());
     }
+    const lang = resolveRecordLanguage(record);
+    const locale = getPdfLocaleBundle(lang, resolveScanMode(record));
     const pageWidth = finalDoc.internal.pageSize.getWidth();
     const pageHeight = finalDoc.internal.pageSize.getHeight();
     const marginX = 16;
@@ -410,12 +329,12 @@ export function buildAnalysisPdfDocument(
       finalDoc.setPage(page);
       // Cleanly overwrite footer page count to match capped page total
       finalDoc.setFillColor(255, 255, 255);
-      finalDoc.rect(pageWidth - marginX - 38, pageHeight - 13.5, 40, 8, 'F');
+      finalDoc.rect(pageWidth - marginX - 44, pageHeight - 13.5, 46, 8, 'F');
       finalDoc.setFont('helvetica', 'normal');
       finalDoc.setFontSize(8);
       finalDoc.setTextColor(100, 116, 139);
       finalDoc.text(
-        `Página ${page} de ${MAX_SUMMARY_PAGES}`,
+        sanitizePdfExportText(locale.pageOf(page, MAX_SUMMARY_PAGES)),
         pageWidth - marginX,
         pageHeight - 9.2,
         { align: 'right' }
@@ -432,7 +351,8 @@ function renderSummaryPdfInternal(
 ): jsPDF {
   const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
-  const labels = getModeLabels(scanMode);
+  const lang = resolveRecordLanguage(record);
+  const labels = getPdfLocaleBundle(lang, scanMode);
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -497,7 +417,7 @@ function renderSummaryPdfInternal(
   doc.text(
     truncateToWidth(
       doc,
-      `${labels.headerSubtitle} ${formatDateTimeBr(record.analyzedAt)}`,
+      `${labels.headerSubtitle} ${formatDateTimeForLocale(record.analyzedAt, lang)}`,
       headerMaxWidth
     ),
     headerTextX,
@@ -808,7 +728,18 @@ function renderSummaryPdfInternal(
     10.6,
     true
   );
-  const metaLineText = `Modo: ${scanMode}  |  Arquivo: ${record.fileName} (${formatFileSize(record.fileSize)})`;
+  const themeParts = [
+    analysis.documentTheme?.domainArea,
+    analysis.documentTheme?.documentNature,
+  ].filter(Boolean);
+  const metaLineText = [
+    `${labels.modeLabel}: ${labels.scanModeLabel}`,
+    `${labels.languageLabel}: ${labels.languageName}`,
+    themeParts.length > 0 ? `${labels.themeLabel}: ${themeParts.join(' · ')}` : '',
+    `${labels.fileLabel}: ${record.fileName} (${formatFileSize(record.fileSize)})`,
+  ]
+    .filter(Boolean)
+    .join('  |  ');
   const metaLines = measureWrappedLines(metaLineText, boxInnerWidth, 8.2, false);
   const principleLines = measureWrappedLines(
     labels.principle,
@@ -841,7 +772,7 @@ function renderSummaryPdfInternal(
 
   let boxY = y + boxPadTop + 2.4;
   applyFontStyle('helvetica', true, 7.6, COLOR_SUBTLE);
-  doc.text('DOCUMENTO ANALISADO', marginX + boxPadX, boxY);
+  doc.text(sanitizePdfExportText(labels.analyzedDocEyebrow), marginX + boxPadX, boxY);
   boxY += 4.6;
 
   applyFontStyle('helvetica', true, 10.6, COLOR_INK);
@@ -930,8 +861,9 @@ function renderSummaryPdfInternal(
       ensureSpace(22);
 
       const badgeColor = getClassificationRgb(d.classification);
+      const clsLabel = getLocalizedClassification(d.classification, lang);
       addWrappedText(
-        `${String(idx + 1).padStart(2, '0')} · [${d.classification}]  |  ${labels.provisionLabel}: ${d.provision}  |  Responsável / Eixo: ${d.responsible}`,
+        `${String(idx + 1).padStart(2, '0')} · [${clsLabel}]  |  ${labels.provisionLabel}: ${d.provision}  |  ${labels.responsibleOrAxisLabel}: ${d.responsible}`,
         {
           fontSize: 8.6,
           bold: true,
@@ -951,7 +883,7 @@ function renderSummaryPdfInternal(
       });
 
       if (d.practicalImpact) {
-        addLabeledField('Impacto prático', d.practicalImpact, {
+        addLabeledField(labels.practicalImpactLabel, d.practicalImpact, {
           fontSize: 8.8,
           indent: INDENT_ITEM,
           labelColor: COLOR_MUTED,
@@ -961,7 +893,7 @@ function renderSummaryPdfInternal(
       }
 
       if (d.whatToDo) {
-        addLabeledField('Aplicação prática', d.whatToDo, {
+        addLabeledField(labels.practicalApplicationLabel, d.whatToDo, {
           fontSize: 8.8,
           indent: INDENT_ITEM,
           labelColor: COLOR_NAVY,
@@ -972,7 +904,7 @@ function renderSummaryPdfInternal(
       }
 
       if (d.conditionsOrExceptions) {
-        addLabeledField('Condições / ressalvas', d.conditionsOrExceptions, {
+        addLabeledField(labels.conditionsLabel, d.conditionsOrExceptions, {
           fontSize: 8.6,
           indent: INDENT_ITEM,
           labelColor: COLOR_MUTED,
@@ -984,10 +916,10 @@ function renderSummaryPdfInternal(
       }
     });
   } else {
-    addWrappedText(
-      'Mapeamento detalhado consolidado nas prioridades e orientações a seguir.',
-      { indent: INDENT_ITEM, spaceAfter: 3 }
-    );
+    addWrappedText(labels.mappedInFollowingNote, {
+      indent: INDENT_ITEM,
+      spaceAfter: 3,
+    });
   }
 
   if (analysis.priorities.length > 0) {
@@ -1004,9 +936,10 @@ function renderSummaryPdfInternal(
           : p.urgency === 'Média'
             ? COLOR_AMBER
             : COLOR_NAVY;
+      const urgencyLabel = getLocalizedUrgency(p.urgency, lang);
 
       addWrappedText(
-        `${String(idx + 1).padStart(2, '0')} · Prioridade ${p.urgency}  |  Referência: ${p.documentReference}`,
+        `${String(idx + 1).padStart(2, '0')} · ${labels.priorityPrefix}: ${urgencyLabel}  |  ${labels.referenceLabel}: ${p.documentReference}`,
         {
           fontSize: 8.6,
           bold: true,
@@ -1016,7 +949,7 @@ function renderSummaryPdfInternal(
         }
       );
 
-      addLabeledField('Ponto prioritário', p.whatIsPriority, {
+      addLabeledField(labels.priorityPointLabel, p.whatIsPriority, {
         fontSize: 9.0,
         indent: INDENT_NESTED,
         labelColor: COLOR_INK,
@@ -1025,7 +958,7 @@ function renderSummaryPdfInternal(
         spaceAfter: 1.0,
       });
 
-      addLabeledField('Relevância prática', p.whyForProfile, {
+      addLabeledField(labels.practicalRelevanceLabel, p.whyForProfile, {
         fontSize: 8.8,
         indent: INDENT_NESTED,
         labelColor: COLOR_MUTED,
@@ -1047,7 +980,7 @@ function renderSummaryPdfInternal(
       if (idx > 0) addItemSeparator(INDENT_BASE);
       ensureSpace(14);
 
-      addWrappedText(`${a.agent}  |  Referência: ${a.legalBasis}`, {
+      addWrappedText(`${a.agent}  |  ${labels.referenceLabel}: ${a.legalBasis}`, {
         fontSize: 9.1,
         bold: true,
         color: COLOR_NAVY,
@@ -1070,17 +1003,17 @@ function renderSummaryPdfInternal(
   addSectionHeading('4.', labels.sec4);
 
   if (analysis.practicalGuidance.routineChanges.length === 0) {
-    addWrappedText(
-      'Não consta / não especificado no PDF anexado — requer conferência na íntegra ou verificação complementar.',
-      { indent: INDENT_ITEM, spaceAfter: 3 }
-    );
+    addWrappedText(labels.defaultNotSpecified, {
+      indent: INDENT_ITEM,
+      spaceAfter: 3,
+    });
   } else {
     analysis.practicalGuidance.routineChanges.forEach((change, idx) => {
       if (idx > 0) addItemSeparator(INDENT_BASE);
       ensureSpace(19);
 
       addWrappedText(
-        `${idx + 1}. Referência no documento: ${change.documentReference}`,
+        `${idx + 1}. ${labels.docRefHeading}: ${change.documentReference}`,
         {
           fontSize: 8.7,
           bold: true,
@@ -1100,7 +1033,7 @@ function renderSummaryPdfInternal(
 
       if (change.technicalInterpretation) {
         addLabeledField(
-          'Interpretação técnica',
+          labels.technicalInterpretationLabel,
           change.technicalInterpretation,
           {
             fontSize: 8.8,
@@ -1130,38 +1063,23 @@ function renderSummaryPdfInternal(
 
   if (analysis.deadlinesAndSystems) {
     const ds = analysis.deadlinesAndSystems;
-    addLabeledField(
-      scanMode === 'Scan de Normativas Legais'
-        ? 'Início de vigência / produção de efeitos'
-        : 'Marco temporal / contexto',
-      ds.effectiveStart,
-      {
-        fontSize: 9.0,
-        indent: INDENT_BASE,
-        labelColor: COLOR_NAVY,
-        valueColor: COLOR_INK,
-        valueBold: true,
-        spaceAfter: 2.4,
-      }
-    );
+    addLabeledField(labels.effectiveStartLabel, ds.effectiveStart, {
+      fontSize: 9.0,
+      indent: INDENT_BASE,
+      labelColor: COLOR_NAVY,
+      valueColor: COLOR_INK,
+      valueBold: true,
+      spaceAfter: 2.4,
+    });
 
-    addSubHeading(
-      scanMode === 'Scan de Normativas Legais'
-        ? 'Prazos expressos'
-        : 'Etapas e prazos identificados'
-    );
+    addSubHeading(labels.expressDeadlinesHeading);
     if (ds.expressDeadlines.length === 0) {
-      addWrappedText(
-        scanMode === 'Scan de Normativas Legais'
-          ? 'Prazo não especificado na normativa analisada.'
-          : 'Não especificado no documento analisado.',
-        {
-          fontSize: 8.9,
-          color: COLOR_MUTED,
-          indent: INDENT_ITEM,
-          spaceAfter: 2.2,
-        }
-      );
+      addWrappedText(labels.defaultNoDeadline, {
+        fontSize: 8.9,
+        color: COLOR_MUTED,
+        indent: INDENT_ITEM,
+        spaceAfter: 2.2,
+      });
     } else {
       ds.expressDeadlines.forEach((d) => {
         addBulletItem(`${d.item} — ${d.deadline} (${d.legalBasis})`, {
@@ -1173,7 +1091,7 @@ function renderSummaryPdfInternal(
     }
 
     if (ds.conditionalDeadlines.length > 0) {
-      addSubHeading('Condições ou desdobramentos futuros');
+      addSubHeading(labels.conditionalDeadlinesHeading);
       ds.conditionalDeadlines.forEach((d) => {
         addBulletItem(
           `${d.item} — ${d.conditionOrRegulation} (${d.legalBasis})`,
@@ -1187,11 +1105,7 @@ function renderSummaryPdfInternal(
     }
 
     if (ds.systemsAndPlatforms.length > 0) {
-      addSubHeading(
-        scanMode === 'Scan de Normativas Legais'
-          ? 'Sistemas e plataformas citados'
-          : 'Métodos, instrumentos e ferramentas'
-      );
+      addSubHeading(labels.systemsHeading);
       ds.systemsAndPlatforms.forEach((s) => {
         addBulletItem(`${s.name}: ${s.usage} (${s.legalBasis})`, {
           fontSize: 8.9,
@@ -1202,14 +1116,10 @@ function renderSummaryPdfInternal(
     }
 
     if (ds.requiredRecords.length > 0) {
-      addSubHeading(
-        scanMode === 'Scan de Normativas Legais'
-          ? 'Registros e documentos exigidos'
-          : 'Evidências, registros e entregas'
-      );
+      addSubHeading(labels.recordsHeading);
       ds.requiredRecords.forEach((r) => {
         addBulletItem(
-          `${r.document} — Responsável: ${r.responsible} (${r.legalBasis})`,
+          `${r.document} — ${labels.responsibleLabel}: ${r.responsible} (${r.legalBasis})`,
           {
             fontSize: 8.9,
             indent: INDENT_ITEM,
@@ -1219,7 +1129,7 @@ function renderSummaryPdfInternal(
       });
     }
   } else {
-    addWrappedText('Não especificado no documento analisado.', {
+    addWrappedText(labels.defaultNoDeadline, {
       fontSize: 8.9,
       color: COLOR_MUTED,
       indent: INDENT_ITEM,
@@ -1233,12 +1143,12 @@ function renderSummaryPdfInternal(
   addSectionHeading('6.', labels.sec6);
 
   if (analysis.criticalRisks && analysis.criticalRisks.length > 0) {
-    addSubHeading('Pontos críticos e cuidados de interpretação');
+    addSubHeading(labels.criticalRisksSub);
     analysis.criticalRisks.forEach((risk, idx) => {
       if (idx > 0) addItemSeparator(INDENT_ITEM);
       ensureSpace(19);
 
-      addWrappedText(`${idx + 1}. Referência: ${risk.provision}`, {
+      addWrappedText(`${idx + 1}. ${labels.referenceLabel}: ${risk.provision}`, {
         fontSize: 9.0,
         bold: true,
         color: COLOR_AMBER,
@@ -1246,7 +1156,7 @@ function renderSummaryPdfInternal(
         spaceAfter: 1.0,
       });
 
-      addLabeledField('Risco ou limitação identificada', risk.riskIdentified, {
+      addLabeledField(labels.riskIdentifiedLabel, risk.riskIdentified, {
         fontSize: 8.8,
         indent: INDENT_NESTED,
         labelColor: COLOR_INK,
@@ -1255,7 +1165,7 @@ function renderSummaryPdfInternal(
       });
 
       addLabeledField(
-        'Leitura tecnicamente mais segura',
+        labels.safestInterpretationLabel,
         risk.safestInterpretation,
         {
           fontSize: 8.8,
@@ -1266,7 +1176,7 @@ function renderSummaryPdfInternal(
         }
       );
 
-      addLabeledField('Providência recomendada', risk.recommendedAction, {
+      addLabeledField(labels.recommendedActionLabel, risk.recommendedAction, {
         fontSize: 8.8,
         indent: INDENT_NESTED,
         labelColor: COLOR_INK,
@@ -1278,14 +1188,14 @@ function renderSummaryPdfInternal(
   }
 
   if (analysis.relatedNormatives && analysis.relatedNormatives.length > 0) {
-    addSubHeading('Referências, normas ou obras mencionadas');
+    addSubHeading(labels.relatedRefsSub);
     analysis.relatedNormatives.forEach((norm, idx) => {
       if (idx > 0) addItemSeparator(INDENT_ITEM);
       ensureSpace(13);
 
       const badge = norm.requiresExternalVerification
-        ? 'Exige verificação em fonte externa'
-        : 'Consta expressamente no PDF';
+        ? labels.externalVerificationBadge
+        : labels.inPdfBadge;
 
       addBulletItem(
         `${norm.normMentioned} (${norm.relationship} · ${norm.legalBasis}) [${badge}]`,
@@ -1308,14 +1218,14 @@ function renderSummaryPdfInternal(
   }
 
   if (analysis.practicalGuidance.attentionAndGaps.length > 0) {
-    addSubHeading('Omissões e conferências complementares');
+    addSubHeading(labels.gapsSub);
     analysis.practicalGuidance.attentionAndGaps.forEach((gap, idx) => {
       if (idx > 0) addItemSeparator(INDENT_ITEM);
       ensureSpace(13);
 
       const label = gap.isOmissionOrGap
-        ? 'Lacuna / Omissão no PDF'
-        : 'Ponto de atenção';
+        ? labels.omissionTag
+        : labels.attentionTag;
 
       addWrappedText(`[${label}] ${gap.topic} (${gap.documentReference})`, {
         fontSize: 8.9,
@@ -1347,7 +1257,8 @@ function renderSummaryPdfInternal(
       if (idx > 0) addItemSeparator(INDENT_BASE);
       ensureSpace(16);
 
-      addWrappedText(`${idx + 1}. [${item.temporality}] ${item.action}`, {
+      const tempLabel = getLocalizedTemporality(item.temporality, lang);
+      addWrappedText(`${idx + 1}. [${tempLabel}] ${item.action}`, {
         fontSize: 9.1,
         bold: true,
         color: COLOR_INK,
@@ -1356,7 +1267,7 @@ function renderSummaryPdfInternal(
       });
 
       addWrappedText(
-        `Responsável: ${item.responsible}  |  Referência: ${item.legalBasis}  |  Prazo: ${item.deadline}`,
+        `${labels.responsibleLabel}: ${item.responsible}  |  ${labels.referenceLabel}: ${item.legalBasis}  |  ${labels.deadlineLabel}: ${item.deadline}`,
         {
           fontSize: 8.6,
           color: COLOR_MUTED,
@@ -1365,7 +1276,7 @@ function renderSummaryPdfInternal(
         }
       );
 
-      addLabeledField('Evidência / entregável', item.complianceEvidence, {
+      addLabeledField(labels.evidenceLabel, item.complianceEvidence, {
         fontSize: 8.7,
         indent: INDENT_ITEM,
         labelColor: COLOR_NAVY,
@@ -1387,7 +1298,7 @@ function renderSummaryPdfInternal(
       });
 
       addWrappedText(
-        `Prazo: ${item.deadline}  |  Registro: ${item.recordRequired}  |  Referência: ${item.documentReference}`,
+        `${labels.deadlineLabel}: ${item.deadline}  |  ${labels.recordLabel}: ${item.recordRequired}  |  ${labels.referenceLabel}: ${item.documentReference}`,
         {
           fontSize: 8.6,
           color: COLOR_MUTED,
@@ -1397,7 +1308,7 @@ function renderSummaryPdfInternal(
       );
     });
   } else {
-    addWrappedText('Nenhuma providência prática adicional listada.', {
+    addWrappedText(labels.noAdditionalActionsNote, {
       fontSize: 8.9,
       color: COLOR_MUTED,
       indent: INDENT_ITEM,
@@ -1412,26 +1323,11 @@ function renderSummaryPdfInternal(
     addSectionHeading('8.', labels.sec8);
 
     const auditItems: Array<[string, string]> = [
-      [
-        'Leitura conjunta dos dispositivos e seções',
-        analysis.legalAudit.jointReadingNotes,
-      ],
-      [
-        'Diferenciação entre diretrizes essenciais, possibilidades e vedações',
-        analysis.legalAudit.preferencePossibilityProhibition,
-      ],
-      [
-        'Finalidade específica de cada instrumento citado',
-        analysis.legalAudit.instrumentPurposes,
-      ],
-      [
-        'Controle de classificação e de recomendações práticas',
-        analysis.legalAudit.classificationControlNotes,
-      ],
-      [
-        'Auditoria de fidelidade e validação final',
-        analysis.legalAudit.fidelityValidationSummary,
-      ],
+      [labels.auditLabels[0], analysis.legalAudit.jointReadingNotes],
+      [labels.auditLabels[1], analysis.legalAudit.preferencePossibilityProhibition],
+      [labels.auditLabels[2], analysis.legalAudit.instrumentPurposes],
+      [labels.auditLabels[3], analysis.legalAudit.classificationControlNotes],
+      [labels.auditLabels[4], analysis.legalAudit.fidelityValidationSummary],
     ];
 
     let renderedAuditCount = 0;
@@ -1500,7 +1396,7 @@ function renderSummaryPdfInternal(
     applyFontStyle('helvetica', false, 8, COLOR_SUBTLE);
     doc.text(sanitizePdfExportText(APP_SIGNATURE), marginX, pageHeight - 9.2);
     doc.text(
-      `Página ${page} de ${totalPages}`,
+      sanitizePdfExportText(labels.pageOf(page, totalPages)),
       pageWidth - marginX,
       pageHeight - 9.2,
       { align: 'right' }
@@ -1522,10 +1418,15 @@ function renderSummaryPdfInternal(
 export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
   const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
+  const lang = resolveRecordLanguage(record);
+  const locale = getPdfLocaleBundle(lang, scanMode);
+  const fb = locale.mindMapFallbackBranches;
   const fallbackTopic = clampSentence(
     analysis.identification.documentAnalyzed || record.fileName,
     92
   );
+  const themeSubtitle =
+    analysis.documentTheme?.domainArea || locale.scanModeLabel;
 
   if (analysis.mindMap && analysis.mindMap.branches.length >= 2) {
     const cleanBranches: MindMapBranch[] = analysis.mindMap.branches
@@ -1546,7 +1447,7 @@ export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
           92
         ),
         subtitle: clampSentence(
-          analysis.mindMap.subtitle || scanMode,
+          analysis.mindMap.subtitle || themeSubtitle,
           96
         ),
         branches: cleanBranches,
@@ -1554,26 +1455,23 @@ export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
     }
   }
 
-  // Deterministic fallback from already-available structured analysis (works for all legacy records too)
+  // Deterministic fallback from already-available structured analysis (100% localized)
   const branches: MindMapBranch[] = [];
 
   if (analysis.executiveSummary) {
     const ex = analysis.executiveSummary;
     const overviewItems = [
-      ex.normObject ? `Objeto: ${clampSentence(ex.normObject, 108)}` : '',
-      ex.purpose ? `Finalidade: ${clampSentence(ex.purpose, 108)}` : '',
-      ex.appliesTo ? `Alcance: ${clampSentence(ex.appliesTo, 108)}` : '',
+      ex.normObject ? `${locale.execLabels[0]}: ${clampSentence(ex.normObject, 108)}` : '',
+      ex.purpose ? `${locale.execLabels[2]}: ${clampSentence(ex.purpose, 108)}` : '',
+      ex.appliesTo ? `${locale.execLabels[1]}: ${clampSentence(ex.appliesTo, 108)}` : '',
       ex.whatEffectivelyChanges
-        ? `Mudança central: ${clampSentence(ex.whatEffectivelyChanges, 108)}`
+        ? `${locale.execLabels[3]}: ${clampSentence(ex.whatEffectivelyChanges, 108)}`
         : '',
     ].filter(Boolean);
 
     if (overviewItems.length > 0) {
       branches.push({
-        title:
-          scanMode === 'Scan de Normativas Legais'
-            ? 'Objeto e Finalidade'
-            : 'Tema e Proposta Central',
+        title: fb.overview,
         items: overviewItems.slice(0, 4),
       });
     }
@@ -1582,20 +1480,16 @@ export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
   if (analysis.determinationMap && analysis.determinationMap.length > 0) {
     const detItems = analysis.determinationMap.slice(0, 4).map((d) => {
       const ref = d.provision ? ` (${clampSentence(d.provision, 30)})` : '';
-      return `[${d.classification}] ${clampSentence(d.determination, 92)}${ref}`;
+      const cls = getLocalizedClassification(d.classification, lang);
+      return `[${cls}] ${clampSentence(d.determination, 92)}${ref}`;
     });
     branches.push({
-      title:
-        scanMode === 'Scan de Normativas Legais'
-          ? 'Determinações-Chave'
-          : scanMode === 'Scan de Artigos'
-            ? 'Achados e Eixos'
-            : 'Pilares da Obra',
+      title: fb.keyPoints,
       items: detItems,
     });
   } else if (analysis.priorities.length > 0) {
     branches.push({
-      title: 'Prioridades Principais',
+      title: fb.priorities,
       items: analysis.priorities
         .slice(0, 4)
         .map(
@@ -1607,10 +1501,7 @@ export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
 
   if (analysis.agentResponsibilities && analysis.agentResponsibilities.length > 0) {
     branches.push({
-      title:
-        scanMode === 'Scan de Normativas Legais'
-          ? 'Responsabilidades'
-          : 'Atores e Conceitos',
+      title: fb.actors,
       items: analysis.agentResponsibilities
         .slice(0, 4)
         .map((a) => `${clampSentence(a.agent, 30)}: ${clampSentence(a.attributions, 88)}`),
@@ -1621,7 +1512,7 @@ export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
     const ds = analysis.deadlinesAndSystems;
     const timelineItems: string[] = [];
     if (ds.effectiveStart) {
-      timelineItems.push(`Vigência / Marco: ${clampSentence(ds.effectiveStart, 98)}`);
+      timelineItems.push(`${locale.slide6TimelinePrefix}: ${clampSentence(ds.effectiveStart, 98)}`);
     }
     ds.expressDeadlines.slice(0, 2).forEach((d) => {
       timelineItems.push(
@@ -1633,10 +1524,7 @@ export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
     });
     if (timelineItems.length > 0) {
       branches.push({
-        title:
-          scanMode === 'Scan de Normativas Legais'
-            ? 'Prazos e Sistemas'
-            : 'Métodos e Etapas',
+        title: fb.timeline,
         items: timelineItems.slice(0, 4),
       });
     }
@@ -1644,10 +1532,7 @@ export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
 
   if (analysis.criticalRisks && analysis.criticalRisks.length > 0) {
     branches.push({
-      title:
-        scanMode === 'Scan de Normativas Legais'
-          ? 'Vedações e Riscos'
-          : 'Alertas e Limitações',
+      title: fb.risks,
       items: analysis.criticalRisks
         .slice(0, 3)
         .map(
@@ -1659,14 +1544,17 @@ export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
 
   if (analysis.implementationChecklist && analysis.implementationChecklist.length > 0) {
     branches.push({
-      title: 'Ações Práticas',
+      title: fb.actions,
       items: analysis.implementationChecklist
         .slice(0, 4)
-        .map((c) => `[${c.temporality}] ${clampSentence(c.action, 96)}`),
+        .map(
+          (c) =>
+            `[${getLocalizedTemporality(c.temporality, lang)}] ${clampSentence(c.action, 96)}`
+        ),
     });
   } else if (analysis.practicalGuidance.routineChanges.length > 0) {
     branches.push({
-      title: 'Aplicações Práticas',
+      title: fb.applications,
       items: analysis.practicalGuidance.routineChanges
         .slice(0, 4)
         .map((r) => clampSentence(r.practicalGuidance, 114)),
@@ -1679,17 +1567,17 @@ export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
       .map((s) => clampSentence(s, 115))
       .filter(Boolean);
     branches.push({
-      title: 'Síntese Principal',
+      title: fb.mainSynthesis,
       items:
         summaryChunks.length > 0
           ? summaryChunks.slice(0, 4)
-          : ['Documento analisado integralmente no Lex Scan.'],
+          : [fb.analyzedFallbackItem],
     });
   }
 
   return {
     centralTopic: fallbackTopic,
-    subtitle: scanMode,
+    subtitle: themeSubtitle,
     branches: branches.slice(0, 6),
   };
 }
@@ -1750,6 +1638,8 @@ export function buildMindMapPdfDocument(
   logoDataUrl: string | null = null
 ): jsPDF {
   const scanMode = resolveScanMode(record);
+  const lang = resolveRecordLanguage(record);
+  const locale = getPdfLocaleBundle(lang, scanMode);
   const mindMap = deriveMindMapData(record);
 
   const doc = new jsPDF({
@@ -1870,7 +1760,7 @@ export function buildMindMapPdfDocument(
   // Pre-measure central root card
   const rootTitleLines = measureLines(mindMap.centralTopic, rootW - 9, 9.8, true);
   const rootSubLines = measureLines(
-    mindMap.subtitle || scanMode,
+    mindMap.subtitle || locale.scanModeLabel,
     rootW - 9,
     7.6,
     false
@@ -1912,7 +1802,7 @@ export function buildMindMapPdfDocument(
       doc.setFontSize(12.5);
       doc.setTextColor(255, 255, 255);
       doc.text(
-        sanitizePdfExportText(`${APP_PRODUCT_NAME} · Mapa Mental`),
+        sanitizePdfExportText(`${APP_PRODUCT_NAME} · ${locale.mindMapTitle}`),
         hdrX,
         10.2
       );
@@ -1927,8 +1817,8 @@ export function buildMindMapPdfDocument(
       doc.text(
         truncateToWidth(
           doc,
-          `${scanMode}  |  Gerado em ${formatDateTimeBr(record.analyzedAt)}`,
-          hdrW * 0.65
+          `${locale.scanModeLabel}  |  ${locale.languageLabel}: ${locale.languageName}  |  ${locale.generatedAtPrefix} ${formatDateTimeForLocale(record.analyzedAt, lang)}`,
+          hdrW * 0.68
         ),
         hdrX,
         20.2
@@ -1954,7 +1844,7 @@ export function buildMindMapPdfDocument(
       doc.setFontSize(8.2);
       doc.setTextColor(15, 41, 74);
       doc.text(
-        sanitizePdfExportText(`${APP_PRODUCT_NAME} · Mapa Mental (Continuação)`),
+        sanitizePdfExportText(`${APP_PRODUCT_NAME} · ${locale.mindMapContinuation}`),
         marginX,
         10.2
       );
@@ -2022,7 +1912,7 @@ export function buildMindMapPdfDocument(
         mb.palette.accent[2]
       );
       doc.text(
-        `RAMO ${String(mb.index + 1).padStart(2, '0')}`,
+        sanitizePdfExportText(locale.branchPrefix(mb.index)),
         branchX + 4.8,
         branchTopY + 4.2
       );
@@ -2143,7 +2033,11 @@ export function buildMindMapPdfDocument(
     doc.setFontSize(6.8);
     doc.setTextColor(125, 211, 252);
     doc.text(
-      pageIdx === 0 ? 'TEMA CENTRAL' : 'TEMA CENTRAL (CONT.)',
+      sanitizePdfExportText(
+        pageIdx === 0
+          ? locale.centralTopicEyebrow
+          : locale.centralTopicContEyebrow
+      ),
       rootX + 4.5,
       rTextY
     );
@@ -2212,7 +2106,9 @@ export function buildMindMapPdfDocument(
     doc.setFontSize(7.8);
     doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
     doc.text(
-      `Mapa Mental · Página ${page} de ${totalPages}`,
+      sanitizePdfExportText(
+        `${locale.mindMapTitle} · ${locale.pageOf(page, totalPages)}`
+      ),
       pageWidth - marginX,
       pageHeight - 7.4,
       { align: 'right' }
@@ -2227,11 +2123,15 @@ export async function exportAnalysisToPdf(
 ): Promise<void> {
   const logoDataUrl = await loadImageAsDataUrl(FEJEX_LOGO_URL);
   const doc = buildAnalysisPdfDocument(record, logoDataUrl);
+  const locale = getPdfLocaleBundle(
+    resolveRecordLanguage(record),
+    resolveScanMode(record)
+  );
 
   const safeBase = record.fileName
     .replace(/\.pdf$/i, '')
     .replace(/[^a-zA-Z0-9_-]+/g, '_');
-  doc.save(`LexScan_Resumo_${safeBase}.pdf`);
+  doc.save(`LexScan_${locale.filePrefixes.summary}_${safeBase}.pdf`);
 }
 
 export async function exportMindMapToPdf(
@@ -2239,9 +2139,13 @@ export async function exportMindMapToPdf(
 ): Promise<void> {
   const logoDataUrl = await loadImageAsDataUrl(FEJEX_LOGO_URL);
   const doc = buildMindMapPdfDocument(record, logoDataUrl);
+  const locale = getPdfLocaleBundle(
+    resolveRecordLanguage(record),
+    resolveScanMode(record)
+  );
 
   const safeBase = record.fileName
     .replace(/\.pdf$/i, '')
     .replace(/[^a-zA-Z0-9_-]+/g, '_');
-  doc.save(`LexScan_MapaMental_${safeBase}.pdf`);
+  doc.save(`LexScan_${locale.filePrefixes.mindmap}_${safeBase}.pdf`);
 }

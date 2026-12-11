@@ -4,12 +4,19 @@ import {
   APP_SIGNATURE,
   FEJEX_BRAND_NAME,
   FEJEX_LOGO_URL,
-  OUTPUT_LANGUAGES,
-  type OutputLanguage,
+  type LegalClassification,
   type SavedAnalysisRecord,
-  type ScanMode,
 } from '../types/normative';
-import { formatDateTimeBr, formatFileSize } from './formatters';
+import { formatFileSize } from './formatters';
+import {
+  formatDateTimeForLocale,
+  getLocalizedClassification,
+  getLocalizedTemporality,
+  getLocalizedUrgency,
+  getPdfLocaleBundle,
+  resolveRecordLanguage,
+  type PdfLocaleBundle,
+} from './pdfI18n';
 import {
   sanitizeNormativeAnalysis,
   sanitizePdfExportText,
@@ -48,12 +55,6 @@ const ACCENT_PALETTE: RgbColor[] = [
   [185, 28, 28], // Crimson
 ];
 
-function getLanguageShortLabel(lang?: OutputLanguage): string {
-  if (!lang) return 'Português';
-  const found = OUTPUT_LANGUAGES.find((l) => l.id === lang);
-  return found?.shortLabel ?? 'Português';
-}
-
 function getSafeFileBase(fileName: string): string {
   return fileName
     .replace(/\.pdf$/i, '')
@@ -77,7 +78,11 @@ function splitWrappedLines(
   if (maxLines && lines.length > maxLines) {
     const sliced = lines.slice(0, maxLines);
     const last = sliced[maxLines - 1] ?? '';
-    sliced[maxLines - 1] = truncateToWidth(doc, `${last.replace(/\.+$/, '')}...`, maxWidth);
+    sliced[maxLines - 1] = truncateToWidth(
+      doc,
+      `${last.replace(/\.+$/, '')}...`,
+      maxWidth
+    );
     return sliced;
   }
   return lines;
@@ -112,7 +117,7 @@ function drawCorporateBanner(
   pageWidth: number,
   marginX: number,
   titleSuffix: string,
-  scanMode: ScanMode,
+  locale: PdfLocaleBundle,
   record: SavedAnalysisRecord,
   bannerHeight = 23
 ): void {
@@ -143,15 +148,12 @@ function drawCorporateBanner(
   doc.setTextColor(203, 213, 225);
   doc.text(truncateToWidth(doc, FEJEX_BRAND_NAME, hdrW * 0.62), hdrX, 15.1);
 
-  const langLabel = getLanguageShortLabel(
-    record.outputLanguage ?? record.analysis.identification.outputLanguage
-  );
   doc.setFontSize(7.4);
   doc.setTextColor(148, 163, 184);
   doc.text(
     truncateToWidth(
       doc,
-      `${scanMode}  |  Idioma: ${langLabel}  |  ${formatDateTimeBr(record.analyzedAt)}`,
+      `${locale.scanModeLabel}  |  ${locale.languageLabel}: ${locale.languageName}  |  ${formatDateTimeForLocale(record.analyzedAt, locale.lang)}`,
       hdrW * 0.72
     ),
     hdrX,
@@ -175,7 +177,8 @@ function drawCorporateBanner(
 function drawStandardFooter(
   doc: jsPDF,
   marginX: number,
-  rightLabelPrefix: string
+  rightLabelPrefix: string,
+  locale: PdfLocaleBundle
 ): void {
   const totalPages = doc.getNumberOfPages();
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -196,7 +199,9 @@ function drawStandardFooter(
     doc.setFontSize(7.6);
     doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
     doc.text(
-      sanitizePdfExportText(`${rightLabelPrefix} · Página ${page} de ${totalPages}`),
+      sanitizePdfExportText(
+        `${rightLabelPrefix} · ${locale.pageOf(page, totalPages)}`
+      ),
       pageWidth - marginX,
       pageHeight - 6.8,
       { align: 'right' }
@@ -214,6 +219,8 @@ export function buildDashboardPdfDocument(
 ): jsPDF {
   const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
+  const lang = resolveRecordLanguage(record);
+  const locale = getPdfLocaleBundle(lang, scanMode);
   const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
 
   const doc = new jsPDF({
@@ -236,22 +243,42 @@ export function buildDashboardPdfDocument(
     logoDataUrl,
     pageWidth,
     marginX,
-    'Dashboard Executivo',
-    scanMode,
+    locale.dashboardTitle,
+    locale,
     record
   );
 
-  // Document title strip
-  let cursorY = 30.5;
+  // Document title & thematic area strip
+  let cursorY = 29.8;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
+  doc.setFontSize(11.6);
   doc.setTextColor(COLOR_INK[0], COLOR_INK[1], COLOR_INK[2]);
+  const themeParts = [
+    analysis.documentTheme?.domainArea,
+    analysis.documentTheme?.documentNature,
+  ].filter(Boolean);
+  const titleMaxW = themeParts.length > 0 ? contentW * 0.66 : contentW;
   doc.text(
-    truncateToWidth(doc, analysis.identification.documentAnalyzed || record.fileName, contentW),
+    truncateToWidth(
+      doc,
+      analysis.identification.documentAnalyzed || record.fileName,
+      titleMaxW
+    ),
     marginX,
     cursorY
   );
-  cursorY += 5.5;
+  if (themeParts.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
+    doc.text(
+      truncateToWidth(doc, themeParts.join(' · '), contentW * 0.32),
+      pageWidth - marginX,
+      cursorY,
+      { align: 'right' }
+    );
+  }
+  cursorY += 5.2;
 
   // Compute REAL counts directly from the analyzed PDF (never hallucinated scores)
   const determinations = analysis.determinationMap ?? [];
@@ -260,7 +287,8 @@ export function buildDashboardPdfDocument(
   const deadlinesCount =
     (analysis.deadlinesAndSystems?.expressDeadlines.length ?? 0) +
     (analysis.deadlinesAndSystems?.conditionalDeadlines.length ?? 0);
-  const systemsCount = analysis.deadlinesAndSystems?.systemsAndPlatforms.length ?? 0;
+  const systemsCount =
+    analysis.deadlinesAndSystems?.systemsAndPlatforms.length ?? 0;
   const risksCount =
     (analysis.criticalRisks?.length ?? 0) +
     (analysis.practicalGuidance?.attentionAndGaps.length ?? 0);
@@ -268,45 +296,69 @@ export function buildDashboardPdfDocument(
     (analysis.implementationChecklist?.length ?? 0) ||
     (analysis.practicalGuidance?.actionsAndDeadlines.length ?? 0);
 
-  // Row 1: 4 Executive KPI Tiles
+  const verifiedMetrics = analysis.documentTheme?.verifiedMetrics ?? [];
+
+  // Row 1: 4 Executive KPI Tiles (use verbatim PDF metrics first if present, else real structural counts)
   const kpiGap = 4.5;
   const kpiW = (contentW - kpiGap * 3) / 4;
   const kpiH = 22.5;
 
-  const kpis: { label: string; value: string; sub: string; accent: RgbColor }[] = [
+  const structuralKpis: {
+    label: string;
+    value: string;
+    sub: string;
+    accent: RgbColor;
+  }[] = [
     {
-      label:
-        scanMode === 'Scan de Normativas Legais'
-          ? 'Determinações Mapeadas'
-          : scanMode === 'Scan de Artigos'
-            ? 'Achados e Eixos'
-            : 'Pilares da Obra',
+      label: locale.kpiLabels.items,
       value: String(determinations.length || mindMap.branches.length),
-      sub: `${mindMap.branches.length} eixos no mapa temático`,
+      sub: locale.kpiLabels.itemsSub(mindMap.branches.length),
       accent: COLOR_COBALT,
     },
     {
-      label: 'Prioridades em Destaque',
+      label: locale.kpiLabels.priorities,
       value: String(priorities.length),
-      sub: `${highPriorities} de urgência alta`,
+      sub: locale.kpiLabels.prioritiesSub(highPriorities),
       accent: highPriorities > 0 ? COLOR_CRIMSON : COLOR_EMERALD,
     },
     {
-      label:
-        scanMode === 'Scan de Normativas Legais'
-          ? 'Prazos e Sistemas'
-          : 'Marcos e Métodos',
+      label: locale.kpiLabels.deadlines,
       value: String(deadlinesCount + systemsCount),
-      sub: `${deadlinesCount} prazo(s) · ${systemsCount} instrumento(s)`,
+      sub: locale.kpiLabels.deadlinesSub(deadlinesCount, systemsCount),
       accent: COLOR_EMERALD,
     },
     {
-      label: 'Alertas e Ações Práticas',
+      label: locale.kpiLabels.actions,
       value: String(risksCount + checklistCount),
-      sub: `${risksCount} alerta(s) · ${checklistCount} ação(ões)`,
+      sub: locale.kpiLabels.actionsSub(risksCount, checklistCount),
       accent: COLOR_AMBER,
     },
   ];
+
+  // If the PDF explicitly provides verified numeric figures, surface up to 2 on the right KPI tiles alongside document structure
+  const kpis = structuralKpis.map((tile, idx) => {
+    if (verifiedMetrics.length >= 2 && idx >= 2) {
+      const m = verifiedMetrics[idx - 2];
+      if (m) {
+        return {
+          label: m.label,
+          value: m.value,
+          sub: `${locale.refShort} ${m.reference}`,
+          accent: idx === 2 ? COLOR_EMERALD : COLOR_COBALT,
+        };
+      }
+    }
+    if (verifiedMetrics.length === 1 && idx === 3) {
+      const m = verifiedMetrics[0];
+      return {
+        label: m.label,
+        value: m.value,
+        sub: `${locale.refShort} ${m.reference}`,
+        accent: COLOR_EMERALD,
+      };
+    }
+    return tile;
+  });
 
   kpis.forEach((kpi, idx) => {
     const x = marginX + idx * (kpiW + kpiGap);
@@ -324,21 +376,26 @@ export function buildDashboardPdfDocument(
     doc.setTextColor(COLOR_MUTED[0], COLOR_MUTED[1], COLOR_MUTED[2]);
     doc.text(truncateToWidth(doc, kpi.label, kpiW - 7), x + 3.8, cursorY + 6.3);
 
+    const valSize = kpi.value.length > 10 ? 11.2 : 14.8;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(15.5);
+    doc.setFontSize(valSize);
     doc.setTextColor(COLOR_INK[0], COLOR_INK[1], COLOR_INK[2]);
-    doc.text(kpi.value, x + 3.8, cursorY + 14.3);
+    doc.text(
+      truncateToWidth(doc, kpi.value, kpiW - 7),
+      x + 3.8,
+      cursorY + 14.2
+    );
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.0);
+    doc.setFontSize(6.9);
     doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
     doc.text(truncateToWidth(doc, kpi.sub, kpiW - 7), x + 3.8, cursorY + 19.6);
   });
 
   cursorY += kpiH + 5;
 
-  // Row 2: Left (Distribution Bar Chart) | Right (Executive Synthesis)
-  const row2H = 58;
+  // Row 2: Left (Distribution Bar Chart + Honesty Note) | Right (Executive Synthesis)
+  const row2H = 59;
   const leftColW = 124;
   const colGap = 5;
   const rightColW = contentW - leftColW - colGap;
@@ -351,34 +408,43 @@ export function buildDashboardPdfDocument(
   doc.roundedRect(marginX, cursorY, leftColW, row2H, 2.2, 2.2, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.6);
+  doc.setFontSize(8.5);
   doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
   const chartTitle =
     determinations.length > 0
-      ? 'Distribuição por Classificação no Documento'
-      : 'Distribuição de Subtópicos por Eixo Temático';
-  doc.text(sanitizePdfExportText(chartTitle), marginX + 4.5, cursorY + 6.8);
+      ? locale.dashboardChartClassification
+      : locale.dashboardChartBranches;
+  doc.text(
+    truncateToWidth(doc, chartTitle, leftColW - 9),
+    marginX + 4.5,
+    cursorY + 6.8
+  );
 
   doc.setDrawColor(238, 242, 246);
   doc.setLineWidth(0.25);
-  doc.line(marginX + 4.5, cursorY + 9.2, marginX + leftColW - 4.5, cursorY + 9.2);
+  doc.line(
+    marginX + 4.5,
+    cursorY + 9.2,
+    marginX + leftColW - 4.5,
+    cursorY + 9.2
+  );
 
   type ChartBar = { label: string; count: number; color: RgbColor };
   const bars: ChartBar[] = [];
 
   if (determinations.length > 0) {
-    const counts = new Map<string, number>();
+    const counts = new Map<LegalClassification, number>();
     determinations.forEach((d) => {
       counts.set(d.classification, (counts.get(d.classification) ?? 0) + 1);
     });
     Array.from(counts.entries())
       .sort((a, b) => b[1] - a[1])
       .slice(0, 5)
-      .forEach(([label, count]) => {
+      .forEach(([cls, count]) => {
         bars.push({
-          label,
+          label: getLocalizedClassification(cls, lang),
           count,
-          color: getClassificationRgb(label as Parameters<typeof getClassificationRgb>[0]),
+          color: getClassificationRgb(cls),
         });
       });
   } else {
@@ -394,33 +460,69 @@ export function buildDashboardPdfDocument(
   const maxCount = Math.max(1, ...bars.map((b) => b.count));
   const barTrackX = marginX + 44;
   const barTrackW = leftColW - 58;
-  let barY = cursorY + 15.2;
+  let barY = cursorY + 13.8;
 
   bars.forEach((bar) => {
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.6);
+    doc.setFontSize(7.5);
     doc.setTextColor(COLOR_BODY[0], COLOR_BODY[1], COLOR_BODY[2]);
-    doc.text(truncateToWidth(doc, bar.label, 38), marginX + 4.5, barY + 3.2);
+    doc.text(truncateToWidth(doc, bar.label, 38), marginX + 4.5, barY + 3.1);
 
-    // Track background
     doc.setFillColor(241, 245, 249);
-    doc.roundedRect(barTrackX, barY, barTrackW, 4.6, 1.2, 1.2, 'F');
+    doc.roundedRect(barTrackX, barY, barTrackW, 4.4, 1.2, 1.2, 'F');
 
-    // Proportional fill
     const fillW = Math.max(4, (bar.count / maxCount) * barTrackW);
     doc.setFillColor(bar.color[0], bar.color[1], bar.color[2]);
-    doc.roundedRect(barTrackX, barY, fillW, 4.6, 1.2, 1.2, 'F');
+    doc.roundedRect(barTrackX, barY, fillW, 4.4, 1.2, 1.2, 'F');
 
-    // Tabular count on right
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.8);
+    doc.setFontSize(7.6);
     doc.setTextColor(COLOR_INK[0], COLOR_INK[1], COLOR_INK[2]);
-    doc.text(String(bar.count), marginX + leftColW - 4.5, barY + 3.4, {
+    doc.text(String(bar.count), marginX + leftColW - 4.5, barY + 3.2, {
       align: 'right',
     });
 
-    barY += 8.2;
+    barY += 7.5;
   });
+
+  // Strict anti-hallucination disclosure when PDF has zero standalone numeric metrics
+  if (verifiedMetrics.length === 0) {
+    const noteLines = splitWrappedLines(
+      doc,
+      locale.noMetricsInPdfNote,
+      leftColW - 9,
+      6.6,
+      false,
+      2
+    );
+    drawLines(
+      doc,
+      noteLines,
+      marginX + 4.5,
+      cursorY + row2H - 6.8,
+      6.6,
+      COLOR_SUBTLE,
+      false,
+      0.44
+    );
+  } else {
+    const extraMetrics = verifiedMetrics
+      .slice(0, 2)
+      .map((m) => `${m.label}: ${m.value}`)
+      .join('  ·  ');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.6);
+    doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
+    doc.text(
+      truncateToWidth(
+        doc,
+        `${locale.dashboardVerifiedMetricsTitle}: ${extraMetrics}`,
+        leftColW - 9
+      ),
+      marginX + 4.5,
+      cursorY + row2H - 3.6
+    );
+  }
 
   // Right Panel: Executive Overview Snapshot
   doc.setFillColor(255, 255, 255);
@@ -429,43 +531,63 @@ export function buildDashboardPdfDocument(
   doc.roundedRect(rightColX, cursorY, rightColW, row2H, 2.2, 2.2, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.6);
+  doc.setFontSize(8.5);
   doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-  doc.text('Panorama Executivo do Documento', rightColX + 4.5, cursorY + 6.8);
+  doc.text(
+    sanitizePdfExportText(locale.dashboardOverviewTitle),
+    rightColX + 4.5,
+    cursorY + 6.8
+  );
 
   doc.setDrawColor(238, 242, 246);
-  doc.line(rightColX + 4.5, cursorY + 9.2, rightColX + rightColW - 4.5, cursorY + 9.2);
+  doc.line(
+    rightColX + 4.5,
+    cursorY + 9.2,
+    rightColX + rightColW - 4.5,
+    cursorY + 9.2
+  );
 
   const ex = analysis.executiveSummary;
   const overviewFields: [string, string][] = [
     [
-      scanMode === 'Scan de Normativas Legais' ? 'Objeto:' : 'Tema central:',
+      locale.dashboardOverviewLabels[0],
       ex?.normObject || analysis.identification.qualifiedSummary,
     ],
     [
-      scanMode === 'Scan de Normativas Legais' ? 'Alcance:' : 'Público / Área:',
-      ex?.appliesTo || 'Conforme escopo indicado no PDF.',
+      locale.dashboardOverviewLabels[1],
+      ex?.appliesTo || locale.defaultAsIndicated,
     ],
     [
-      'Mudança / Contribuição central:',
-      ex?.whatEffectivelyChanges || ex?.purpose || 'Síntese estruturada a partir do documento.',
+      locale.dashboardOverviewLabels[2],
+      ex?.whatEffectivelyChanges || ex?.purpose || locale.defaultAsIndicated,
     ],
     [
-      'Vigência / Marco temporal:',
-      ex?.effectiveDate || analysis.deadlinesAndSystems?.effectiveStart || 'Não especificado no PDF.',
+      locale.dashboardOverviewLabels[3],
+      ex?.effectiveDate ||
+        analysis.deadlinesAndSystems?.effectiveStart ||
+        locale.defaultNoDeadline,
     ],
   ];
 
-  let ovY = cursorY + 14.5;
+  let ovY = cursorY + 14.3;
   overviewFields.forEach(([lbl, val]) => {
     if (ovY > cursorY + row2H - 5) return;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.4);
+    doc.setFontSize(7.3);
     doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
     doc.text(sanitizePdfExportText(lbl), rightColX + 4.5, ovY);
 
-    const valLines = splitWrappedLines(doc, val, rightColW - 9, 7.6, false, 2);
-    ovY = drawLines(doc, valLines, rightColX + 4.5, ovY + 3.4, 7.6, COLOR_BODY, false, 0.45);
+    const valLines = splitWrappedLines(doc, val, rightColW - 9, 7.5, false, 2);
+    ovY = drawLines(
+      doc,
+      valLines,
+      rightColX + 4.5,
+      ovY + 3.4,
+      7.5,
+      COLOR_BODY,
+      false,
+      0.45
+    );
     ovY += 2.0;
   });
 
@@ -481,11 +603,20 @@ export function buildDashboardPdfDocument(
   doc.roundedRect(marginX, cursorY, leftColW, row3H, 2.2, 2.2, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.6);
+  doc.setFontSize(8.5);
   doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-  doc.text('Prioridades e Ações Principais', marginX + 4.5, cursorY + 6.8);
+  doc.text(
+    sanitizePdfExportText(locale.dashboardPrioritiesTitle),
+    marginX + 4.5,
+    cursorY + 6.8
+  );
   doc.setDrawColor(238, 242, 246);
-  doc.line(marginX + 4.5, cursorY + 9.2, marginX + leftColW - 4.5, cursorY + 9.2);
+  doc.line(
+    marginX + 4.5,
+    cursorY + 9.2,
+    marginX + leftColW - 4.5,
+    cursorY + 9.2
+  );
 
   let pY = cursorY + 14;
   const topPriorities = priorities.slice(0, 4);
@@ -498,14 +629,15 @@ export function buildDashboardPdfDocument(
           : item.urgency === 'Média'
             ? COLOR_AMBER
             : COLOR_COBALT;
+      const urgencyUpper = getLocalizedUrgency(item.urgency, lang).toUpperCase();
 
       doc.setFillColor(badgeColor[0], badgeColor[1], badgeColor[2]);
       doc.circle(marginX + 6.2, pY - 1.1, 1.15, 'F');
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.4);
+      doc.setFontSize(7.3);
       doc.setTextColor(badgeColor[0], badgeColor[1], badgeColor[2]);
-      const prefix = `[${item.urgency.toUpperCase()}] `;
+      const prefix = `[${urgencyUpper}] `;
       doc.text(sanitizePdfExportText(prefix), marginX + 9.2, pY);
       const prefW = doc.getTextWidth(sanitizePdfExportText(prefix));
 
@@ -522,7 +654,11 @@ export function buildDashboardPdfDocument(
       doc.setFontSize(6.9);
       doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
       doc.text(
-        truncateToWidth(doc, `Ref.: ${item.documentReference}`, leftColW - 14),
+        truncateToWidth(
+          doc,
+          `${locale.refShort} ${item.documentReference}`,
+          leftColW - 14
+        ),
         marginX + 9.2,
         pY + 3.6
       );
@@ -531,7 +667,7 @@ export function buildDashboardPdfDocument(
   } else {
     const fallbackLines = splitWrappedLines(
       doc,
-      'Nenhuma prioridade destacada separadamente no documento.',
+      locale.noPrioritiesNote,
       leftColW - 9,
       7.6
     );
@@ -545,54 +681,95 @@ export function buildDashboardPdfDocument(
   doc.roundedRect(rightColX, cursorY, rightColW, row3H, 2.2, 2.2, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.6);
+  doc.setFontSize(8.5);
   doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-  doc.text('Pontos Críticos, Prazos e Recomendações', rightColX + 4.5, cursorY + 6.8);
+  doc.text(
+    sanitizePdfExportText(locale.dashboardRisksTitle),
+    rightColX + 4.5,
+    cursorY + 6.8
+  );
   doc.setDrawColor(238, 242, 246);
-  doc.line(rightColX + 4.5, cursorY + 9.2, rightColX + rightColW - 4.5, cursorY + 9.2);
+  doc.line(
+    rightColX + 4.5,
+    cursorY + 9.2,
+    rightColX + rightColW - 4.5,
+    cursorY + 9.2
+  );
 
   let rY = cursorY + 14;
   const alertEntries: { tag: string; text: string; color: RgbColor }[] = [];
 
   (analysis.criticalRisks ?? []).slice(0, 2).forEach((risk) => {
     alertEntries.push({
-      tag: `ALERTA · ${clampSentence(risk.provision, 24)}`,
-      text: `${clampSentence(risk.riskIdentified, 110)}`,
+      tag: `${locale.tagAlert} · ${clampSentence(risk.provision, 24)}`,
+      text: clampSentence(risk.riskIdentified, 110),
       color: COLOR_CRIMSON,
     });
   });
 
   (analysis.deadlinesAndSystems?.expressDeadlines ?? []).slice(0, 2).forEach((d) => {
     alertEntries.push({
-      tag: `PRAZO · ${clampSentence(d.deadline, 28)}`,
+      tag: `${locale.tagDeadline} · ${clampSentence(d.deadline, 28)}`,
       text: clampSentence(d.item, 110),
       color: COLOR_AMBER,
     });
   });
 
   if (alertEntries.length < 3) {
-    (analysis.implementationChecklist ?? []).slice(0, 3 - alertEntries.length).forEach((c) => {
-      alertEntries.push({
-        tag: `AÇÃO · ${c.temporality}`,
-        text: clampSentence(c.action, 110),
-        color: COLOR_EMERALD,
+    (analysis.implementationChecklist ?? [])
+      .slice(0, 3 - alertEntries.length)
+      .forEach((c) => {
+        alertEntries.push({
+          tag: `${locale.tagAction} · ${getLocalizedTemporality(c.temporality, lang)}`,
+          text: clampSentence(c.action, 110),
+          color: COLOR_EMERALD,
+        });
       });
+  }
+
+  if (alertEntries.length === 0) {
+    const emptyLines = splitWrappedLines(
+      doc,
+      locale.checkOriginalConditionsNote,
+      rightColW - 9,
+      7.5
+    );
+    drawLines(doc, emptyLines, rightColX + 4.5, rY, 7.5, COLOR_MUTED);
+  } else {
+    alertEntries.slice(0, 4).forEach((entry) => {
+      if (rY > cursorY + row3H - 7) return;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.1);
+      doc.setTextColor(entry.color[0], entry.color[1], entry.color[2]);
+      doc.text(
+        truncateToWidth(doc, entry.tag, rightColW - 9),
+        rightColX + 4.5,
+        rY
+      );
+
+      const txtLines = splitWrappedLines(
+        doc,
+        entry.text,
+        rightColW - 9,
+        7.5,
+        false,
+        1
+      );
+      rY = drawLines(
+        doc,
+        txtLines,
+        rightColX + 4.5,
+        rY + 3.5,
+        7.5,
+        COLOR_BODY,
+        false,
+        0.45
+      );
+      rY += 2.6;
     });
   }
 
-  alertEntries.slice(0, 4).forEach((entry) => {
-    if (rY > cursorY + row3H - 7) return;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.1);
-    doc.setTextColor(entry.color[0], entry.color[1], entry.color[2]);
-    doc.text(truncateToWidth(doc, entry.tag, rightColW - 9), rightColX + 4.5, rY);
-
-    const txtLines = splitWrappedLines(doc, entry.text, rightColW - 9, 7.5, false, 1);
-    rY = drawLines(doc, txtLines, rightColX + 4.5, rY + 3.5, 7.5, COLOR_BODY, false, 0.45);
-    rY += 2.6;
-  });
-
-  drawStandardFooter(doc, marginX, 'Dashboard Executivo');
+  drawStandardFooter(doc, marginX, locale.dashboardTitle, locale);
   return doc;
 }
 
@@ -606,6 +783,8 @@ export function buildInfographicPdfDocument(
 ): jsPDF {
   const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
+  const lang = resolveRecordLanguage(record);
+  const locale = getPdfLocaleBundle(lang, scanMode);
   const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
 
   const doc = new jsPDF({
@@ -628,8 +807,8 @@ export function buildInfographicPdfDocument(
     logoDataUrl,
     pageWidth,
     marginX,
-    'Infográfico Visual',
-    scanMode,
+    locale.infographicTitle,
+    locale,
     record
   );
 
@@ -644,10 +823,18 @@ export function buildInfographicPdfDocument(
     2
   );
   const heroSummary =
+    analysis.documentTheme?.thematicFocus ||
     analysis.executiveSummary?.whatEffectivelyChanges ||
     analysis.executiveSummary?.normObject ||
     analysis.identification.qualifiedSummary;
-  const heroSubLines = splitWrappedLines(doc, heroSummary, contentW - 12, 8.6, false, 3);
+  const heroSubLines = splitWrappedLines(
+    doc,
+    heroSummary,
+    contentW - 12,
+    8.6,
+    false,
+    3
+  );
   const heroH =
     12 +
     heroTitleLines.length * lineHeightFor(12.5) +
@@ -660,13 +847,41 @@ export function buildInfographicPdfDocument(
   doc.setFillColor(COLOR_SKY[0], COLOR_SKY[1], COLOR_SKY[2]);
   doc.rect(marginX + 6, y + 4.5, 18, 1.2, 'F');
 
+  const heroEyebrowSuffix =
+    analysis.documentTheme?.domainArea || locale.scanModeLabel;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.2);
   doc.setTextColor(125, 211, 252);
-  doc.text(sanitizePdfExportText(`SÍNTESE VISUAL · ${scanMode.toUpperCase()}`), marginX + 6, y + 9.5);
+  doc.text(
+    truncateToWidth(
+      doc,
+      `${locale.infographicEyebrowPrefix} · ${heroEyebrowSuffix.toUpperCase()}`,
+      contentW - 12
+    ),
+    marginX + 6,
+    y + 9.5
+  );
 
-  let hTextY = drawLines(doc, heroTitleLines, marginX + 6, y + 15.2, 12.5, [255, 255, 255], true, 0.46);
-  drawLines(doc, heroSubLines, marginX + 6, hTextY + 1.5, 8.6, [203, 213, 225], false, 0.46);
+  const hTextY = drawLines(
+    doc,
+    heroTitleLines,
+    marginX + 6,
+    y + 15.2,
+    12.5,
+    [255, 255, 255],
+    true,
+    0.46
+  );
+  drawLines(
+    doc,
+    heroSubLines,
+    marginX + 6,
+    hTextY + 1.5,
+    8.6,
+    [203, 213, 225],
+    false,
+    0.46
+  );
 
   y += heroH + 6;
 
@@ -674,7 +889,7 @@ export function buildInfographicPdfDocument(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.2);
   doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-  doc.text('01. Pilares Estruturantes do Documento', marginX, y);
+  doc.text(sanitizePdfExportText(locale.infographicSec1), marginX, y);
   y += 4;
 
   const pillarGap = 4;
@@ -691,7 +906,6 @@ export function buildInfographicPdfDocument(
     doc.setLineWidth(0.32);
     doc.roundedRect(px, y, pillarW, pillarH, 2.4, 2.4, 'FD');
 
-    // Colored header band
     doc.setFillColor(accent[0], accent[1], accent[2]);
     doc.roundedRect(px, y, pillarW, 13.5, 2.4, 2.4, 'F');
     doc.rect(px, y + 8, pillarW, 5.5, 'F');
@@ -699,12 +913,16 @@ export function buildInfographicPdfDocument(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.2);
     doc.setTextColor(226, 232, 240);
-    doc.text(`PILAR 0${idx + 1}`, px + 3.8, y + 4.8);
+    doc.text(sanitizePdfExportText(locale.pillarPrefix(idx)), px + 3.8, y + 4.8);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.4);
     doc.setTextColor(255, 255, 255);
-    doc.text(truncateToWidth(doc, branch.title, pillarW - 7.5), px + 3.8, y + 10.6);
+    doc.text(
+      truncateToWidth(doc, branch.title, pillarW - 7.5),
+      px + 3.8,
+      y + 10.6
+    );
 
     let itemY = y + 18.8;
     branch.items.slice(0, 3).forEach((item) => {
@@ -713,7 +931,16 @@ export function buildInfographicPdfDocument(
       doc.circle(px + 4.6, itemY - 1.1, 0.85, 'F');
 
       const lines = splitWrappedLines(doc, item, pillarW - 10, 7.6, false, 3);
-      itemY = drawLines(doc, lines, px + 7.2, itemY, 7.6, COLOR_BODY, false, 0.45);
+      itemY = drawLines(
+        doc,
+        lines,
+        px + 7.2,
+        itemY,
+        7.6,
+        COLOR_BODY,
+        false,
+        0.45
+      );
       itemY += 2.2;
     });
   });
@@ -724,15 +951,18 @@ export function buildInfographicPdfDocument(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.2);
   doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-  doc.text('02. Fluxo de Aplicação e Pontos de Ação', marginX, y);
+  doc.text(sanitizePdfExportText(locale.infographicSec2), marginX, y);
   y += 4;
 
   const flowSteps: { step: string; title: string; detail: string }[] = [];
-  if (analysis.implementationChecklist && analysis.implementationChecklist.length > 0) {
+  if (
+    analysis.implementationChecklist &&
+    analysis.implementationChecklist.length > 0
+  ) {
     analysis.implementationChecklist.slice(0, 4).forEach((c, i) => {
       flowSteps.push({
         step: `0${i + 1}`,
-        title: c.temporality,
+        title: getLocalizedTemporality(c.temporality, lang),
         detail: c.action,
       });
     });
@@ -740,7 +970,7 @@ export function buildInfographicPdfDocument(
     analysis.priorities.slice(0, 4).forEach((p, i) => {
       flowSteps.push({
         step: `0${i + 1}`,
-        title: `Prioridade ${p.urgency}`,
+        title: `${locale.priorityPrefix}: ${getLocalizedUrgency(p.urgency, lang)}`,
         detail: p.whatIsPriority,
       });
     });
@@ -768,7 +998,6 @@ export function buildInfographicPdfDocument(
     doc.setLineWidth(0.32);
     doc.roundedRect(sx, y, stepW, stepH, 2.2, 2.2, 'FD');
 
-    // Step circle badge
     doc.setFillColor(accent[0], accent[1], accent[2]);
     doc.circle(sx + 6.5, y + 6.8, 3.6, 'F');
     doc.setFont('helvetica', 'bold');
@@ -781,10 +1010,25 @@ export function buildInfographicPdfDocument(
     doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
     doc.text(truncateToWidth(doc, st.title, stepW - 14), sx + 11.8, y + 7.8);
 
-    const detailLines = splitWrappedLines(doc, st.detail, stepW - 7, 7.4, false, 5);
-    drawLines(doc, detailLines, sx + 3.6, y + 14.2, 7.4, COLOR_BODY, false, 0.45);
+    const detailLines = splitWrappedLines(
+      doc,
+      st.detail,
+      stepW - 7,
+      7.4,
+      false,
+      5
+    );
+    drawLines(
+      doc,
+      detailLines,
+      sx + 3.6,
+      y + 14.2,
+      7.4,
+      COLOR_BODY,
+      false,
+      0.45
+    );
 
-    // Connector chevron line to next card
     if (idx < stepCount - 1) {
       const midY = y + stepH / 2;
       doc.setDrawColor(148, 163, 184);
@@ -801,7 +1045,7 @@ export function buildInfographicPdfDocument(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.2);
   doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-  doc.text('03. Destaques Centrais e Pontos de Atenção', marginX, y);
+  doc.text(sanitizePdfExportText(locale.infographicSec3), marginX, y);
   y += 4;
 
   const twoColGap = 5;
@@ -820,17 +1064,21 @@ export function buildInfographicPdfDocument(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
-  doc.text('Principais Regras e Destaques', marginX + 4.5, y + 7.2);
+  doc.text(
+    sanitizePdfExportText(locale.infographicHighlightsTitle),
+    marginX + 4.5,
+    y + 7.2
+  );
 
   let lY = y + 13;
   const highlightsList =
     (analysis.determinationMap ?? []).length > 0
       ? (analysis.determinationMap ?? []).slice(0, 4).map((d) => ({
-          head: `${d.classification} · ${clampSentence(d.provision, 28)}`,
+          head: `${getLocalizedClassification(d.classification, lang)} · ${clampSentence(d.provision, 28)}`,
           body: d.determination,
         }))
       : analysis.priorities.slice(0, 4).map((p) => ({
-          head: `${p.urgency} · ${clampSentence(p.documentReference, 28)}`,
+          head: `${getLocalizedUrgency(p.urgency, lang)} · ${clampSentence(p.documentReference, 28)}`,
           body: p.whatIsPriority,
         }));
 
@@ -841,7 +1089,16 @@ export function buildInfographicPdfDocument(
     doc.setTextColor(COLOR_INK[0], COLOR_INK[1], COLOR_INK[2]);
     doc.text(truncateToWidth(doc, h.head, twoColW - 9), marginX + 4.5, lY);
     const bLines = splitWrappedLines(doc, h.body, twoColW - 9, 7.4, false, 2);
-    lY = drawLines(doc, bLines, marginX + 4.5, lY + 3.4, 7.4, COLOR_BODY, false, 0.45);
+    lY = drawLines(
+      doc,
+      bLines,
+      marginX + 4.5,
+      lY + 3.4,
+      7.4,
+      COLOR_BODY,
+      false,
+      0.45
+    );
     lY += 2.6;
   });
 
@@ -858,41 +1115,66 @@ export function buildInfographicPdfDocument(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(COLOR_AMBER[0], COLOR_AMBER[1], COLOR_AMBER[2]);
-  doc.text('Cuidados, Prazos e Verificações', rx + 4.5, y + 7.2);
+  doc.text(
+    sanitizePdfExportText(locale.infographicWatchTitle),
+    rx + 4.5,
+    y + 7.2
+  );
 
   let rY = y + 13;
   const watchItems: { head: string; body: string }[] = [];
   (analysis.criticalRisks ?? []).slice(0, 2).forEach((risk) => {
     watchItems.push({
-      head: `Ponto Crítico · ${clampSentence(risk.provision, 26)}`,
+      head: `${locale.infographicCriticalPrefix} · ${clampSentence(risk.provision, 26)}`,
       body: risk.riskIdentified,
     });
   });
   (analysis.deadlinesAndSystems?.expressDeadlines ?? []).slice(0, 2).forEach((d) => {
     watchItems.push({
-      head: `Prazo · ${clampSentence(d.deadline, 28)}`,
+      head: `${locale.deadlineLabel} · ${clampSentence(d.deadline, 28)}`,
       body: d.item,
     });
   });
   if (watchItems.length < 3) {
-    (analysis.practicalGuidance?.attentionAndGaps ?? []).slice(0, 3 - watchItems.length).forEach((g) => {
-      watchItems.push({
-        head: clampSentence(g.topic, 34),
-        body: g.detail,
+    (analysis.practicalGuidance?.attentionAndGaps ?? [])
+      .slice(0, 3 - watchItems.length)
+      .forEach((g) => {
+        watchItems.push({
+          head: clampSentence(g.topic, 34),
+          body: g.detail,
+        });
       });
-    });
   }
 
-  watchItems.slice(0, 4).forEach((w) => {
-    if (rY > y + remainingH - 8) return;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.4);
-    doc.setTextColor(COLOR_INK[0], COLOR_INK[1], COLOR_INK[2]);
-    doc.text(truncateToWidth(doc, w.head, twoColW - 9), rx + 4.5, rY);
-    const bLines = splitWrappedLines(doc, w.body, twoColW - 9, 7.4, false, 2);
-    rY = drawLines(doc, bLines, rx + 4.5, rY + 3.4, 7.4, COLOR_BODY, false, 0.45);
-    rY += 2.6;
-  });
+  if (watchItems.length === 0) {
+    const emptyL = splitWrappedLines(
+      doc,
+      locale.checkOriginalConditionsNote,
+      twoColW - 9,
+      7.4
+    );
+    drawLines(doc, emptyL, rx + 4.5, rY, 7.4, COLOR_MUTED);
+  } else {
+    watchItems.slice(0, 4).forEach((w) => {
+      if (rY > y + remainingH - 8) return;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.4);
+      doc.setTextColor(COLOR_INK[0], COLOR_INK[1], COLOR_INK[2]);
+      doc.text(truncateToWidth(doc, w.head, twoColW - 9), rx + 4.5, rY);
+      const bLines = splitWrappedLines(doc, w.body, twoColW - 9, 7.4, false, 2);
+      rY = drawLines(
+        doc,
+        bLines,
+        rx + 4.5,
+        rY + 3.4,
+        7.4,
+        COLOR_BODY,
+        false,
+        0.45
+      );
+      rY += 2.6;
+    });
+  }
 
   // Fidelity Callout Footer Strip
   const bannerY = pageHeight - 24.5;
@@ -905,16 +1187,12 @@ export function buildInfographicPdfDocument(
   doc.setFontSize(7.4);
   doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
   doc.text(
-    truncateToWidth(
-      doc,
-      'Princípio de Fidelidade: Este infográfico sintetiza visualmente o PDF analisado; consulte sempre a fonte original na íntegra.',
-      contentW - 8
-    ),
+    truncateToWidth(doc, locale.infographicFidelityStrip, contentW - 8),
     marginX + 4,
     bannerY + 6.1
   );
 
-  drawStandardFooter(doc, marginX, 'Infográfico Visual');
+  drawStandardFooter(doc, marginX, locale.infographicTitle, locale);
   return doc;
 }
 
@@ -928,10 +1206,9 @@ export function buildSlidesPdfDocument(
 ): jsPDF {
   const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
+  const lang = resolveRecordLanguage(record);
+  const locale = getPdfLocaleBundle(lang, scanMode);
   const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
-  const langLabel = getLanguageShortLabel(
-    record.outputLanguage ?? analysis.identification.outputLanguage
-  );
 
   // 16:9 Widescreen Slide Geometry (297mm × 167mm)
   const slideW = 297;
@@ -972,7 +1249,11 @@ export function buildSlidesPdfDocument(
     doc.setFontSize(7.4);
     doc.setTextColor(148, 163, 184);
     doc.text(
-      truncateToWidth(doc, `${scanMode} · ${analysis.identification.documentAnalyzed}`, 175),
+      truncateToWidth(
+        doc,
+        `${locale.scanModeLabel} · ${analysis.identification.documentAnalyzed}`,
+        175
+      ),
       slideW - marginX,
       8.2,
       { align: 'right' }
@@ -998,7 +1279,6 @@ export function buildSlidesPdfDocument(
   doc.setFillColor(COLOR_DARK_BG[0], COLOR_DARK_BG[1], COLOR_DARK_BG[2]);
   doc.rect(0, 0, slideW, slideH, 'F');
 
-  // Subtle architectural cobalt/sky accent bands on right edge
   doc.setFillColor(15, 23, 42);
   doc.rect(slideW - 68, 0, 68, slideH, 'F');
   doc.setFillColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
@@ -1024,7 +1304,15 @@ export function buildSlidesPdfDocument(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.6);
   doc.setTextColor(125, 211, 252);
-  doc.text(sanitizePdfExportText(`APRESENTAÇÃO EXECUTIVA · ${scanMode.toUpperCase()}`), marginX, 55);
+  doc.text(
+    truncateToWidth(
+      doc,
+      `${locale.slidesCoverEyebrowPrefix} · ${locale.scanModeLabel.toUpperCase()}`,
+      slideW - 96
+    ),
+    marginX,
+    55
+  );
 
   const coverTitleLines = splitWrappedLines(
     doc,
@@ -1047,58 +1335,92 @@ export function buildSlidesPdfDocument(
 
   const coverSubLines = splitWrappedLines(
     doc,
-    analysis.executiveSummary?.purpose ||
+    analysis.documentTheme?.thematicFocus ||
+      analysis.executiveSummary?.purpose ||
       analysis.identification.qualifiedSummary,
     slideW - 98,
     10.2,
     false,
     3
   );
-  drawLines(doc, coverSubLines, marginX, afterTitleY + 4, 10.2, [203, 213, 225], false, 0.48);
+  drawLines(
+    doc,
+    coverSubLines,
+    marginX,
+    afterTitleY + 4,
+    10.2,
+    [203, 213, 225],
+    false,
+    0.48
+  );
 
   // Right cover metadata column
   const metaX = slideW - 59;
   const coverMeta: [string, string][] = [
-    ['MODO DE LEITURA', scanMode],
-    ['IDIOMA DE SAÍDA', langLabel],
-    ['ARQUIVO ORIGINAL', record.fileName],
-    ['TAMANHO', formatFileSize(record.fileSize)],
-    ['DATA DA ANÁLISE', formatDateTimeBr(record.analyzedAt)],
+    [locale.modeLabel.toUpperCase(), locale.scanModeLabel],
+    [locale.languageLabel.toUpperCase(), locale.languageName],
+    ...(analysis.documentTheme?.domainArea
+      ? [
+          [
+            locale.themeLabel.toUpperCase(),
+            analysis.documentTheme.domainArea,
+          ] as [string, string],
+        ]
+      : []),
+    [locale.fileLabel.toUpperCase(), record.fileName],
+    [locale.sizeLabel.toUpperCase(), formatFileSize(record.fileSize)],
+    [
+      locale.dateLabel.toUpperCase(),
+      formatDateTimeForLocale(record.analyzedAt, lang),
+    ],
   ];
-  let mY = 38;
+  let mY = 26;
   coverMeta.forEach(([k, v]) => {
+    if (mY > slideH - 22) return;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.8);
+    doc.setFontSize(6.6);
     doc.setTextColor(125, 211, 252);
     doc.text(sanitizePdfExportText(k), metaX, mY);
 
-    const vLines = splitWrappedLines(doc, v, 50, 8.2, false, 2);
-    mY = drawLines(doc, vLines, metaX, mY + 4, 8.2, [226, 232, 240], false, 0.46);
-    mY += 6;
+    const vLines = splitWrappedLines(doc, v, 50, 7.9, false, 2);
+    mY = drawLines(
+      doc,
+      vLines,
+      metaX,
+      mY + 3.8,
+      7.9,
+      [226, 232, 240],
+      false,
+      0.45
+    );
+    mY += 4.8;
   });
 
   // ---------------- SLIDE 2: EXECUTIVE OVERVIEW ----------------
-  startContentSlide('Slide 02 · Visão Executiva', 'Panorama Geral e Propósito do Documento');
+  startContentSlide(locale.slide2Eyebrow, locale.slide2Title);
   const ex = analysis.executiveSummary;
   const gridCards: { title: string; body: string; accent: RgbColor }[] = [
     {
-      title: scanMode === 'Scan de Normativas Legais' ? 'Objeto da Normativa' : 'Tema Central',
+      title: locale.slide2CardTitles[0],
       body: ex?.normObject || analysis.identification.qualifiedSummary,
       accent: COLOR_COBALT,
     },
     {
-      title: 'Alcance e Público',
-      body: ex?.appliesTo || 'Conforme escopo especificado no PDF.',
+      title: locale.slide2CardTitles[1],
+      body: ex?.appliesTo || locale.defaultAsIndicated,
       accent: COLOR_EMERALD,
     },
     {
-      title: 'Finalidade Principal',
-      body: ex?.purpose || 'Síntese qualificada e fiel ao documento.',
+      title: locale.slide2CardTitles[2],
+      body: ex?.purpose || locale.defaultAsIndicated,
       accent: COLOR_SKY,
     },
     {
-      title: 'Principais Mudanças / Contribuições',
-      body: ex?.whatEffectivelyChanges || ex?.mainDeterminations || 'Consultar seções seguintes.',
+      title: locale.slide2CardTitles[3],
+      body:
+        ex?.whatEffectivelyChanges ||
+        ex?.mainDeterminations ||
+        locale.defaultAsIndicated,
       accent: COLOR_AMBER,
     },
   ];
@@ -1130,11 +1452,12 @@ export function buildSlidesPdfDocument(
   });
 
   // ---------------- SLIDE 3: PRIORITIES & KEY HIGHLIGHTS ----------------
-  startContentSlide('Slide 03 · Prioridades', 'Pontos Prioritários e Impacto Prático');
+  startContentSlide(locale.slide3Eyebrow, locale.slide3Title);
   const slidePriorities = analysis.priorities.slice(0, 3);
   if (slidePriorities.length > 0) {
     const pGap = 6;
-    const pW = (contentW - pGap * (slidePriorities.length - 1)) / slidePriorities.length;
+    const pW =
+      (contentW - pGap * (slidePriorities.length - 1)) / slidePriorities.length;
     const pH = 104;
     slidePriorities.forEach((p, idx) => {
       const px = marginX + idx * (pW + pGap);
@@ -1144,6 +1467,7 @@ export function buildSlidesPdfDocument(
           : p.urgency === 'Média'
             ? COLOR_AMBER
             : COLOR_COBALT;
+      const urgencyUpper = getLocalizedUrgency(p.urgency, lang).toUpperCase();
 
       doc.setFillColor(COLOR_CANVAS[0], COLOR_CANVAS[1], COLOR_CANVAS[2]);
       doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
@@ -1156,19 +1480,52 @@ export function buildSlidesPdfDocument(
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
       doc.setTextColor(badgeColor[0], badgeColor[1], badgeColor[2]);
-      doc.text(sanitizePdfExportText(`0${idx + 1} · PRIORIDADE ${p.urgency.toUpperCase()}`), px + 5, 50);
+      doc.text(
+        sanitizePdfExportText(
+          `0${idx + 1} · ${locale.priorityPrefix.toUpperCase()}: ${urgencyUpper}`
+        ),
+        px + 5,
+        50
+      );
 
-      const titleL = splitWrappedLines(doc, p.whatIsPriority, pW - 10, 10.2, true, 4);
-      const afterP = drawLines(doc, titleL, px + 5, 57.5, 10.2, COLOR_INK, true, 0.48);
+      const titleL = splitWrappedLines(
+        doc,
+        p.whatIsPriority,
+        pW - 10,
+        10.2,
+        true,
+        4
+      );
+      const afterP = drawLines(
+        doc,
+        titleL,
+        px + 5,
+        57.5,
+        10.2,
+        COLOR_INK,
+        true,
+        0.48
+      );
 
-      const whyL = splitWrappedLines(doc, p.whyForProfile, pW - 10, 8.6, false, 6);
+      const whyL = splitWrappedLines(
+        doc,
+        p.whyForProfile,
+        pW - 10,
+        8.6,
+        false,
+        6
+      );
       drawLines(doc, whyL, px + 5, afterP + 3.5, 8.6, COLOR_BODY, false, 0.48);
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.6);
       doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
       doc.text(
-        truncateToWidth(doc, `Ref.: ${p.documentReference}`, pW - 10),
+        truncateToWidth(
+          doc,
+          `${locale.refShort} ${p.documentReference}`,
+          pW - 10
+        ),
         px + 5,
         140
       );
@@ -1186,20 +1543,14 @@ export function buildSlidesPdfDocument(
   }
 
   // ---------------- SLIDE 4: CORE DETERMINATIONS / PILLARS ----------------
-  startContentSlide(
-    'Slide 04 · Estrutura Central',
-    scanMode === 'Scan de Normativas Legais'
-      ? 'Principais Determinações e Regras'
-      : scanMode === 'Scan de Artigos'
-        ? 'Principais Achados e Evidências'
-        : 'Principais Pilares Conceituais da Obra'
-  );
+  startContentSlide(locale.slide4Eyebrow, locale.slide4Title);
   const topDets = (analysis.determinationMap ?? []).slice(0, 4);
   if (topDets.length > 0) {
     let rowY = 41;
     const rowH = 24.5;
     topDets.forEach((d) => {
       const clsColor = getClassificationRgb(d.classification);
+      const clsLabel = getLocalizedClassification(d.classification, lang);
       doc.setFillColor(COLOR_CANVAS[0], COLOR_CANVAS[1], COLOR_CANVAS[2]);
       doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
       doc.setLineWidth(0.3);
@@ -1209,19 +1560,39 @@ export function buildSlidesPdfDocument(
       doc.setFontSize(8.2);
       doc.setTextColor(clsColor[0], clsColor[1], clsColor[2]);
       doc.text(
-        truncateToWidth(doc, `[${d.classification}]  ${d.provision}`, contentW - 10),
+        truncateToWidth(doc, `[${clsLabel}]  ${d.provision}`, contentW - 10),
         marginX + 5,
         rowY + 6.4
       );
 
-      const detLines = splitWrappedLines(doc, d.determination, contentW - 10, 8.6, true, 2);
-      const nextY = drawLines(doc, detLines, marginX + 5, rowY + 11.4, 8.6, COLOR_INK, true, 0.45);
+      const detLines = splitWrappedLines(
+        doc,
+        d.determination,
+        contentW - 10,
+        8.6,
+        true,
+        2
+      );
+      const nextY = drawLines(
+        doc,
+        detLines,
+        marginX + 5,
+        rowY + 11.4,
+        8.6,
+        COLOR_INK,
+        true,
+        0.45
+      );
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.8);
       doc.setTextColor(COLOR_MUTED[0], COLOR_MUTED[1], COLOR_MUTED[2]);
       doc.text(
-        truncateToWidth(doc, `Na prática: ${d.whatToDo || d.practicalImpact}`, contentW - 10),
+        truncateToWidth(
+          doc,
+          `${locale.slide4PracticePrefix} ${d.whatToDo || d.practicalImpact}`,
+          contentW - 10
+        ),
         marginX + 5,
         Math.min(rowY + rowH - 2.6, nextY + 1.5)
       );
@@ -1229,7 +1600,6 @@ export function buildSlidesPdfDocument(
       rowY += rowH + 3.2;
     });
   } else {
-    // Render thematic branches cleanly if determinationMap is empty
     const bCols = 2;
     const bGap = 6;
     const bW = (contentW - bGap) / bCols;
@@ -1253,7 +1623,7 @@ export function buildSlidesPdfDocument(
   }
 
   // ---------------- SLIDE 5: THEMATIC MAP OVERVIEW ----------------
-  startContentSlide('Slide 05 · Arquitetura Temática', 'Mapa dos Eixos do Documento');
+  startContentSlide(locale.slide5Eyebrow, locale.slide5Title);
   const mapBranches = mindMap.branches.slice(0, 6);
   const cols = mapBranches.length <= 4 ? 2 : 3;
   const rows = Math.ceil(mapBranches.length / cols);
@@ -1280,7 +1650,11 @@ export function buildSlidesPdfDocument(
     doc.setFontSize(9);
     doc.setTextColor(accent[0], accent[1], accent[2]);
     doc.text(
-      truncateToWidth(doc, `${String(idx + 1).padStart(2, '0')}. ${b.title}`, mW - 8),
+      truncateToWidth(
+        doc,
+        `${String(idx + 1).padStart(2, '0')}. ${b.title}`,
+        mW - 8
+      ),
       bx + 4,
       by + 8
     );
@@ -1289,12 +1663,13 @@ export function buildSlidesPdfDocument(
     b.items.slice(0, 3).forEach((item) => {
       if (iy > by + mH - 4) return;
       const lines = splitWrappedLines(doc, `• ${item}`, mW - 8, 7.8, false, 2);
-      iy = drawLines(doc, lines, bx + 4, iy, 7.8, COLOR_BODY, false, 0.45) + 1.8;
+      iy =
+        drawLines(doc, lines, bx + 4, iy, 7.8, COLOR_BODY, false, 0.45) + 1.8;
     });
   });
 
   // ---------------- SLIDE 6: DEADLINES, SYSTEMS & CRITICAL RISKS ----------------
-  startContentSlide('Slide 06 · Prazos, Recursos e Riscos', 'Pontos Críticos e Cuidados de Interpretação');
+  startContentSlide(locale.slide6Eyebrow, locale.slide6Title);
   const s6Gap = 6;
   const s6W = (contentW - s6Gap) / 2;
   const s6H = 104;
@@ -1307,22 +1682,22 @@ export function buildSlidesPdfDocument(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-  doc.text('Vigência, Prazos e Instrumentos', marginX + 5, 49.5);
+  doc.text(sanitizePdfExportText(locale.slide6LeftTitle), marginX + 5, 49.5);
 
   let dY = 56;
   const ds = analysis.deadlinesAndSystems;
   const deadlineLines: string[] = [];
   if (ds?.effectiveStart) {
-    deadlineLines.push(`Marco / Vigência: ${ds.effectiveStart}`);
+    deadlineLines.push(`${locale.slide6TimelinePrefix}: ${ds.effectiveStart}`);
   }
   (ds?.expressDeadlines ?? []).slice(0, 3).forEach((d) => {
-    deadlineLines.push(`Prazo (${d.deadline}): ${d.item}`);
+    deadlineLines.push(`${locale.slide6DeadlinePrefix} (${d.deadline}): ${d.item}`);
   });
   (ds?.systemsAndPlatforms ?? []).slice(0, 2).forEach((s) => {
-    deadlineLines.push(`Instrumento (${s.name}): ${s.usage}`);
+    deadlineLines.push(`${locale.slide6InstrumentPrefix} (${s.name}): ${s.usage}`);
   });
   if (deadlineLines.length === 0) {
-    deadlineLines.push('Não constam prazos ou sistemas específicos declarados no PDF.');
+    deadlineLines.push(locale.noDeadlinesOrSystemsNote);
   }
   deadlineLines.slice(0, 5).forEach((line) => {
     if (dY > 138) return;
@@ -1339,41 +1714,48 @@ export function buildSlidesPdfDocument(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(COLOR_AMBER[0], COLOR_AMBER[1], COLOR_AMBER[2]);
-  doc.text('Alertas Críticos e Cuidados', s6RightX + 5, 49.5);
+  doc.text(sanitizePdfExportText(locale.slide6RightTitle), s6RightX + 5, 49.5);
 
   let rkY = 56;
   const riskLines: string[] = [];
   (analysis.criticalRisks ?? []).slice(0, 3).forEach((r) => {
-    riskLines.push(`${r.provision}: ${r.riskIdentified} — Ação: ${r.recommendedAction}`);
+    riskLines.push(
+      `${r.provision}: ${r.riskIdentified} — ${locale.slide6ActionPrefix}: ${r.recommendedAction}`
+    );
   });
   if (riskLines.length < 2) {
-    (analysis.practicalGuidance?.attentionAndGaps ?? []).slice(0, 3).forEach((g) => {
-      riskLines.push(`${g.topic}: ${g.detail}`);
-    });
+    (analysis.practicalGuidance?.attentionAndGaps ?? [])
+      .slice(0, 3)
+      .forEach((g) => {
+        riskLines.push(`${g.topic}: ${g.detail}`);
+      });
   }
   if (riskLines.length === 0) {
-    riskLines.push('Conferir integralmente as condições e ressalvas na versão original do PDF.');
+    riskLines.push(locale.checkOriginalConditionsNote);
   }
   riskLines.slice(0, 4).forEach((line) => {
     if (rkY > 138) return;
     const ls = splitWrappedLines(doc, `• ${line}`, s6W - 10, 8.4, false, 3);
-    rkY = drawLines(doc, ls, s6RightX + 5, rkY, 8.4, COLOR_INK, false, 0.46) + 3.2;
+    rkY =
+      drawLines(doc, ls, s6RightX + 5, rkY, 8.4, COLOR_INK, false, 0.46) + 3.2;
   });
 
   // ---------------- SLIDE 7: ACTION PLAN & CLOSING ----------------
-  startContentSlide('Slide 07 · Próximos Passos', 'Plano de Ação Prático e Validação');
+  startContentSlide(locale.slide7Eyebrow, locale.slide7Title);
   const actions =
     (analysis.implementationChecklist ?? []).length > 0
       ? (analysis.implementationChecklist ?? []).slice(0, 5).map((c) => ({
-          tag: c.temporality,
+          tag: getLocalizedTemporality(c.temporality, lang),
           action: c.action,
           meta: `${c.responsible} · ${c.deadline}`,
         }))
-      : (analysis.practicalGuidance?.actionsAndDeadlines ?? []).slice(0, 5).map((a) => ({
-          tag: a.deadline,
-          action: a.action,
-          meta: a.documentReference,
-        }));
+      : (analysis.practicalGuidance?.actionsAndDeadlines ?? [])
+          .slice(0, 5)
+          .map((a) => ({
+            tag: a.deadline,
+            action: a.action,
+            meta: a.documentReference,
+          }));
 
   let aY = 42;
   if (actions.length > 0) {
@@ -1393,7 +1775,11 @@ export function buildSlidesPdfDocument(
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.6);
       doc.setTextColor(COLOR_INK[0], COLOR_INK[1], COLOR_INK[2]);
-      doc.text(truncateToWidth(doc, act.action, contentW - 20), marginX + 12.5, aY + 6.8);
+      doc.text(
+        truncateToWidth(doc, act.action, contentW - 20),
+        marginX + 12.5,
+        aY + 6.8
+      );
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.4);
@@ -1410,7 +1796,7 @@ export function buildSlidesPdfDocument(
     const closingL = splitWrappedLines(
       doc,
       analysis.legalAudit?.fidelityValidationSummary ||
-        'Consulte sempre o texto oficial integral do documento PDF analisado para decisões finais.',
+        locale.checkOriginalConditionsNote,
       contentW,
       9.6,
       false,
@@ -1430,22 +1816,23 @@ export function buildSlidesPdfDocument(
   doc.setFontSize(7.8);
   doc.setTextColor(148, 163, 184);
   doc.text(
-    'Fidelidade documental garantida · Consulte sempre a versão integral original',
+    sanitizePdfExportText(locale.slide7ClosingTagline),
     slideW - marginX - 5,
     142.3,
     { align: 'right' }
   );
 
-  // Slide Footer on slides 2..N (and subtle slide counter on slide 1)
+  // Slide Footer on slides 1..N
   const totalSlides = doc.getNumberOfPages();
   for (let page = 1; page <= totalSlides; page++) {
     doc.setPage(page);
+    const slideCounter = sanitizePdfExportText(locale.slideOf(page, totalSlides));
     if (page === 1) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.6);
       doc.setTextColor(148, 163, 184);
       doc.text(sanitizePdfExportText(APP_SIGNATURE), marginX, slideH - 8);
-      doc.text(`Slide 1 / ${totalSlides}`, slideW - marginX, slideH - 8, {
+      doc.text(slideCounter, slideW - marginX, slideH - 8, {
         align: 'right',
       });
     } else {
@@ -1461,7 +1848,7 @@ export function buildSlidesPdfDocument(
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.5);
       doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-      doc.text(`Slide ${page} / ${totalSlides}`, slideW - marginX, slideH - 6.2, {
+      doc.text(slideCounter, slideW - marginX, slideH - 6.2, {
         align: 'right',
       });
     }
@@ -1475,7 +1862,13 @@ export async function exportDashboardToPdf(
 ): Promise<void> {
   const logoDataUrl = await loadImageAsDataUrl(FEJEX_LOGO_URL);
   const doc = buildDashboardPdfDocument(record, logoDataUrl);
-  doc.save(`LexScan_Dashboard_${getSafeFileBase(record.fileName)}.pdf`);
+  const locale = getPdfLocaleBundle(
+    resolveRecordLanguage(record),
+    resolveScanMode(record)
+  );
+  doc.save(
+    `LexScan_${locale.filePrefixes.dashboard}_${getSafeFileBase(record.fileName)}.pdf`
+  );
 }
 
 export async function exportInfographicToPdf(
@@ -1483,7 +1876,13 @@ export async function exportInfographicToPdf(
 ): Promise<void> {
   const logoDataUrl = await loadImageAsDataUrl(FEJEX_LOGO_URL);
   const doc = buildInfographicPdfDocument(record, logoDataUrl);
-  doc.save(`LexScan_Infografico_${getSafeFileBase(record.fileName)}.pdf`);
+  const locale = getPdfLocaleBundle(
+    resolveRecordLanguage(record),
+    resolveScanMode(record)
+  );
+  doc.save(
+    `LexScan_${locale.filePrefixes.infographic}_${getSafeFileBase(record.fileName)}.pdf`
+  );
 }
 
 export async function exportSlidesToPdf(
@@ -1491,5 +1890,11 @@ export async function exportSlidesToPdf(
 ): Promise<void> {
   const logoDataUrl = await loadImageAsDataUrl(FEJEX_LOGO_URL);
   const doc = buildSlidesPdfDocument(record, logoDataUrl);
-  doc.save(`LexScan_Slides_${getSafeFileBase(record.fileName)}.pdf`);
+  const locale = getPdfLocaleBundle(
+    resolveRecordLanguage(record),
+    resolveScanMode(record)
+  );
+  doc.save(
+    `LexScan_${locale.filePrefixes.slides}_${getSafeFileBase(record.fileName)}.pdf`
+  );
 }
