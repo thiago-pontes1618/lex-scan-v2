@@ -101,6 +101,29 @@ export function clampSentence(text: string, maxChars: number): string {
   return `${cut.replace(/[,;:\-–—]+$/, '').trim()}...`;
 }
 
+function clampStructuredSummary(text: string, maxChars: number): string {
+  if (!text) return '';
+  if (maxChars <= 0 || text.length <= maxChars) return text;
+  const blocks = text
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const kept: string[] = [];
+  let used = 0;
+  for (const block of blocks) {
+    const remaining = maxChars - used;
+    if (remaining <= 40) break;
+    if (block.length <= remaining) {
+      kept.push(block);
+      used += block.length + 2;
+    } else {
+      kept.push(clampSentence(block, remaining));
+      break;
+    }
+  }
+  return kept.length > 0 ? kept.join('\n\n') : clampSentence(text, maxChars);
+}
+
 const MAX_SUMMARY_PAGES = 3;
 
 interface SummaryDensityProfile {
@@ -192,9 +215,33 @@ function applySummaryProfile(
         ...a.identification,
         qualifiedSummary:
           profile.maxSummaryChars > 0
-            ? clampSentence(a.identification.qualifiedSummary, profile.maxSummaryChars)
+            ? clampStructuredSummary(
+                a.identification.qualifiedSummary,
+                profile.maxSummaryChars
+              )
             : a.identification.qualifiedSummary,
       },
+      documentTheme: a.documentTheme
+        ? {
+            ...a.documentTheme,
+            coreThesis: a.documentTheme.coreThesis
+              ? clip(
+                  a.documentTheme.coreThesis,
+                  profile.maxFieldChars > 0
+                    ? Math.max(220, profile.maxFieldChars)
+                    : 0
+                )
+              : undefined,
+            applicationSynthesis: a.documentTheme.applicationSynthesis
+              ? profile.maxFieldChars > 0
+                ? clampStructuredSummary(
+                    a.documentTheme.applicationSynthesis,
+                    Math.max(260, Math.round(profile.maxFieldChars * 1.15))
+                  )
+                : a.documentTheme.applicationSynthesis
+              : undefined,
+          }
+        : undefined,
       executiveSummary: a.executiveSummary
         ? {
             normObject: clip(a.executiveSummary.normObject),
@@ -731,6 +778,11 @@ function renderSummaryPdfInternal(
   const themeParts = [
     analysis.documentTheme?.domainArea,
     analysis.documentTheme?.documentNature,
+    analysis.documentTheme?.contentArchetype &&
+    analysis.documentTheme.contentArchetype.toLowerCase() !==
+      (analysis.documentTheme.documentNature ?? '').toLowerCase()
+      ? analysis.documentTheme.contentArchetype
+      : '',
   ].filter(Boolean);
   const metaLineText = [
     `${labels.modeLabel}: ${labels.scanModeLabel}`,
@@ -798,30 +850,78 @@ function renderSummaryPdfInternal(
   y += boxHeight + 6.5;
 
   // =========================================================================
-  // SECTION 1: Resumo Executivo Qualificado
+  // SECTION 1: Resumo Executivo Qualificado (Essência Central + Escaneável)
   // =========================================================================
   addSectionHeading('1.', labels.sec1);
 
-  const summaryParagraphs = analysis.identification.qualifiedSummary
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+  const renderStructuredProse = (
+    rawText: string,
+    opts?: { fontSize?: number; indent?: number; spaceAfter?: number }
+  ) => {
+    const fontSize = opts?.fontSize ?? 9.2;
+    const baseIndent = opts?.indent ?? INDENT_BASE;
+    const spaceAfter = opts?.spaceAfter ?? 2.1;
+    const rawLines = rawText
+      .split(/\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
 
-  if (summaryParagraphs.length > 0) {
-    summaryParagraphs.forEach((paragraph) => {
-      addWrappedText(paragraph, {
-        fontSize: 9.3,
-        color: COLOR_BODY,
-        spaceAfter: 2.4,
-      });
+    if (rawLines.length === 0) return;
+
+    rawLines.forEach((line) => {
+      const bulletMatch = line.match(/^(?:•|-|\*)\s+(.+)$/);
+      if (bulletMatch?.[1]) {
+        addBulletItem(bulletMatch[1], {
+          fontSize: Math.max(8.7, fontSize - 0.2),
+          indent: baseIndent + 2.4,
+          spaceAfter: 1.4,
+        });
+      } else {
+        addWrappedText(line, {
+          fontSize,
+          color: COLOR_BODY,
+          indent: baseIndent,
+          spaceAfter,
+        });
+      }
     });
-  } else {
-    addWrappedText(analysis.identification.qualifiedSummary, {
-      fontSize: 9.3,
-      color: COLOR_BODY,
-      spaceAfter: 2.4,
-    });
+  };
+
+  if (analysis.documentTheme?.coreThesis) {
+    const thesisClean = sanitizePdfExportText(analysis.documentTheme.coreThesis);
+    if (thesisClean) {
+      const thesisPadX = 4.2;
+      const thesisPadY = 3.2;
+      const thesisInnerW = contentWidth - thesisPadX * 2;
+      const thesisLines = measureWrappedLines(thesisClean, thesisInnerW, 9.2, true);
+      const thesisLh = lineHeightFor(9.2);
+      const thesisBoxH = thesisPadY * 2 + 4.0 + thesisLines.length * thesisLh;
+
+      ensureSpace(thesisBoxH + 3.5);
+      doc.setFillColor(241, 246, 255);
+      doc.setDrawColor(191, 211, 240);
+      doc.setLineWidth(0.28);
+      doc.roundedRect(marginX, y, contentWidth, thesisBoxH, 1.8, 1.8, 'FD');
+
+      let thesisY = y + thesisPadY + 2.2;
+      applyFontStyle('helvetica', true, 7.5, COLOR_NAVY);
+      doc.text(sanitizePdfExportText(labels.coreThesisEyebrow), marginX + thesisPadX, thesisY);
+      thesisY += 4.0;
+
+      applyFontStyle('helvetica', true, 9.2, COLOR_INK);
+      for (const line of thesisLines) {
+        doc.text(line, marginX + thesisPadX, thesisY);
+        thesisY += thesisLh;
+      }
+      y += thesisBoxH + 3.4;
+    }
   }
+
+  renderStructuredProse(analysis.identification.qualifiedSummary, {
+    fontSize: 9.2,
+    indent: INDENT_BASE,
+    spaceAfter: 2.1,
+  });
 
   if (analysis.executiveSummary) {
     const ex = analysis.executiveSummary;
@@ -1314,6 +1414,23 @@ function renderSummaryPdfInternal(
       indent: INDENT_ITEM,
       spaceAfter: 3,
     });
+  }
+
+  if (analysis.documentTheme?.applicationSynthesis) {
+    const appSynthLines = analysis.documentTheme.applicationSynthesis
+      .split(/\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    if (appSynthLines.length > 0) {
+      y += 1.2;
+      addSubHeading(labels.applicationSynthesisHeading);
+      renderStructuredProse(analysis.documentTheme.applicationSynthesis, {
+        fontSize: 8.9,
+        indent: INDENT_ITEM,
+        spaceAfter: 1.6,
+      });
+    }
   }
 
   // =========================================================================

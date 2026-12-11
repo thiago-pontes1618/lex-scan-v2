@@ -270,6 +270,8 @@ export interface PdfLocaleBundle {
   dateLabel: string;
   themeLabel: string;
   analyzedDocEyebrow: string;
+  coreThesisEyebrow: string;
+  applicationSynthesisHeading: string;
   headerSubtitle: string;
   principle: string;
   // Summary 8 sections
@@ -433,6 +435,8 @@ interface CoreStrings {
   dateLabel: string;
   themeLabel: string;
   analyzedDocEyebrow: string;
+  coreThesisEyebrow: string;
+  applicationSynthesisHeading: string;
   headerSub: Record<ScanMode, string>;
   principle: Record<ScanMode, string>;
   sec1: Record<ScanMode, string>;
@@ -595,6 +599,8 @@ const CORE_DICT: Record<ConcreteLanguage, CoreStrings> = {
     dateLabel: 'Data da análise',
     themeLabel: 'Área / Tema',
     analyzedDocEyebrow: 'DOCUMENTO ANALISADO',
+    coreThesisEyebrow: 'ESSÊNCIA CENTRAL',
+    applicationSynthesisHeading: 'Síntese de Aplicação e Próximos Passos',
     headerSub: {
       'Scan de Normativas Legais': 'Análise jurídico-normativa gerada em',
       'Scan de Artigos': 'Síntese qualificada de artigo gerada em',
@@ -738,7 +744,7 @@ const CORE_DICT: Record<ConcreteLanguage, CoreStrings> = {
     priorityPointLabel: 'Ponto prioritário',
     practicalRelevanceLabel: 'Relevância prática',
     docRefHeading: 'Referência no documento',
-    technicalInterpretationLabel: 'Interpretação técnica',
+    technicalInterpretationLabel: 'Síntese interpretativa / leitura técnica',
     conditionalDeadlinesHeading: 'Condições ou desdobramentos futuros',
     responsibleLabel: 'Responsável',
     criticalRisksSub: 'Pontos críticos e cuidados de interpretação',
@@ -919,6 +925,8 @@ const CORE_DICT: Record<ConcreteLanguage, CoreStrings> = {
     dateLabel: 'Analysis date',
     themeLabel: 'Domain / Topic',
     analyzedDocEyebrow: 'ANALYZED DOCUMENT',
+    coreThesisEyebrow: 'CORE THESIS',
+    applicationSynthesisHeading: 'Application Synthesis & Next Steps',
     headerSub: {
       'Scan de Normativas Legais': 'Legal & regulatory analysis generated on',
       'Scan de Artigos': 'Qualified article synthesis generated on',
@@ -1060,7 +1068,7 @@ const CORE_DICT: Record<ConcreteLanguage, CoreStrings> = {
     priorityPointLabel: 'Priority item',
     practicalRelevanceLabel: 'Practical relevance',
     docRefHeading: 'Document reference',
-    technicalInterpretationLabel: 'Technical interpretation',
+    technicalInterpretationLabel: 'Interpretative synthesis / technical reading',
     conditionalDeadlinesHeading: 'Conditional milestones or future developments',
     responsibleLabel: 'Responsible',
     criticalRisksSub: 'Critical points & interpretation cautions',
@@ -1241,6 +1249,8 @@ const CORE_DICT: Record<ConcreteLanguage, CoreStrings> = {
     dateLabel: 'Fecha del análisis',
     themeLabel: 'Área / Tema',
     analyzedDocEyebrow: 'DOCUMENTO ANALIZADO',
+    coreThesisEyebrow: 'ESENCIA CENTRAL',
+    applicationSynthesisHeading: 'Síntesis de Aplicación y Próximos Pasos',
     headerSub: {
       'Scan de Normativas Legais': 'Análisis jurídico-normativo generado el',
       'Scan de Artigos': 'Síntesis cualificada de artículo generada el',
@@ -1384,7 +1394,7 @@ const CORE_DICT: Record<ConcreteLanguage, CoreStrings> = {
     priorityPointLabel: 'Punto prioritario',
     practicalRelevanceLabel: 'Relevancia práctica',
     docRefHeading: 'Referencia en el documento',
-    technicalInterpretationLabel: 'Interpretación técnica',
+    technicalInterpretationLabel: 'Síntesis interpretativa / lectura técnica',
     conditionalDeadlinesHeading: 'Condiciones o desarrollos futuros',
     responsibleLabel: 'Responsable',
     criticalRisksSub: 'Puntos críticos y cuidados de interpretación',
@@ -1565,6 +1575,8 @@ const CORE_DICT: Record<ConcreteLanguage, CoreStrings> = {
     dateLabel: "Date d'analyse",
     themeLabel: 'Domaine / Thème',
     analyzedDocEyebrow: 'DOCUMENT ANALYSÉ',
+    coreThesisEyebrow: 'ESSENCE CENTRALE',
+    applicationSynthesisHeading: "Synthèse d'Application et Prochaines Étapes",
     headerSub: {
       'Scan de Normativas Legais': 'Analyse juridique et normative générée le',
       'Scan de Artigos': "Synthèse qualifiée d'article générée le",
@@ -1706,7 +1718,7 @@ const CORE_DICT: Record<ConcreteLanguage, CoreStrings> = {
     priorityPointLabel: 'Point prioritaire',
     practicalRelevanceLabel: 'Pertinence pratique',
     docRefHeading: 'Référence dans le document',
-    technicalInterpretationLabel: 'Interprétation technique',
+    technicalInterpretationLabel: 'Synthèse interprétative / lecture technique',
     conditionalDeadlinesHeading: 'Conditions ou évolutions ultérieures',
     responsibleLabel: 'Responsable',
     criticalRisksSub: "Points critiques et précautions d'interprétation",
@@ -1887,6 +1899,8 @@ const CORE_DICT: Record<ConcreteLanguage, CoreStrings> = {
     dateLabel: 'Analysedatum',
     themeLabel: 'Fachgebiet / Thema',
     analyzedDocEyebrow: 'ANALYSIERTES DOKUMENT',
+    coreThesisEyebrow: 'KERNAUSSAGE',
+    applicationSynthesisHeading: 'Anwendungssynthese & Nächste Schritte',
     headerSub: {
       'Scan de Normativas Legais': 'Rechts- und Normenanalyse erstellt am',
       'Scan de Artigos': 'Qualifizierte Artikelsynthese erstellt am',
@@ -2028,7 +2042,7 @@ const CORE_DICT: Record<ConcreteLanguage, CoreStrings> = {
     priorityPointLabel: 'Prioritätspunkt',
     practicalRelevanceLabel: 'Praktische Relevanz',
     docRefHeading: 'Dokumentreferenz',
-    technicalInterpretationLabel: 'Fachliche Einordnung',
+    technicalInterpretationLabel: 'Interpretative Synthese / Fachliche Einordnung',
     conditionalDeadlinesHeading: 'Bedingungen oder künftige Entwicklungen',
     responsibleLabel: 'Verantwortlich',
     criticalRisksSub: 'Kritische Punkte und Auslegungshinweise',
@@ -2209,6 +2223,8 @@ const CORE_DICT: Record<ConcreteLanguage, CoreStrings> = {
     dateLabel: "Data dell'analisi",
     themeLabel: 'Area / Tema',
     analyzedDocEyebrow: 'DOCUMENTO ANALIZZATO',
+    coreThesisEyebrow: 'ESSENZA CENTRALE',
+    applicationSynthesisHeading: 'Sintesi Applicativa e Prossimi Passi',
     headerSub: {
       'Scan de Normativas Legais': 'Analisi giuridico-normativa generata il',
       'Scan de Artigos': 'Sintesi qualificata di articolo generata il',
@@ -2350,7 +2366,7 @@ const CORE_DICT: Record<ConcreteLanguage, CoreStrings> = {
     priorityPointLabel: 'Punto prioritario',
     practicalRelevanceLabel: 'Rilevanza pratica',
     docRefHeading: 'Riferimento nel documento',
-    technicalInterpretationLabel: 'Interpretazione tecnica',
+    technicalInterpretationLabel: 'Sintesi interpretativa / lettura tecnica',
     conditionalDeadlinesHeading: 'Condizioni o sviluppi futuri',
     responsibleLabel: 'Responsabile',
     criticalRisksSub: 'Punti critici e cautele interpretative',
@@ -2541,6 +2557,8 @@ export function getPdfLocaleBundle(
     dateLabel: c.dateLabel,
     themeLabel: c.themeLabel,
     analyzedDocEyebrow: c.analyzedDocEyebrow,
+    coreThesisEyebrow: c.coreThesisEyebrow,
+    applicationSynthesisHeading: c.applicationSynthesisHeading,
     headerSubtitle: c.headerSub[scanMode],
     principle: c.principle[scanMode],
     sec1: c.sec1[scanMode],

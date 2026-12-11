@@ -395,7 +395,19 @@ export function sanitizeNormativeAnalysis(
     ? {
         domainArea: cleanPlain(analysis.documentTheme.domainArea),
         documentNature: cleanPlain(analysis.documentTheme.documentNature),
+        contentArchetype: analysis.documentTheme.contentArchetype
+          ? cleanPlain(analysis.documentTheme.contentArchetype)
+          : undefined,
         thematicFocus: cleanPlain(analysis.documentTheme.thematicFocus),
+        coreThesis: analysis.documentTheme.coreThesis
+          ? cleanPlain(analysis.documentTheme.coreThesis)
+          : undefined,
+        applicationSynthesis: analysis.documentTheme.applicationSynthesis
+          ? sanitizeNormativeText(analysis.documentTheme.applicationSynthesis, {
+              preserveLineBreaks: true,
+              stripMarkdown: true,
+            })
+          : undefined,
         verifiedMetrics: Array.isArray(analysis.documentTheme.verifiedMetrics)
           ? analysis.documentTheme.verifiedMetrics
               .map((m) => ({
@@ -426,7 +438,10 @@ export function sanitizeNormativeAnalysis(
       sanitizedDocumentTheme &&
       (sanitizedDocumentTheme.domainArea ||
         sanitizedDocumentTheme.documentNature ||
+        sanitizedDocumentTheme.contentArchetype ||
         sanitizedDocumentTheme.thematicFocus ||
+        sanitizedDocumentTheme.coreThesis ||
+        sanitizedDocumentTheme.applicationSynthesis ||
         sanitizedDocumentTheme.verifiedMetrics.length > 0)
         ? sanitizedDocumentTheme
         : undefined,

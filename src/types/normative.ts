@@ -402,7 +402,10 @@ export interface DocumentMetricItem {
 export interface DocumentThemeProfile {
   domainArea: string;
   documentNature: string;
+  contentArchetype?: string;
   thematicFocus: string;
+  coreThesis?: string;
+  applicationSynthesis?: string;
   verifiedMetrics: DocumentMetricItem[];
 }
 

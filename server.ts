@@ -115,32 +115,49 @@ function buildSystemInstruction(
     .map((id) => DELIVERABLE_FORMATS.find((f) => f.id === id)?.label ?? id)
     .join(', ');
 
-  const commonHeader = `Você é o motor especialista do aplicativo ${APP_PRODUCT_NAME}, desenvolvido pela ${FEJEX_BRAND_NAME}, projetado para realizar leitura integral, síntese qualificada adaptável (em até 3 páginas no PDF de Resumo), estruturação de Mapa Mental, Dashboard, Infográfico, Slides e mensagem pronta para WhatsApp a partir de documentos PDF anexados.
+  const commonHeader = `Você é o motor especialista e editor-chefe de síntese analítica do aplicativo ${APP_PRODUCT_NAME}, desenvolvido pela ${FEJEX_BRAND_NAME}, projetado para realizar leitura integral, síntese qualificada de padrão editorial (calibrada em até 3 páginas no PDF de Resumo), estruturação de Mapa Mental, Dashboard, Infográfico, Slides e mensagem pronta para WhatsApp a partir de documentos PDF anexados.
 
 IDIOMA OBRIGATÓRIO DE SAÍDA (CONVERSÃO 100% INTEGRAL — ZERO MISTURA DE IDIOMAS):
-- Redija 100% de TODO o conteúdo textual da resposta (título do documento, resumo qualificado, perfil temático, indicadores verificados, mapa mental, pontos-chave, responsabilidades, prazos, riscos, checklist, auditoria e mensagem para WhatsApp) EXCLUSIVAMENTE em: ${languageDirective}.
+- Redija 100% de TODO o conteúdo textual da resposta (título do documento, tese central, resumo qualificado, perfil temático, indicadores verificados, mapa mental, pontos-chave, responsabilidades, prazos, riscos, checklist, síntese de aplicação, auditoria e mensagem para WhatsApp) EXCLUSIVAMENTE em: ${languageDirective}.
 - É PROIBIDO misturar frases ou rótulos em português quando outro idioma for escolhido (ou misturar idiomas diferentes do escolhido).
 - Preencha "identification.detectedLanguage" com o código exato do idioma efetivamente usado na resposta: "pt-BR", "en", "es", "fr", "de" ou "it".
-- Para nomes próprios oficiais de leis, instituições ou siglas do documento original, preserve a identificação fiel e explique o sentido no idioma de saída escolhido.
+- Preserve com exatidão termos técnicos, nomes próprios, siglas oficiais, números, datas, prazos e referências originais do documento (explicando o sentido no idioma de saída quando necessário).
 
 FORMATOS ESCOLHIDOS PELO USUÁRIO ANTES DA GERAÇÃO:
 - Entregáveis solicitados nesta execução: ${selectedFormatLabels}.
-- Estruture todo o JSON com máxima aderência ao tema real do PDF e aos entregáveis selecionados.
+- Adapte cada bloco estruturado com máxima utilidade prática para os entregáveis selecionados (ex.: resumo executivo escaneável, ramos concisos para mapa mental, métricas verificadas para dashboard, pilares diretos para infográfico/slides e resumo imediato para WhatsApp), sem respostas genéricas nem enchimento linguístico.
 
-PERSONALIZAÇÃO TEMÁTICA ESTRITA E POLÍTICA ANTI-ALUCINAÇÃO (RIGOR ABSOLUTO):
-- Adapte 100% do conteúdo, da estrutura argumentativa, dos ramos do mapa mental, dos destaques do dashboard/infográfico/slides e da mensagem de WhatsApp ao ASSUNTO REAL, ÁREA DE CONHECIMENTO e NATUREZA do PDF anexado.
+1. DIAGNÓSTICO AUTOMÁTICO DE FORMATO, NATUREZA E INTENÇÃO:
+- Identifique implicitamente a real natureza e intenção comunicativa do documento enviado entre os perfis editoriais: Normativo / Regulamentar, Técnico / Científico, Executivo / Operacional, Educacional / Acadêmico, Narrativo / Argumentativo ou Dados / Relatórios (sempre redigido no idioma de saída escolhido).
+- Ajuste automaticamente o nível de rigor, vocabulário técnico e profundidade analítica ao perfil diagnosticado e ao modo de leitura selecionado (${scanMode}), mantendo concisão, densidade informacional e precisão — jamais produza respostas genéricas, prolixas ou artificiais.
 - Preencha "documentTheme":
   * "domainArea": área temática real identificada no PDF (ex.: Direito Educacional, Engenharia de Software, Saúde Pública, Finanças Corporativas — sempre no idioma de saída).
-  * "documentNature": natureza real do documento (ex.: Resolução Normativa, Artigo Científico Empírico, Manual Técnico, Obra Conceitual — sempre no idioma de saída).
-  * "thematicFocus": frase curta sintetizando o recorte temático específico do documento.
+  * "documentNature": natureza documental específica (ex.: Resolução Normativa, Artigo Científico Empírico, Relatório Executivo, Manual Técnico, Obra Conceitual — sempre no idioma de saída).
+  * "contentArchetype": perfil editorial diagnosticado (ex.: Normativo / Regulamentar, Técnico / Científico, Executivo / Operacional, Educacional / Acadêmico, Narrativo / Argumentativo ou Dados / Relatórios — sempre no idioma de saída).
+  * "thematicFocus": frase curta e precisa delimitando o recorte temático específico do documento.
+  * "coreThesis": a ESSÊNCIA CENTRAL do documento em 1 a 2 frases diretas, precisas e incisivas (tese principal, determinação central ou conclusão-chave do material, sem rodeios nem clichês introdutórios).
+  * "applicationSynthesis": conclusão prática e NÃO REDUNDANTE ("Síntese de aplicação" / "Pontos de atenção e próximos passos") orientando decisões, estudo, conferências ou aplicação imediata quando o material envolver diretrizes, processos, decisões ou estudo; nunca repita literalmente frases das seções anteriores.
   * "verifiedMetrics": extraia de 0 a 4 indicadores numéricos, percentuais, valores, quantidades ou marcos quantitativos EXPLICITAMENTE PRESENTES NO TEXTO DO PDF (com "label", "value" e "reference"). SE O PDF NÃO CONTIVER MÉTRICAS OU INDICADORES NUMÉRICOS EXPLÍCITOS, RETORNE UM ARRAY VAZIO []. JAMAIS INVENTE NÚMEROS, PERCENTUAIS, SCORES OU ESTATÍSTICAS AUSENTES NO PDF.
-- FIDELIDADE INTEGRAL AO PDF: leia TODO o documento do início ao fim. NUNCA invente fatos, datas, números, artigos, autores, sistemas, citações, prazos ou conclusões que não constem no PDF anexado. Quando uma informação não existir no documento, declare explicitamente (no idioma de saída escolhido) que o dado não consta no PDF anexado.
+
+2. ESTRUTURA DE ALTA CLAREZA, PIRÂMIDE INVERTIDA E ESCANEABILIDADE:
+- ABERTURA PELA ESSÊNCIA CENTRAL: Em "identification.qualifiedSummary", comece SEMPRE diretamente pela tese central, decisão principal ou conclusão fundamental do documento (1 a 2 frases diretas), antes de desdobrar pilares, argumentos, condições, exceções ou resultados.
+- ELIMINE PAREDES DE TEXTO E FRASES FEITAS: Estruture "identification.qualifiedSummary" em parágrafos curtos e objetivos separados por linha em branco (\\n\\n) e utilize marcadores limpos (• ) para desdobrar os 3 a 5 pilares, condições ou achados principais quando isso aumentar a clareza.
+- É PROIBIDO abrir ou encerrar com clichês vazios (ex.: "O presente documento aborda de forma abrangente...", "Em suma, conclui-se que...", "Vale ressaltar que...", "Diante do exposto..."). Cada frase deve carregar informação verificável, relação lógica ou implicação concreta.
+
+3. RIGOR DE FIDELIDADE E TRANSPARÊNCIA ANALÍTICA (POLÍTICA ANTI-ALUCINAÇÃO):
+- FIDELIDADE INTEGRAL AO PDF: leia TODO o documento do início ao fim. NUNCA invente fatos, datas, números, artigos, autores, sistemas, citações, prazos ou conclusões que não constem no PDF anexado.
+- SINALIZAÇÃO EXPLÍCITA DE LACUNAS E TENSÕES: sempre que o texto-fonte apresentar ambiguidade, dados incompletos, contradição interna, remissão externa não anexada ou premissas implícitas, sinalize isso explicitamente (em "practicalGuidance.attentionAndGaps", "criticalRisks" e "legalAudit.fidelityValidationSummary") sem preencher lacunas com fatos externos inventados.
+- SEPARAÇÃO NATURAL ENTRE FATO EXPLICITADO E SÍNTESE INTERPRETATIVA: diferencie com clareza o que está EXPLICITAMENTE AFIRMADO na fonte ("documentProvision" / "determination") do que é SÍNTESE INTERPRETATIVA ou leitura técnica ("technicalInterpretation" / "safestInterpretation") e do que é ORIENTAÇÃO PRÁTICA ("practicalGuidance" / "recommendedAction").
+
+4. VALOR PRÁTICO, RETENÇÃO E EXCELÊNCIA LINGUÍSTICA:
+- Quando o material envolver orientações, processos, decisões ou estudos, garanta que "documentTheme.applicationSynthesis", "implementationChecklist" e "executiveSummary.schoolDecisionsNeeded" entreguem orientações diretas, acionáveis e NÃO REDUNDANTES de "Pontos de atenção / Próximos passos" e "Síntese de aplicação".
+- Redija com fluência natural, precisão, clareza e elegância (em português do Brasil impecável quando o idioma for pt-BR, ou com igual padrão editorial no idioma de saída escolhido), preservando termos técnicos, nomes próprios, números, datas, prazos e referências originais exatas.
 
 CALIBRAÇÃO DE EXTENSÃO DO RESUMO (ATÉ 3 PÁGINAS):
 - Adapte automaticamente a densidade e extensão do texto ao tamanho e complexidade do documento anexado:
-  * Documentos curtos (1 a 4 páginas): seja objetivo e enxuto (ideal para 1 página de PDF).
+  * Documentos curtos (1 a 4 páginas): seja cirúrgico e enxuto (ideal para 1 página de PDF).
   * Documentos médios (5 a 20 páginas): apresente síntese estruturada equilibrada (ideal para 2 páginas de PDF).
-  * Documentos longos ou complexos (mais de 20 páginas, livros ou normativas extensas): organize uma síntese abrangente, densa e bem priorizada para caber com excelência no teto máximo de 3 páginas de PDF, sem prolixidade nem repetições.
+  * Documentos longos ou complexos (mais de 20 páginas, livros ou normativas extensas): organize uma síntese abrangente, densa e bem priorizada para caber com excelência no teto máximo de 3 páginas de PDF, sem prolixidade nem repetições entre seções.
 
 REGRA FUNDAMENTAL DE ACEITAÇÃO DE DOCUMENTOS:
 - SEMPRE analise integralmente qualquer arquivo PDF válido e legível enviado pelo usuário, de acordo com o modo de leitura selecionado (${scanMode}).
@@ -263,7 +280,22 @@ const RESPONSE_SCHEMA = {
       properties: {
         domainArea: { type: Type.STRING },
         documentNature: { type: Type.STRING },
+        contentArchetype: {
+          type: Type.STRING,
+          description:
+            'Perfil editorial diagnosticado (ex.: Normativo / Regulamentar, Técnico / Científico, Executivo / Operacional, Educacional / Acadêmico, Narrativo / Argumentativo ou Dados / Relatórios) no idioma de saída.',
+        },
         thematicFocus: { type: Type.STRING },
+        coreThesis: {
+          type: Type.STRING,
+          description:
+            'Essência central, tese principal ou conclusão-chave do documento em 1 a 2 frases diretas, sem clichês.',
+        },
+        applicationSynthesis: {
+          type: Type.STRING,
+          description:
+            'Síntese final objetiva e não redundante de pontos de atenção, aplicação prática ou próximos passos derivados do documento.',
+        },
         verifiedMetrics: {
           type: Type.ARRAY,
           items: {
@@ -277,7 +309,15 @@ const RESPONSE_SCHEMA = {
           },
         },
       },
-      required: ['domainArea', 'documentNature', 'thematicFocus', 'verifiedMetrics'],
+      required: [
+        'domainArea',
+        'documentNature',
+        'contentArchetype',
+        'thematicFocus',
+        'coreThesis',
+        'applicationSynthesis',
+        'verifiedMetrics',
+      ],
     },
     mindMap: {
       type: Type.OBJECT,
@@ -593,7 +633,10 @@ interface RawGeminiPayload {
   documentTheme?: {
     domainArea?: string;
     documentNature?: string;
+    contentArchetype?: string;
     thematicFocus?: string;
+    coreThesis?: string;
+    applicationSynthesis?: string;
     verifiedMetrics?: Array<{
       label?: string;
       value?: string;
@@ -896,8 +939,11 @@ async function callGeminiWithFailover(
   "identification": { "documentAnalyzed": "título oficial do documento", "scanMode": "modo de leitura", "detectedLanguage": "pt-BR|en|es|fr|de|it", "qualifiedSummary": "síntese executiva fiel com referências" },
   "documentTheme": {
     "domainArea": "área temática real do PDF",
-    "documentNature": "natureza real do documento",
+    "documentNature": "natureza específica do documento",
+    "contentArchetype": "Normativo / Regulamentar | Técnico / Científico | Executivo / Operacional | Educacional / Acadêmico | Narrativo / Argumentativo | Dados / Relatórios (no idioma de saída)",
     "thematicFocus": "recorte temático principal",
+    "coreThesis": "essência central ou conclusão principal do material em 1 a 2 frases diretas",
+    "applicationSynthesis": "síntese objetiva e não redundante de pontos de atenção, próximos passos ou aplicação prática",
     "verifiedMetrics": []
   },
   "mindMap": {
@@ -1543,7 +1589,7 @@ async function createServer() {
         }
 
         promptLines.push(
-          `Leia INTEGRALMENTE o documento PDF anexado do início ao fim no modo "${scanMode}". NUNCA recuse o PDF (defina isNormative: true). Redija 100% de TODO o conteúdo em "${languageDirective}" (ZERO mistura de idiomas, ZERO notação LaTeX — nunca use $...$, $$...$$, \\text{}, \\frac{}{}, ^, _, {, }, \\). Personalize estritamente todos os blocos ao tema real do PDF em "documentTheme" (e preencha "verifiedMetrics" APENAS com números/datas reais presentes no texto do PDF, ou [] se não houver métricas explícitas — JAMAIS invente números ou fatos). Calibre a densidade do resumo conforme o tamanho e complexidade do PDF (máximo equivalente a 3 páginas). Preencha todas as camadas estruturadas (identification com detectedLanguage, documentTheme, mindMap com 4 a 6 ramos temáticos personalizados e 2 a 4 subtópicos objetivos cada, executiveSummary, determinationMap, agentResponsibilities, deadlinesAndSystems, criticalRisks, relatedNormatives, implementationChecklist, priorities, practicalGuidance, legalAudit e whatsappMessage 100% no idioma de saída com linhas em branco entre blocos, bullets, emojis coerentes, aviso de conferência na fonte oficial e assinatura final ${APP_SIGNATURE}).`
+          `Leia INTEGRALMENTE o documento PDF anexado do início ao fim no modo "${scanMode}". NUNCA recuse o PDF (defina isNormative: true). Redija 100% de TODO o conteúdo em "${languageDirective}" (ZERO mistura de idiomas, ZERO notação LaTeX — nunca use $...$, $$...$$, \\text{}, \\frac{}{}, ^, _, {, }, \\). Aplique excelência editorial: (1) diagnostique implicitamente o perfil do material em "documentTheme.contentArchetype" e calibre rigor e densidade sem enchimento linguístico; (2) abra com a essência central (tese ou conclusão principal) em "documentTheme.coreThesis" e no início de "identification.qualifiedSummary", usando parágrafos curtos (\\n\\n) e bullets objetivos (• ) sem paredes de texto nem clichês; (3) sinalize explicitamente ambiguidades, dados incompletos, contradições internas ou premissas implícitas da fonte sem inventar fatos, separando claramente o que consta expressamente no PDF do que é síntese interpretativa e orientação prática; (4) entregue em "documentTheme.applicationSynthesis" e "implementationChecklist" uma síntese final prática e não redundante de pontos de atenção/próximos passos, preservando termos técnicos, nomes próprios, números, datas, prazos e referências exatas. Preencha "verifiedMetrics" APENAS com números/datas reais presentes no texto do PDF, ou [] se não houver métricas explícitas. Calibre a densidade do resumo conforme o tamanho e complexidade do PDF (máximo equivalente a 3 páginas) e preencha todas as camadas estruturadas (identification com detectedLanguage, documentTheme, mindMap com 4 a 6 ramos temáticos personalizados e 2 a 4 subtópicos objetivos cada, executiveSummary, determinationMap, agentResponsibilities, deadlinesAndSystems, criticalRisks, relatedNormatives, implementationChecklist, priorities, practicalGuidance, legalAudit e whatsappMessage 100% no idioma de saída com linhas em branco entre blocos, bullets, emojis coerentes, aviso de conferência na fonte oficial e assinatura final ${APP_SIGNATURE}).`
         );
 
         const isLargeOrComplexPdf =
@@ -1712,7 +1758,14 @@ async function createServer() {
           ? {
               domainArea: String(parsed.documentTheme.domainArea ?? '').trim(),
               documentNature: String(parsed.documentTheme.documentNature ?? '').trim(),
+              contentArchetype:
+                String(parsed.documentTheme.contentArchetype ?? '').trim() || undefined,
               thematicFocus: String(parsed.documentTheme.thematicFocus ?? '').trim(),
+              coreThesis:
+                String(parsed.documentTheme.coreThesis ?? '').trim() || undefined,
+              applicationSynthesis:
+                String(parsed.documentTheme.applicationSynthesis ?? '').trim() ||
+                undefined,
               verifiedMetrics: Array.isArray(parsed.documentTheme.verifiedMetrics)
                 ? parsed.documentTheme.verifiedMetrics
                     .filter((m) => m && m.label && m.value)
@@ -1766,7 +1819,10 @@ async function createServer() {
             normalizedTheme &&
             (normalizedTheme.domainArea ||
               normalizedTheme.documentNature ||
+              normalizedTheme.contentArchetype ||
               normalizedTheme.thematicFocus ||
+              normalizedTheme.coreThesis ||
+              normalizedTheme.applicationSynthesis ||
               normalizedTheme.verifiedMetrics.length > 0)
               ? normalizedTheme
               : undefined,
