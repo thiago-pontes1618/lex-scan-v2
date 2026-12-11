@@ -1015,59 +1015,64 @@ export default function App() {
         : `view-upload-${workspaceResetKey}`;
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50/70 text-slate-900 dark:bg-[#060911] dark:text-slate-100 transition-colors duration-200">
-      {/* Clean Single-Row 3-Zone Top Bar with Modular Animation Slot & Light/Dark Toggle */}
-      <header className="no-print sticky top-0 z-30 h-16 border-b border-slate-200 bg-white/95 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#060911]/95 transition-colors duration-200">
-        <div className="mx-auto flex h-full w-full max-w-6xl items-center justify-between gap-6 px-5 sm:px-8">
-          {/* Zone 1: Brand Wordmark + Dedicated Modular Animation Component */}
+    <div className="min-h-screen flex flex-col bg-white text-slate-900 dark:bg-[#060911] dark:text-slate-100 transition-colors duration-200">
+      {/* Responsive Top Bar with Prominent Animated Circular FeJEx Logo, Lex Scan Identity & Royal-Blue/Cyan Icons */}
+      <header className="no-print sticky top-0 z-30 min-h-[clamp(4.25rem,5.5vw,5rem)] border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#060911]/95 transition-colors duration-200">
+        <div className="mx-auto flex h-full min-h-[clamp(4.25rem,5.5vw,5rem)] w-full max-w-6xl items-center justify-between gap-3 sm:gap-6 px-4 sm:px-6 lg:px-8 py-2">
+          {/* Zone 1: Solid Animated Circular FeJEx Logo + Lex Scan & FeJEx Brand Identification */}
           <button
             type="button"
             onClick={handleNewAnalysis}
-            className="group inline-flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
+            className="lex-interactive group inline-flex items-center gap-2.5 sm:gap-3.5 text-left min-w-0 flex-1 md:flex-initial"
           >
-            <HeaderAnimationSlot className="h-8 w-8" />
-            <span className="font-display text-base font-bold tracking-tight text-slate-950 group-hover:text-sky-700 dark:text-white dark:group-hover:text-sky-300 transition-colors">
-              {APP_PRODUCT_NAME}
+            <HeaderAnimationSlot className="h-[clamp(2.5rem,3.4vw,3.125rem)] w-[clamp(2.5rem,3.4vw,3.125rem)]" />
+            <span className="flex flex-col min-w-0 leading-tight">
+              <span className="font-display text-[clamp(1rem,1.4vw,1.25rem)] font-bold tracking-tight text-slate-950 group-hover:text-blue-700 dark:text-white dark:group-hover:text-cyan-300 transition-colors truncate">
+                {APP_PRODUCT_NAME}
+              </span>
+              <span className="text-[clamp(0.65rem,0.82vw,0.75rem)] font-medium text-blue-700 dark:text-cyan-400/90 truncate">
+                {FEJEX_BRAND_NAME}
+              </span>
             </span>
           </button>
 
-          {/* Zone 2: Clean single-line text navigation */}
+          {/* Zone 2: Clean single-line text navigation with preserved royal-blue/cyan icons */}
           <nav
             aria-label="Navegação principal"
-            className="hidden sm:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-400"
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-700 dark:text-slate-300 shrink-0"
           >
             <button
               type="button"
               onClick={handleNewAnalysis}
               className={`lex-interactive inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 !activeRecord && !isAnalyzing
-                  ? 'text-slate-950 dark:text-white font-semibold'
-                  : 'hover:text-slate-950 dark:hover:text-white'
+                  ? 'text-blue-700 dark:text-cyan-300 font-semibold'
+                  : 'hover:text-blue-700 dark:hover:text-cyan-300'
               }`}
             >
-              <Plus className="h-3.5 w-3.5 shrink-0" />
+              <Plus className="h-4 w-4 shrink-0 text-blue-600 dark:text-cyan-400" />
               <span>Nova Análise</span>
             </button>
 
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
-              className="lex-interactive inline-flex items-center gap-1.5 hover:text-slate-950 dark:hover:text-white whitespace-nowrap shrink-0 tabular-nums"
+              className="lex-interactive inline-flex items-center gap-1.5 hover:text-blue-700 dark:hover:text-cyan-300 whitespace-nowrap shrink-0 tabular-nums"
             >
-              <History className="h-3.5 w-3.5 shrink-0" />
+              <History className="h-4 w-4 shrink-0 text-blue-600 dark:text-cyan-400" />
               <span>Recentes ({history.length})</span>
             </button>
           </nav>
 
-          {/* Zone 3: Theme Switch + Mobile Recents trigger */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          {/* Zone 3: Theme Switch + Mobile/Tablet Recents trigger */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
               aria-label="Abrir análises recentes"
-              className="lex-interactive sm:hidden inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:border-slate-400 dark:border-slate-800 dark:bg-[#0B1120] dark:text-slate-200 dark:hover:border-slate-600 whitespace-nowrap shrink-0 tabular-nums"
+              className="lex-interactive md:hidden inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-2.5 sm:px-3 text-xs font-semibold text-blue-800 hover:border-blue-500 hover:bg-blue-50/60 dark:border-blue-500/35 dark:bg-[#0B1120] dark:text-cyan-300 dark:hover:border-cyan-400 whitespace-nowrap shrink-0 tabular-nums"
             >
-              <History className="h-3.5 w-3.5 shrink-0" />
+              <History className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-cyan-400" />
               <span>{history.length}</span>
             </button>
 
@@ -1084,7 +1089,7 @@ export default function App() {
                   ? 'Alternar para tema branco'
                   : 'Alternar para tema escuro'
               }
-              className="lex-interactive inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-950 dark:border-slate-700 dark:bg-[#0B1120] dark:text-slate-200 dark:hover:border-slate-500 dark:hover:text-white whitespace-nowrap shrink-0"
+              className="lex-interactive inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-2.5 sm:px-3.5 text-xs font-semibold text-blue-800 hover:border-blue-500 hover:bg-blue-50/60 dark:border-blue-500/35 dark:bg-[#0B1120] dark:text-cyan-200 dark:hover:border-cyan-400 dark:hover:text-white whitespace-nowrap shrink-0"
             >
               <span
                 key={theme}
@@ -1092,13 +1097,13 @@ export default function App() {
               >
                 {theme === 'dark' ? (
                   <>
-                    <Sun className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                    <span>Tema claro</span>
+                    <Sun className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                    <span className="hidden sm:inline">Tema claro</span>
                   </>
                 ) : (
                   <>
-                    <Moon className="h-3.5 w-3.5 shrink-0 text-slate-700" />
-                    <span>Tema escuro</span>
+                    <Moon className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                    <span className="hidden sm:inline">Tema escuro</span>
                   </>
                 )}
               </span>
@@ -1108,7 +1113,7 @@ export default function App() {
       </header>
 
       {/* Main Workspace with Smooth View Transitions */}
-      <main className="flex-1">
+      <main className="flex-1 bg-white dark:bg-[#060911] transition-colors duration-200">
         <div key={activeViewKey} className="lex-view-enter">
           {isAnalyzing && progressState ? (
             <AnalysisSkeleton
@@ -1149,7 +1154,7 @@ export default function App() {
               <span className="font-display font-semibold text-slate-900 dark:text-white whitespace-nowrap">
                 {APP_PRODUCT_NAME}
               </span>
-              <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">
+              <span aria-hidden="true" className="text-blue-400 dark:text-cyan-500/70">
                 ·
               </span>
               <span className="text-slate-600 dark:text-slate-400 truncate">

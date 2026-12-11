@@ -35,7 +35,7 @@ export function AnalysisSkeleton({
             className={`lex-interactive flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${
               progress.statusMessage
                 ? 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300'
-                : 'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-400'
+                : 'border-blue-200 bg-blue-50 text-blue-700 dark:border-cyan-500/35 dark:bg-blue-950/70 dark:text-cyan-400'
             }`}
           >
             <Loader2 className="h-5 w-5 animate-spin" />
@@ -49,7 +49,7 @@ export function AnalysisSkeleton({
                 </h2>
                 <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                   <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
-                    <FileText className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
+                    <FileText className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-cyan-400" />
                     <span className="truncate">{progress.fileName}</span>
                   </span>
                   <span aria-hidden="true">·</span>
@@ -73,7 +73,7 @@ export function AnalysisSkeleton({
                 <button
                   type="button"
                   onClick={onCancel}
-                  className="lex-interactive rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-500 dark:hover:text-white whitespace-nowrap shrink-0"
+                  className="lex-interactive rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-800 hover:border-blue-500 hover:bg-blue-50/60 dark:border-blue-500/40 dark:bg-slate-900 dark:text-cyan-300 dark:hover:border-cyan-400 dark:hover:text-white whitespace-nowrap shrink-0"
                 >
                   Cancelar análise
                 </button>
@@ -91,7 +91,7 @@ export function AnalysisSkeleton({
                     {progress.stageDetail}
                   </p>
                 </div>
-                <span className="font-mono text-base font-semibold tabular-nums text-sky-700 dark:text-sky-400 shrink-0">
+                <span className="font-mono text-base font-semibold tabular-nums text-blue-700 dark:text-cyan-400 shrink-0">
                   {clampedPercent}%
                 </span>
               </div>
@@ -104,13 +104,13 @@ export function AnalysisSkeleton({
                 aria-valuemax={100}
                 aria-valuenow={clampedPercent}
                 aria-valuetext={`${clampedPercent}% — ${progress.stageTitle}`}
-                className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800/90"
+                className="relative h-2.5 w-full overflow-hidden rounded-full bg-blue-100/70 dark:bg-slate-800/90"
               >
                 <div
                   className={`relative h-full rounded-full transition-[width,background-color] duration-300 ease-out overflow-hidden ${
                     progress.statusMessage
                       ? 'bg-amber-500 dark:bg-amber-400'
-                      : 'bg-sky-600 dark:bg-sky-400'
+                      : 'bg-gradient-to-r from-blue-700 via-blue-500 to-cyan-400'
                   }`}
                   style={{ width: `${Math.max(3, clampedPercent)}%` }}
                 >
@@ -135,9 +135,9 @@ export function AnalysisSkeleton({
                       key={step.label}
                       className={`flex items-center gap-1.5 text-xs transition-colors duration-200 ${
                         isDone
-                          ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                          ? 'text-blue-700 dark:text-cyan-300 font-medium'
                           : isCurrent
-                            ? 'text-sky-700 dark:text-sky-300 font-medium'
+                            ? 'text-blue-600 dark:text-sky-300 font-medium'
                             : 'text-slate-400 dark:text-slate-500'
                       }`}
                     >
@@ -145,10 +145,10 @@ export function AnalysisSkeleton({
                         aria-hidden="true"
                         className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px] font-mono tabular-nums transition-colors duration-200 ${
                           isDone
-                            ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-500 dark:text-slate-950'
+                            ? 'border-blue-600 bg-blue-600 text-white dark:border-cyan-400 dark:bg-cyan-400 dark:text-slate-950'
                             : isCurrent
-                              ? 'border-sky-600 text-sky-700 dark:border-sky-400 dark:text-sky-300'
-                              : 'border-slate-300 dark:border-slate-700'
+                              ? 'border-blue-600 text-blue-700 dark:border-cyan-400 dark:text-cyan-300'
+                              : 'border-blue-200 text-blue-400 dark:border-slate-700 dark:text-slate-500'
                         }`}
                       >
                         {isDone ? (

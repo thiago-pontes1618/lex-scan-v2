@@ -83,7 +83,7 @@ export function HistoryDrawer({
               onClose();
             }}
             aria-label="Fechar histórico"
-            className="lex-interactive inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="lex-interactive inline-flex h-9 w-9 items-center justify-center rounded-lg text-blue-600 hover:bg-blue-50 hover:text-blue-900 dark:text-cyan-400 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -94,7 +94,7 @@ export function HistoryDrawer({
             <div className="relative">
               <Search
                 aria-hidden="true"
-                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500"
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-blue-600 dark:text-cyan-400"
               />
               <input
                 type="search"
@@ -102,7 +102,7 @@ export function HistoryDrawer({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filtrar por documento ou modo"
                 aria-label="Filtrar análises recentes"
-                className="lex-interactive w-full rounded-lg border border-slate-300 bg-slate-50 py-2 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-600 dark:border-slate-800 dark:bg-[#0B1120] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-sky-400"
+                className="lex-interactive w-full rounded-lg border border-blue-200 bg-white py-2 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 dark:border-slate-800 dark:bg-[#0B1120] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-cyan-400"
               />
             </div>
           </div>
@@ -142,8 +142,8 @@ export function HistoryDrawer({
                       }}
                       className={`lex-interactive w-full rounded-lg border px-3 py-2.5 pr-9 text-left ${
                         isActive
-                          ? 'border-sky-500/60 bg-sky-50 text-slate-950 dark:border-sky-500/50 dark:bg-sky-500/10 dark:text-white'
-                          : 'border-transparent hover:border-slate-200 hover:bg-slate-50 text-slate-700 dark:hover:border-slate-800 dark:hover:bg-[#0B1120] dark:text-slate-300'
+                          ? 'border-blue-500/70 bg-blue-50/70 text-slate-950 dark:border-cyan-400/60 dark:bg-blue-950/60 dark:text-white'
+                          : 'border-transparent hover:border-blue-200 hover:bg-blue-50/30 text-slate-700 dark:hover:border-slate-800 dark:hover:bg-[#0B1120] dark:text-slate-300'
                       }`}
                     >
                       <div className="flex items-start gap-2.5">
@@ -151,8 +151,8 @@ export function HistoryDrawer({
                           aria-hidden="true"
                           className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
                             isActive
-                              ? 'text-sky-600 dark:text-sky-400'
-                              : 'text-slate-400 dark:text-slate-500'
+                              ? 'text-blue-700 dark:text-cyan-300'
+                              : 'text-blue-600 dark:text-cyan-400/80'
                           }`}
                         />
                         <div className="min-w-0 flex-1">
@@ -176,7 +176,7 @@ export function HistoryDrawer({
                         onDeleteRecord(item.id);
                       }}
                       aria-label={`Remover análise ${item.fileName}`}
-                      className="lex-interactive absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-slate-200 hover:text-rose-600 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-rose-400"
+                      className="lex-interactive absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-md text-blue-500 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-rose-50 hover:text-rose-600 dark:text-cyan-400/70 dark:hover:bg-slate-800 dark:hover:text-rose-400"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -188,7 +188,7 @@ export function HistoryDrawer({
         </div>
 
         {/* Browser Session Cache Management Footer */}
-        <div className="border-t border-slate-200 p-4 space-y-2.5 shrink-0 bg-slate-50/70 dark:border-slate-800 dark:bg-[#060911]">
+        <div className="border-t border-slate-200 p-4 space-y-2.5 shrink-0 bg-white dark:border-slate-800 dark:bg-[#060911]">
           <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
             <span>Sessão em cache local</span>
             <span className="font-mono tabular-nums">{sessionId}</span>

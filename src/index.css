@@ -40,7 +40,7 @@
   input:focus-visible,
   textarea:focus-visible,
   select:focus-visible {
-    outline: 2px solid #0284c7;
+    outline: 2px solid #2563eb;
     outline-offset: 2px;
   }
 
@@ -209,7 +209,16 @@
   overflow: hidden;
 }
 
-/* Top bar modular scan-orbit & wave animations */
+/* Top bar FeJEx circular logo clockwise rotation & scan animations */
+@keyframes rotateClockwise {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @keyframes fejex-orbit-cw {
   from {
     transform: rotate(0deg);
@@ -248,12 +257,28 @@
   }
 }
 
+.lex-logo-ring-cw {
+  transform-box: view-box;
+  transform-origin: center;
+  will-change: transform;
+  animation: rotateClockwise 14s linear infinite;
+}
+
+.lex-logo-ring-cw-slow {
+  transform-box: view-box;
+  transform-origin: center;
+  will-change: transform;
+  animation: rotateClockwise 24s linear infinite;
+}
+
 .animate-silver-ring-cw {
-  animation: fejex-orbit-cw 14s linear infinite;
+  transform-origin: center;
+  animation: rotateClockwise 14s linear infinite;
   will-change: transform;
 }
 
 .animate-silver-ring-ccw {
+  transform-origin: center;
   animation: fejex-orbit-ccw 24s linear infinite;
   will-change: transform;
 }
@@ -275,6 +300,8 @@
   .lex-card-enter,
   .lex-swap-enter,
   .lex-check-pop,
+  .lex-logo-ring-cw,
+  .lex-logo-ring-cw-slow,
   .animate-silver-ring-cw,
   .animate-silver-ring-ccw,
   .animate-lex-scan-sweep,

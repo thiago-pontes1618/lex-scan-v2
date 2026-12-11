@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 
 export interface HeaderAnimationSlotProps {
   /**
@@ -14,22 +14,27 @@ export interface HeaderAnimationSlotProps {
 }
 
 /**
- * Modular top-bar animation component integrated cleanly alongside the Lex Scan wordmark.
- * Renders a refined optical-scan vector emblem by default and supports drop-in replacement
- * via `mediaSrc` (image/GIF/video) or `customNode` without altering header layout.
+ * Solid, high-contrast circular FeJEx brand emblem with continuous clockwise-rotating
+ * segmented/dashed outer rings (deep blue / royal blue / cyan) and crisp upright "FeJEx"
+ * wordmark centered inside — identical vivid brand identity on both light and dark surfaces.
  */
 export function HeaderAnimationSlot({
   mediaSrc,
   mediaType = 'image',
-  alt = 'Animação Lex Scan',
-  className = 'h-8 w-8',
+  alt = 'Emblema animado FeJEx Lex Scan',
+  className = 'h-[clamp(2.5rem,3.4vw,3.125rem)] w-[clamp(2.5rem,3.4vw,3.125rem)]',
   customNode,
 }: HeaderAnimationSlotProps) {
+  const uid = useId().replace(/:/g, '');
+  const bgGradId = `fejex-core-bg-${uid}`;
+  const outerGradId = `fejex-outer-arc-${uid}`;
+  const cyanGradId = `fejex-cyan-arc-${uid}`;
+
   if (customNode) {
     return (
       <span
         aria-hidden="true"
-        className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg ${className}`}
+        className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full ${className}`}
       >
         {customNode}
       </span>
@@ -39,7 +44,7 @@ export function HeaderAnimationSlot({
   if (mediaSrc) {
     return (
       <span
-        className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#0B1120] ${className}`}
+        className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-blue-500/35 bg-[#071530] shadow-xs ${className}`}
       >
         {mediaType === 'video' ? (
           <video
@@ -65,95 +70,112 @@ export function HeaderAnimationSlot({
 
   return (
     <span
-      aria-hidden="true"
-      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800/90 dark:bg-[#0B1120] ${className}`}
+      role="img"
+      aria-label={alt}
+      className={`relative inline-flex shrink-0 items-center justify-center rounded-full shadow-sm ring-1 ring-blue-600/30 dark:ring-cyan-400/35 ${className}`}
     >
       <svg
-        viewBox="0 0 36 36"
+        viewBox="0 0 64 64"
         fill="none"
-        className="h-7 w-7"
+        className="h-full w-full overflow-visible"
         xmlns="http://www.w3.org/2000/svg"
       >
-        {/* Outer slow-orbiting precision reticle ring */}
-        <g className="animate-silver-ring-cw origin-center">
+        <defs>
+          {/* Solid deep-navy to royal-blue emblem disc — high contrast on both white and dark headers */}
+          <radialGradient id={bgGradId} cx="35%" cy="28%" r="72%">
+            <stop offset="0%" stopColor="#163A7A" />
+            <stop offset="55%" stopColor="#0B2252" />
+            <stop offset="100%" stopColor="#06122E" />
+          </radialGradient>
+          <linearGradient id={outerGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#38BDF8" />
+            <stop offset="50%" stopColor="#2563EB" />
+            <stop offset="100%" stopColor="#06B6D4" />
+          </linearGradient>
+          <linearGradient id={cyanGradId} x1="100%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#7DD3FC" />
+            <stop offset="55%" stopColor="#0EA5E9" />
+            <stop offset="100%" stopColor="#1D4ED8" />
+          </linearGradient>
+        </defs>
+
+        {/* Solid crisp circular emblem foundation */}
+        <circle cx="32" cy="32" r="30.5" fill={`url(#${bgGradId})`} />
+
+        {/* Subtle static inner rim for geometric definition */}
+        <circle
+          cx="32"
+          cy="32"
+          r="21.5"
+          stroke="#1D4ED8"
+          strokeOpacity="0.45"
+          strokeWidth="0.9"
+        />
+
+        {/* Outer segmented & dashed orbital ring rotating smoothly clockwise */}
+        <g className="lex-logo-ring-cw">
           <circle
-            cx="18"
-            cy="18"
-            r="14.2"
-            className="stroke-slate-300 dark:stroke-slate-700"
-            strokeWidth="1.1"
-            strokeDasharray="6 4"
+            cx="32"
+            cy="32"
+            r="28.2"
+            stroke={`url(#${outerGradId})`}
+            strokeWidth="2.3"
+            strokeDasharray="14 6 6 5 18 6"
+            strokeLinecap="round"
           />
+          {/* Accent bright cyan leading arc */}
           <path
-            d="M18 3.8 A14.2 14.2 0 0 1 30.2 10.8"
-            className="stroke-sky-600 dark:stroke-sky-400"
-            strokeWidth="1.6"
+            d="M32 3.8 A28.2 28.2 0 0 1 56.4 17.9"
+            stroke="#38BDF8"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+          />
+          {/* Opposite royal-blue segment */}
+          <path
+            d="M32 60.2 A28.2 28.2 0 0 1 8.4 47.4"
+            stroke="#60A5FA"
+            strokeWidth="2.2"
             strokeLinecap="round"
           />
         </g>
 
-        {/* Inner counter-rotating subtle technical arc */}
-        <g className="animate-silver-ring-ccw origin-center">
+        {/* Inner dashed ring also rotating smoothly clockwise at slower angular speed */}
+        <g className="lex-logo-ring-cw-slow">
           <circle
-            cx="18"
-            cy="18"
-            r="10.2"
-            className="stroke-slate-200 dark:stroke-slate-800"
-            strokeWidth="0.9"
-            strokeDasharray="3 5"
-          />
-        </g>
-
-        {/* Stylized document frame at center */}
-        <rect
-          x="12.5"
-          y="11"
-          width="11"
-          height="14"
-          rx="1.8"
-          className="fill-white stroke-slate-400 dark:fill-slate-900 dark:stroke-slate-500"
-          strokeWidth="1.15"
-        />
-        <line
-          x1="15"
-          y1="15"
-          x2="21"
-          y2="15"
-          className="stroke-slate-400 dark:stroke-slate-500"
-          strokeWidth="1.1"
-          strokeLinecap="round"
-        />
-        <line
-          x1="15"
-          y1="18.2"
-          x2="20"
-          y2="18.2"
-          className="stroke-slate-300 dark:stroke-slate-600"
-          strokeWidth="1.1"
-          strokeLinecap="round"
-        />
-        <line
-          x1="15"
-          y1="21.4"
-          x2="18.8"
-          y2="21.4"
-          className="stroke-slate-300 dark:stroke-slate-600"
-          strokeWidth="1.1"
-          strokeLinecap="round"
-        />
-
-        {/* Optical scanning beam sweeping vertically across document */}
-        <g className="animate-lex-scan-sweep">
-          <line
-            x1="10.5"
-            y1="18"
-            x2="25.5"
-            y2="18"
-            className="stroke-sky-600 dark:stroke-sky-400"
+            cx="32"
+            cy="32"
+            r="24.4"
+            stroke={`url(#${cyanGradId})`}
             strokeWidth="1.5"
+            strokeDasharray="4 4.5 9 4.5"
             strokeLinecap="round"
+            strokeOpacity="0.9"
           />
         </g>
+
+        {/* Stationary, razor-sharp upright "FeJEx" center wordmark (never rotates) */}
+        <text
+          x="32"
+          y="35.6"
+          textAnchor="middle"
+          fill="#FFFFFF"
+          fontFamily="'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
+          fontSize="12.2"
+          fontWeight="700"
+          letterSpacing="-0.3"
+        >
+          FeJEx
+        </text>
+        {/* Subtle cyan underline accent below FeJEx inside the core */}
+        <line
+          x1="21.5"
+          y1="39.5"
+          x2="42.5"
+          y2="39.5"
+          stroke="#38BDF8"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+        />
       </svg>
     </span>
   );

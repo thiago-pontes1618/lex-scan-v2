@@ -198,7 +198,7 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
       icon: FileDown,
       isPrimary: true,
       iconClasses:
-        'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-400',
+        'border-blue-200 bg-blue-50 text-blue-700 dark:border-cyan-400/35 dark:bg-blue-950/70 dark:text-cyan-400',
     },
     {
       id: 'mindmap',
@@ -210,7 +210,7 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
       loadingLabel: 'Gerando Mapa Mental...',
       icon: Network,
       iconClasses:
-        'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400',
+        'border-cyan-200 bg-cyan-50 text-cyan-700 dark:border-cyan-400/35 dark:bg-cyan-950/60 dark:text-cyan-300',
     },
     {
       id: 'dashboard',
@@ -222,7 +222,7 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
       loadingLabel: 'Gerando Dashboard...',
       icon: LayoutDashboard,
       iconClasses:
-        'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-400',
+        'border-blue-300/80 bg-blue-50 text-blue-800 dark:border-blue-400/40 dark:bg-blue-950/70 dark:text-blue-300',
     },
     {
       id: 'infographic',
@@ -234,7 +234,7 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
       loadingLabel: 'Gerando Infográfico...',
       icon: Layers,
       iconClasses:
-        'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400',
+        'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-400/35 dark:bg-sky-950/60 dark:text-sky-300',
     },
     {
       id: 'slides',
@@ -246,7 +246,7 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
       loadingLabel: 'Gerando Slides...',
       icon: Presentation,
       iconClasses:
-        'border-cyan-200 bg-cyan-50 text-cyan-700 dark:border-cyan-500/30 dark:bg-cyan-500/10 dark:text-cyan-400',
+        'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-400/35 dark:bg-indigo-950/60 dark:text-blue-300',
     },
   ];
 
@@ -310,8 +310,8 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
           disabled={isAnyExporting}
           className={
             usePrimaryStyle
-              ? 'lex-interactive inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-60 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 whitespace-nowrap'
-              : 'lex-interactive inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-900 hover:border-sky-600 hover:bg-sky-50 hover:text-sky-800 disabled:opacity-60 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-100 dark:hover:border-sky-400 dark:hover:bg-sky-500/10 dark:hover:text-white whitespace-nowrap'
+              ? 'lex-interactive inline-flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-700 via-blue-600 to-cyan-600 px-4 py-2.5 text-xs font-semibold text-white hover:from-blue-800 hover:via-blue-700 hover:to-cyan-500 disabled:opacity-60 dark:from-blue-600 dark:via-sky-500 dark:to-cyan-400 dark:text-slate-950 dark:hover:from-blue-500 dark:hover:to-cyan-300 whitespace-nowrap'
+              : 'lex-interactive inline-flex w-full items-center justify-center gap-2 rounded-lg border border-blue-200 bg-white px-4 py-2.5 text-xs font-semibold text-blue-800 hover:border-blue-600 hover:bg-blue-50/70 hover:text-blue-900 disabled:opacity-60 dark:border-blue-500/40 dark:bg-[#070B14] dark:text-cyan-300 dark:hover:border-cyan-400 dark:hover:bg-blue-950/60 dark:hover:text-white whitespace-nowrap'
           }
         >
           {isExporting ? (
@@ -337,7 +337,7 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-400">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-700 dark:border-cyan-500/35 dark:bg-blue-950/70 dark:text-cyan-400">
             <MessageSquare className="h-4 w-4" />
           </div>
           <div>
@@ -354,9 +354,9 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
           <button
             type="button"
             onClick={() => setIsEditingWhatsapp((prev) => !prev)}
-            className="lex-interactive inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-400 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-200 dark:hover:border-slate-500 dark:hover:text-white whitespace-nowrap"
+            className="lex-interactive inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-800 hover:border-blue-500 hover:bg-blue-50/50 dark:border-blue-500/40 dark:bg-[#070B14] dark:text-cyan-300 dark:hover:border-cyan-400 dark:hover:text-white whitespace-nowrap"
           >
-            <Edit3 className="h-3.5 w-3.5 shrink-0" />
+            <Edit3 className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-cyan-400" />
             <span>{isEditingWhatsapp ? 'Concluir edição' : 'Ajustar texto'}</span>
           </button>
 
@@ -364,9 +364,9 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
             <button
               type="button"
               onClick={() => setWhatsappDraft(analysis.whatsappMessage)}
-              className="lex-interactive lex-swap-enter inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-300 dark:hover:text-white whitespace-nowrap"
+              className="lex-interactive lex-swap-enter inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:border-blue-500 hover:text-blue-900 dark:border-blue-500/40 dark:bg-[#070B14] dark:text-cyan-300 dark:hover:text-white whitespace-nowrap"
             >
-              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+              <RotateCcw className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-cyan-400" />
               <span>Restaurar</span>
             </button>
           )}
@@ -374,7 +374,7 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
           <button
             type="button"
             onClick={() => void handleCopyWhatsapp()}
-            className="lex-interactive inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 whitespace-nowrap"
+            className="lex-interactive inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-blue-700 to-cyan-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:from-blue-800 hover:to-cyan-500 dark:from-blue-600 dark:to-cyan-400 dark:text-slate-950 dark:hover:from-blue-500 dark:hover:to-cyan-300 whitespace-nowrap"
           >
             {copiedWhatsapp ? (
               <>
@@ -393,9 +393,9 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
             href={whatsappUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="lex-interactive inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-emerald-600 hover:text-emerald-700 dark:border-slate-700 dark:bg-[#070B14] dark:text-slate-200 dark:hover:border-emerald-400 dark:hover:text-emerald-300 whitespace-nowrap"
+            className="lex-interactive inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-800 hover:border-cyan-600 hover:text-cyan-700 dark:border-blue-500/40 dark:bg-[#070B14] dark:text-cyan-300 dark:hover:border-cyan-400 dark:hover:text-cyan-200 whitespace-nowrap"
           >
-            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+            <ExternalLink className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-cyan-400" />
             <span>WhatsApp</span>
           </a>
         </div>
@@ -458,7 +458,7 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
 
         <div className="px-6 py-5 space-y-2">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            <span className="font-semibold text-sky-700 dark:text-sky-300">
+            <span className="font-semibold text-blue-700 dark:text-cyan-300">
               {scanMode}
             </span>
             <span aria-hidden="true">·</span>
@@ -512,11 +512,11 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
             type="button"
             aria-expanded={showExtraFormats}
             onClick={() => setShowExtraFormats((prev) => !prev)}
-            className="lex-interactive inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-800 dark:bg-[#0B101C] dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200"
+            className="lex-interactive inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-white px-3.5 py-2 text-xs font-medium text-blue-800 hover:border-blue-500 hover:bg-blue-50/50 dark:border-blue-500/35 dark:bg-[#0B101C] dark:text-cyan-300 dark:hover:border-cyan-400"
           >
             <ChevronDown
               aria-hidden="true"
-              className={`h-3.5 w-3.5 transition-transform duration-200 ${
+              className={`h-3.5 w-3.5 text-blue-600 dark:text-cyan-400 transition-transform duration-200 ${
                 showExtraFormats ? 'rotate-180' : ''
               }`}
             />

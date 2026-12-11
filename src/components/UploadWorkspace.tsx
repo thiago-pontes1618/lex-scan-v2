@@ -261,7 +261,7 @@ export function UploadWorkspace({
             <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-200">
               1. Modo de leitura e idioma de saída
             </h2>
-            <span className="text-xs text-slate-500 dark:text-slate-500">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
               Leitura fiel ao tema real do PDF
             </span>
           </div>
@@ -284,16 +284,16 @@ export function UploadWorkspace({
                   onClick={() => onSelectScanMode(mode.id)}
                   className={`lex-card-lift lex-card-enter ${staggerClass} group flex flex-col items-start gap-2 rounded-lg border p-4 text-left ${
                     isSelected
-                      ? 'border-sky-600 bg-sky-50/85 text-slate-950 shadow-xs dark:border-sky-400 dark:bg-sky-500/10 dark:text-white'
-                      : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-950 dark:border-slate-800 dark:bg-[#070B14] dark:text-slate-300 dark:hover:border-slate-600 dark:hover:text-white'
+                      ? 'border-blue-600 bg-blue-50/50 text-slate-950 shadow-xs dark:border-cyan-400 dark:bg-blue-950/45 dark:text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/25 hover:text-slate-950 dark:border-slate-800 dark:bg-[#070B14] dark:text-slate-300 dark:hover:border-blue-500/60 dark:hover:text-white'
                   }`}
                 >
                   <div className="flex w-full items-center justify-between gap-2">
                     <div
                       className={`lex-interactive flex h-8 w-8 items-center justify-center rounded-md border ${
                         isSelected
-                          ? 'border-sky-300 bg-sky-100 text-sky-700 dark:border-sky-400/50 dark:bg-sky-500/15 dark:text-sky-300'
-                          : 'border-slate-200 bg-white text-slate-500 group-hover:text-slate-700 dark:border-slate-800 dark:bg-[#0B101C] dark:text-slate-400 dark:group-hover:text-slate-200'
+                          ? 'border-blue-600 bg-gradient-to-br from-blue-700 to-cyan-500 text-white shadow-xs dark:border-cyan-400/60 dark:from-blue-600 dark:to-cyan-400 dark:text-slate-950'
+                          : 'border-blue-200 bg-blue-50/80 text-blue-700 group-hover:border-blue-400 group-hover:text-blue-600 dark:border-blue-500/35 dark:bg-blue-950/60 dark:text-cyan-400 dark:group-hover:border-cyan-400/60 dark:group-hover:text-cyan-300'
                       }`}
                     >
                       <Icon className="h-4 w-4" />
@@ -302,8 +302,8 @@ export function UploadWorkspace({
                       aria-hidden="true"
                       className={`flex h-4 w-4 items-center justify-center rounded-full border transition-colors duration-200 ${
                         isSelected
-                          ? 'border-sky-600 bg-sky-600 dark:border-sky-300 dark:bg-sky-400'
-                          : 'border-slate-400 bg-transparent dark:border-slate-600'
+                          ? 'border-blue-600 bg-blue-600 dark:border-cyan-300 dark:bg-cyan-400'
+                          : 'border-blue-300 bg-transparent dark:border-blue-500/60'
                       }`}
                     >
                       {isSelected && (
@@ -323,9 +323,9 @@ export function UploadWorkspace({
           </div>
 
           {/* Language / Output Idiom Control (100% converted) */}
-          <div className="lex-interactive flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3.5 hover:border-slate-300 dark:border-slate-800 dark:bg-[#070B14] dark:hover:border-slate-700">
+          <div className="lex-interactive flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3.5 hover:border-blue-300 dark:border-slate-800 dark:bg-[#070B14] dark:hover:border-blue-500/50">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-400">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-blue-200 bg-blue-50/80 text-blue-700 dark:border-cyan-500/35 dark:bg-blue-950/60 dark:text-cyan-400">
                 <Globe aria-hidden="true" className="h-4 w-4" />
               </div>
               <div className="min-w-0">
@@ -348,7 +348,7 @@ export function UploadWorkspace({
                 onChange={(e) =>
                   onSelectOutputLanguage(e.target.value as OutputLanguage)
                 }
-                className="lex-interactive w-full appearance-none rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-9 text-xs font-medium text-slate-900 hover:border-sky-500 focus:border-sky-600 dark:border-slate-700 dark:bg-[#0B101C] dark:text-slate-100 dark:hover:border-sky-400/70 dark:focus:border-sky-400 cursor-pointer"
+                className="lex-interactive w-full appearance-none rounded-lg border border-blue-200 bg-white py-2 pl-3 pr-9 text-xs font-medium text-slate-900 hover:border-blue-500 focus:border-blue-600 dark:border-slate-700 dark:bg-[#0B101C] dark:text-slate-100 dark:hover:border-cyan-400/70 dark:focus:border-cyan-400 cursor-pointer"
               >
                 {OUTPUT_LANGUAGES.map((lang) => (
                   <option key={lang.id} value={lang.id}>
@@ -358,7 +358,7 @@ export function UploadWorkspace({
               </select>
               <ChevronDown
                 aria-hidden="true"
-                className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500 dark:text-slate-400"
+                className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-600 dark:text-cyan-400"
               />
             </div>
           </div>
@@ -377,7 +377,7 @@ export function UploadWorkspace({
             </div>
 
             <div className="flex items-center gap-3 text-xs tabular-nums">
-              <span className="font-mono text-slate-500 dark:text-slate-400">
+              <span className="font-mono text-blue-700 dark:text-cyan-400/90">
                 {selectedFormats.length} de {DELIVERABLE_FORMATS.length} selecionados
               </span>
               {!allFormatsSelected && (
@@ -387,7 +387,7 @@ export function UploadWorkspace({
                     setMinFormatNotice(false);
                     onSelectAllFormats();
                   }}
-                  className="lex-interactive lex-swap-enter font-medium text-sky-700 hover:text-sky-800 dark:text-sky-400 dark:hover:text-sky-300 underline-offset-4 hover:underline whitespace-nowrap"
+                  className="lex-interactive lex-swap-enter font-semibold text-blue-700 hover:text-blue-800 dark:text-cyan-400 dark:hover:text-cyan-300 underline-offset-4 hover:underline whitespace-nowrap"
                 >
                   Selecionar todos
                 </button>
@@ -413,16 +413,16 @@ export function UploadWorkspace({
                   onClick={() => handleFormatCardClick(fmt.id)}
                   className={`lex-card-lift lex-card-enter ${staggerClass} group flex items-start justify-between gap-3 rounded-lg border px-3.5 py-3 text-left ${
                     isSelected
-                      ? 'border-sky-600/80 bg-sky-50/75 text-slate-950 dark:border-sky-400/70 dark:bg-sky-500/10 dark:text-white'
-                      : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-800 dark:bg-[#070B14] dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200'
+                      ? 'border-blue-600/85 bg-blue-50/45 text-slate-950 dark:border-cyan-400/75 dark:bg-blue-950/45 dark:text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/20 hover:text-slate-950 dark:border-slate-800 dark:bg-[#070B14] dark:text-slate-300 dark:hover:border-blue-500/60 dark:hover:text-white'
                   }`}
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
                     <div
                       className={`lex-interactive mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
                         isSelected
-                          ? 'border-sky-300 bg-sky-100 text-sky-700 dark:border-sky-400/45 dark:bg-sky-500/15 dark:text-sky-300'
-                          : 'border-slate-200 bg-white text-slate-400 group-hover:text-slate-600 dark:border-slate-800 dark:bg-[#0B101C] dark:text-slate-500 dark:group-hover:text-slate-300'
+                          ? 'border-blue-600 bg-gradient-to-br from-blue-700 to-cyan-500 text-white dark:border-cyan-400/50 dark:from-blue-600 dark:to-cyan-400 dark:text-slate-950'
+                          : 'border-blue-200 bg-blue-50/80 text-blue-700 group-hover:border-blue-400 group-hover:text-blue-600 dark:border-blue-500/35 dark:bg-blue-950/60 dark:text-cyan-400 dark:group-hover:border-cyan-400/60 dark:group-hover:text-cyan-300'
                       }`}
                     >
                       <Icon className="h-3.5 w-3.5" />
@@ -441,8 +441,8 @@ export function UploadWorkspace({
                     aria-hidden="true"
                     className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors duration-180 ${
                       isSelected
-                        ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-400 dark:bg-sky-400 dark:text-slate-950'
-                        : 'border-slate-300 bg-white dark:border-slate-600 dark:bg-transparent'
+                        ? 'border-blue-600 bg-blue-600 text-white dark:border-cyan-400 dark:bg-cyan-400 dark:text-slate-950'
+                        : 'border-blue-300 bg-white dark:border-blue-500/60 dark:bg-transparent'
                     }`}
                   >
                     {isSelected && (
@@ -492,18 +492,18 @@ export function UploadWorkspace({
                 onDrop={handleDrop}
                 className={`lex-interactive rounded-lg border border-dashed px-6 py-9 text-center ${
                   isDragging
-                    ? 'border-sky-600 bg-sky-50/90 scale-[1.005] dark:border-sky-400 dark:bg-sky-500/10'
-                    : 'border-slate-300 bg-slate-50/70 hover:border-slate-400 dark:border-slate-700/90 dark:bg-[#070B14] dark:hover:border-slate-500'
+                    ? 'border-blue-600 bg-blue-50/70 scale-[1.005] dark:border-cyan-400 dark:bg-blue-950/40'
+                    : 'border-blue-300/80 bg-white hover:border-blue-500 dark:border-blue-500/40 dark:bg-[#070B14] dark:hover:border-cyan-400/70'
                 }`}
               >
-                <FileUp
-                  aria-hidden="true"
-                  className={`mx-auto h-6 w-6 transition-transform duration-200 ${
-                    isDragging
-                      ? 'text-sky-600 -translate-y-0.5 dark:text-sky-400'
-                      : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                />
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-blue-200 bg-blue-50 text-blue-700 dark:border-cyan-500/35 dark:bg-blue-950/70 dark:text-cyan-400">
+                  <FileUp
+                    aria-hidden="true"
+                    className={`h-5 w-5 transition-transform duration-200 ${
+                      isDragging ? '-translate-y-0.5' : ''
+                    }`}
+                  />
+                </div>
                 <p className="mt-3.5 text-sm font-medium text-slate-900 dark:text-slate-100">
                   {isDragging
                     ? 'Solte o arquivo PDF aqui'
@@ -517,17 +517,17 @@ export function UploadWorkspace({
                   <button
                     type="button"
                     onClick={openFilePicker}
-                    className="lex-interactive inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-900 hover:border-sky-600 hover:text-sky-700 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-sky-400 dark:hover:text-white whitespace-nowrap"
+                    className="lex-interactive inline-flex items-center gap-2 rounded-lg border border-blue-300 bg-white px-4 py-2 text-sm font-semibold text-blue-800 hover:border-blue-600 hover:bg-blue-50/60 hover:text-blue-900 dark:border-blue-500/50 dark:bg-slate-900 dark:text-cyan-300 dark:hover:border-cyan-400 dark:hover:text-white whitespace-nowrap"
                   >
                     <span>Escolher arquivo do dispositivo</span>
                   </button>
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center justify-center text-xs text-slate-500 dark:text-slate-400">
+                <div className="mt-4 flex flex-wrap items-center justify-center text-xs text-blue-700 dark:text-cyan-400">
                   <button
                     type="button"
                     onClick={handleLoadSamplePdf}
-                    className="lex-interactive hover:text-sky-700 dark:hover:text-sky-300 underline-offset-4 hover:underline whitespace-nowrap"
+                    className="lex-interactive hover:text-blue-900 dark:hover:text-cyan-300 underline-offset-4 hover:underline whitespace-nowrap"
                   >
                     Carregar PDF de exemplo
                   </button>
@@ -540,12 +540,12 @@ export function UploadWorkspace({
                 onDrop={handleDrop}
                 className={`lex-interactive rounded-lg border px-4 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 ${
                   isDragging
-                    ? 'border-dashed border-sky-600 bg-sky-50 dark:border-sky-400 dark:bg-sky-500/10'
-                    : 'border-slate-300 bg-slate-50/80 dark:border-slate-700/80 dark:bg-[#070B14]'
+                    ? 'border-dashed border-blue-600 bg-blue-50/70 dark:border-cyan-400 dark:bg-blue-950/40'
+                    : 'border-blue-200 bg-white dark:border-blue-500/40 dark:bg-[#070B14]'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-sky-600 dark:border-slate-700 dark:bg-[#0B101C] dark:text-sky-400">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-700 dark:border-cyan-500/40 dark:bg-blue-950/70 dark:text-cyan-400">
                     <FileText className="h-5 w-5" />
                   </div>
                   <div className="min-w-0">
@@ -564,7 +564,7 @@ export function UploadWorkspace({
                   <button
                     type="button"
                     onClick={openFilePicker}
-                    className="lex-interactive rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-400 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-500 dark:hover:text-white whitespace-nowrap"
+                    className="lex-interactive rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-800 hover:border-blue-500 hover:bg-blue-50/50 dark:border-blue-500/40 dark:bg-slate-900 dark:text-cyan-300 dark:hover:border-cyan-400 dark:hover:text-white whitespace-nowrap"
                   >
                     Trocar arquivo
                   </button>
@@ -572,7 +572,7 @@ export function UploadWorkspace({
                     type="button"
                     onClick={handleRemoveFile}
                     aria-label="Remover arquivo PDF"
-                    className="lex-interactive inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                    className="lex-interactive inline-flex h-8 w-8 items-center justify-center rounded-lg text-blue-600 hover:bg-blue-50 hover:text-blue-900 dark:text-cyan-400 dark:hover:bg-slate-800 dark:hover:text-white"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -587,11 +587,11 @@ export function UploadWorkspace({
               type="button"
               aria-expanded={showContextField}
               onClick={() => setShowContextField((prev) => !prev)}
-              className="lex-interactive inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+              className="lex-interactive inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-900 dark:text-cyan-400 dark:hover:text-cyan-300"
             >
               <ChevronDown
                 aria-hidden="true"
-                className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                className={`h-3.5 w-3.5 text-blue-600 dark:text-cyan-400 transition-transform duration-200 ${
                   showContextField ? 'rotate-180' : ''
                 }`}
               />
@@ -624,7 +624,7 @@ export function UploadWorkspace({
                     value={additionalContext}
                     onChange={(e) => onChangeContext(e.target.value)}
                     placeholder={activeModeMeta.placeholderFocus}
-                    className="lex-interactive w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-600 dark:border-slate-800 dark:bg-[#070B14] dark:text-slate-100 dark:placeholder:text-slate-600 dark:focus:border-sky-400 resize-y"
+                    className="lex-interactive w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 dark:border-slate-800 dark:bg-[#070B14] dark:text-slate-100 dark:placeholder:text-slate-600 dark:focus:border-cyan-400 resize-y"
                   />
                 </div>
               </div>
@@ -664,14 +664,14 @@ export function UploadWorkspace({
                   {activeModeMeta.shortLabel}
                 </strong>
               </span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="text-blue-400 dark:text-cyan-500">·</span>
               <span>
                 Idioma:{' '}
                 <strong className="font-semibold text-slate-900 dark:text-slate-100">
                   {activeLanguageMeta.shortLabel}
                 </strong>
               </span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="text-blue-400 dark:text-cyan-500">·</span>
               <span>
                 <strong className="font-semibold text-slate-900 dark:text-slate-100">
                   {selectedFormats.length}
@@ -684,7 +684,7 @@ export function UploadWorkspace({
               type="button"
               onClick={handleStartAnalysis}
               disabled={!selectedFile || isLoading || selectedFormats.length === 0}
-              className="lex-interactive group inline-flex items-center justify-center gap-2 rounded-lg bg-sky-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500 whitespace-nowrap"
+              className="lex-interactive group inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-700 via-blue-600 to-cyan-600 px-6 py-2.5 text-sm font-semibold text-white hover:from-blue-800 hover:via-blue-700 hover:to-cyan-500 disabled:cursor-not-allowed disabled:from-slate-200 disabled:via-slate-200 disabled:to-slate-200 disabled:text-slate-400 dark:from-blue-600 dark:via-sky-500 dark:to-cyan-400 dark:text-slate-950 dark:hover:from-blue-500 dark:hover:via-sky-400 dark:hover:to-cyan-300 dark:disabled:from-slate-800 dark:disabled:via-slate-800 dark:disabled:to-slate-800 dark:disabled:text-slate-500 whitespace-nowrap shadow-xs"
             >
               <span>{isLoading ? 'Processando PDF...' : 'Iniciar scan'}</span>
               <ArrowRight className="h-4 w-4 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 group-disabled:translate-x-0" />
