@@ -244,13 +244,10 @@ export function UploadWorkspace({
   return (
     <div className="mx-auto w-full max-w-4xl px-5 py-9 sm:px-8 lg:py-12">
       {/* Lean editorial title */}
-      <header className="mb-8 space-y-2">
-        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-          Nova análise de documento
-        </h1>
-        <p className="max-w-2xl text-sm sm:text-[15px] leading-relaxed text-slate-600 dark:text-slate-400">
+      <header className="mb-8">
+        <h1 className="max-w-3xl font-display text-lg sm:text-xl md:text-[22px] font-semibold leading-snug tracking-tight text-slate-900 dark:text-white text-balance">
           Defina o modo de leitura, o idioma 100% convertido e os formatos desejados antes de iniciar o scan do seu PDF.
-        </p>
+        </h1>
       </header>
 
       {/* Single cohesive workspace sheet */}

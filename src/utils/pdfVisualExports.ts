@@ -31,6 +31,12 @@ import {
   truncateToWidth,
   type RgbColor,
 } from './pdfExport';
+import {
+  drawCoverMinimalistArt,
+  drawPanelMotifFlourish,
+  ensureReadableTextColor,
+  resolveSlideTheme,
+} from './pdfSlidesDesign';
 
 const COLOR_DARK_BG: RgbColor = [6, 9, 17];
 const COLOR_NAVY: RgbColor = [15, 41, 74];
@@ -1197,7 +1203,7 @@ export function buildInfographicPdfDocument(
 }
 
 // ===========================================================================
-// 3. PRESENTATION SLIDES PDF (16:9 Widescreen Sequential Deck)
+// 3. PRESENTATION SLIDES PDF (16:9 Editorial Art-Directed Widescreen Deck)
 // ===========================================================================
 
 export function buildSlidesPdfDocument(
@@ -1209,12 +1215,13 @@ export function buildSlidesPdfDocument(
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
   const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
+  const theme = resolveSlideTheme(record, analysis, scanMode);
 
   // 16:9 Widescreen Slide Geometry (297mm × 167mm)
   const slideW = 297;
   const slideH = 167;
-  const marginX = 16;
-  const contentW = slideW - marginX * 2; // 265
+  const marginX = 18;
+  const contentW = slideW - marginX * 2; // 261mm
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -1222,526 +1229,1166 @@ export function buildSlidesPdfDocument(
     format: [slideW, slideH],
   });
 
+  const splitThemedLines = (
+    text: string,
+    maxWidth: number,
+    fontSize: number,
+    fontFamily: 'helvetica' | 'times',
+    bold = false,
+    maxLines?: number
+  ): string[] => {
+    const clean = sanitizePdfExportText(text);
+    if (!clean) return [];
+    doc.setFont(fontFamily, bold ? 'bold' : 'normal');
+    doc.setFontSize(fontSize);
+    const raw = doc.splitTextToSize(clean, Math.max(16, maxWidth)) as string[];
+    const lines = raw.map((l) => l.trim()).filter(Boolean);
+    if (maxLines && lines.length > maxLines) {
+      const sliced = lines.slice(0, maxLines);
+      const last = sliced[maxLines - 1] ?? '';
+      sliced[maxLines - 1] = truncateToWidth(
+        doc,
+        `${last.replace(/\.+$/, '')}...`,
+        maxWidth
+      );
+      return sliced;
+    }
+    return lines;
+  };
+
+  const drawThemedLines = (
+    lines: string[],
+    x: number,
+    startY: number,
+    fontSize: number,
+    color: RgbColor,
+    background: RgbColor,
+    fontFamily: 'helvetica' | 'times',
+    bold = false,
+    lhFactor = 0.46
+  ): number => {
+    if (lines.length === 0) return startY;
+    const safeColor = ensureReadableTextColor(color, background, 4.5);
+    doc.setFont(fontFamily, bold ? 'bold' : 'normal');
+    doc.setFontSize(fontSize);
+    doc.setTextColor(safeColor[0], safeColor[1], safeColor[2]);
+    const lh = Number((fontSize * lhFactor).toFixed(2));
+    let y = startY;
+    for (const line of lines) {
+      doc.text(line, x, y);
+      y += lh;
+    }
+    return y;
+  };
+
+  const drawSingleText = (
+    text: string,
+    x: number,
+    y: number,
+    fontSize: number,
+    color: RgbColor,
+    background: RgbColor,
+    fontFamily: 'helvetica' | 'times',
+    bold = false,
+    maxWidth?: number,
+    align: 'left' | 'center' | 'right' = 'left'
+  ) => {
+    const safeColor = ensureReadableTextColor(color, background, 4.5);
+    doc.setFont(fontFamily, bold ? 'bold' : 'normal');
+    doc.setFontSize(fontSize);
+    doc.setTextColor(safeColor[0], safeColor[1], safeColor[2]);
+    const formatted = maxWidth
+      ? truncateToWidth(doc, text, maxWidth)
+      : sanitizePdfExportText(text);
+    doc.text(formatted, x, y, { align });
+  };
+
   const startContentSlide = (eyebrow: string, title: string) => {
     doc.addPage([slideW, slideH], 'landscape');
 
-    // Crisp white editorial slide canvas
-    doc.setFillColor(255, 255, 255);
+    // Full-bleed themed editorial canvas
+    doc.setFillColor(theme.slideBg[0], theme.slideBg[1], theme.slideBg[2]);
     doc.rect(0, 0, slideW, slideH, 'F');
 
-    // Top thin corporate bar
-    doc.setFillColor(COLOR_DARK_BG[0], COLOR_DARK_BG[1], COLOR_DARK_BG[2]);
-    doc.rect(0, 0, slideW, 13.5, 'F');
-    doc.setFillColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
-    doc.rect(0, 13.5, slideW, 0.9, 'F');
+    // Thin top thematic ribbon
+    doc.setFillColor(theme.dominant[0], theme.dominant[1], theme.dominant[2]);
+    doc.rect(0, 0, slideW, 2.2, 'F');
+    doc.setFillColor(theme.accentOnLight[0], theme.accentOnLight[1], theme.accentOnLight[2]);
+    doc.rect(marginX, 0, 32, 2.2, 'F');
 
-    if (logoDataUrl) {
-      doc.addImage(logoDataUrl, 'JPEG', marginX, 2.2, 13.5, 9);
-    }
-
-    const brandX = logoDataUrl ? marginX + 16.5 : marginX;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(255, 255, 255);
-    doc.text(sanitizePdfExportText(APP_PRODUCT_NAME), brandX, 8.2);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.4);
-    doc.setTextColor(148, 163, 184);
-    doc.text(
-      truncateToWidth(
-        doc,
-        `${locale.scanModeLabel} · ${analysis.identification.documentAnalyzed}`,
-        175
-      ),
+    // Quiet top-right running document reference (no heavy banner)
+    drawSingleText(
+      analysis.identification.documentAnalyzed || record.fileName,
       slideW - marginX,
-      8.2,
-      { align: 'right' }
+      11.5,
+      7.4,
+      theme.muted,
+      theme.slideBg,
+      theme.bodyFont,
+      false,
+      118,
+      'right'
     );
 
-    // Slide section eyebrow & title
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.8);
-    doc.setTextColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
-    doc.text(sanitizePdfExportText(eyebrow.toUpperCase()), marginX, 23.5);
+    // Slide section eyebrow & editorial title
+    drawSingleText(
+      eyebrow,
+      marginX,
+      13.8,
+      8.0,
+      theme.accentOnLight,
+      theme.slideBg,
+      theme.bodyFont,
+      true,
+      135
+    );
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(15.5);
-    doc.setTextColor(COLOR_INK[0], COLOR_INK[1], COLOR_INK[2]);
-    doc.text(truncateToWidth(doc, title, contentW), marginX, 31.2);
+    drawSingleText(
+      title,
+      marginX,
+      23.2,
+      16.8,
+      theme.ink,
+      theme.slideBg,
+      theme.headingFont,
+      true,
+      contentW
+    );
 
-    doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
-    doc.setLineWidth(0.3);
-    doc.line(marginX, 34.5, slideW - marginX, 34.5);
+    // Crisp hairline rule separating header from content zone
+    doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+    doc.setLineWidth(0.32);
+    doc.line(marginX, 27.8, slideW - marginX, 27.8);
   };
 
-  // ---------------- SLIDE 1: EXECUTIVE COVER SLIDE ----------------
-  doc.setFillColor(COLOR_DARK_BG[0], COLOR_DARK_BG[1], COLOR_DARK_BG[2]);
+  // =========================================================================
+  // SLIDE 1: CLEAN EDITORIAL COVER (NO RIGHT METADATA SIDEBAR)
+  // =========================================================================
+  doc.setFillColor(theme.dominant[0], theme.dominant[1], theme.dominant[2]);
   doc.rect(0, 0, slideW, slideH, 'F');
 
-  doc.setFillColor(15, 23, 42);
-  doc.rect(slideW - 68, 0, 68, slideH, 'F');
-  doc.setFillColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
-  doc.rect(slideW - 68, 0, 1.8, slideH, 'F');
-  doc.setFillColor(COLOR_SKY[0], COLOR_SKY[1], COLOR_SKY[2]);
-  doc.rect(marginX, 46, 26, 1.6, 'F');
+  // Minimalist theme-matched geometric/editorial artwork (ambient, zero clutter)
+  drawCoverMinimalistArt(doc, theme, slideW, slideH);
 
+  // Subtle top-left brand lockup with generous breathing room
+  const coverX = 24;
   if (logoDataUrl) {
-    doc.addImage(logoDataUrl, 'JPEG', marginX, 16, 32, 21.5);
+    doc.addImage(logoDataUrl, 'JPEG', coverX, 18, 17, 11.4);
   }
-
-  const coverBrandX = logoDataUrl ? marginX + 37 : marginX;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.setTextColor(255, 255, 255);
-  doc.text(sanitizePdfExportText(APP_PRODUCT_NAME), coverBrandX, 25.5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.2);
-  doc.setTextColor(148, 163, 184);
-  doc.text(sanitizePdfExportText(FEJEX_BRAND_NAME), coverBrandX, 31.8);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.6);
-  doc.setTextColor(125, 211, 252);
-  doc.text(
-    truncateToWidth(
-      doc,
-      `${locale.slidesCoverEyebrowPrefix} · ${locale.scanModeLabel.toUpperCase()}`,
-      slideW - 96
-    ),
-    marginX,
-    55
+  const coverBrandX = logoDataUrl ? coverX + 21 : coverX;
+  drawSingleText(
+    APP_PRODUCT_NAME,
+    coverBrandX,
+    25.4,
+    10.4,
+    theme.coverTitle,
+    theme.dominant,
+    theme.bodyFont,
+    true
   );
 
-  const coverTitleLines = splitWrappedLines(
-    doc,
-    analysis.identification.documentAnalyzed || record.fileName,
-    slideW - 96,
-    20,
-    true,
-    3
-  );
-  const afterTitleY = drawLines(
-    doc,
-    coverTitleLines,
-    marginX,
-    66,
-    20,
-    [255, 255, 255],
-    true,
-    0.48
-  );
-
-  const coverSubLines = splitWrappedLines(
-    doc,
+  // Vertically balanced center-left focal anchor (Title + Concise Subtitle ONLY)
+  const titleMaxW = 186;
+  const coverTitleText =
+    analysis.identification.documentAnalyzed || record.fileName;
+  const coverSubtitleRaw =
+    analysis.documentTheme?.coreThesis ||
     analysis.documentTheme?.thematicFocus ||
-      analysis.executiveSummary?.purpose ||
-      analysis.identification.qualifiedSummary,
-    slideW - 98,
-    10.2,
+    analysis.executiveSummary?.purpose ||
+    analysis.identification.qualifiedSummary;
+
+  const coverTitleLines = splitThemedLines(
+    coverTitleText,
+    titleMaxW,
+    24,
+    theme.headingFont,
+    true,
+    3
+  );
+  const coverSubLines = splitThemedLines(
+    coverSubtitleRaw,
+    titleMaxW - 8,
+    10.6,
+    theme.bodyFont,
     false,
     3
   );
-  drawLines(
-    doc,
-    coverSubLines,
-    marginX,
-    afterTitleY + 4,
-    10.2,
-    [203, 213, 225],
-    false,
-    0.48
+
+  const titleLh = Number((24 * 0.45).toFixed(2));
+  const subLh = Number((10.6 * 0.5).toFixed(2));
+  const totalHeroBlockH =
+    11 + // accent bar + kicker
+    coverTitleLines.length * titleLh +
+    6 +
+    coverSubLines.length * subLh;
+
+  // Center the hero composition cleanly between top brand mark (y=36) and footer (y=148)
+  const heroStartY = Math.max(48, Math.round(92 - totalHeroBlockH / 2));
+
+  // Minimalist horizontal accent bar
+  doc.setFillColor(
+    theme.accentOnDark[0],
+    theme.accentOnDark[1],
+    theme.accentOnDark[2]
+  );
+  doc.rect(coverX, heroStartY, 24, 1.2, 'F');
+
+  // Quiet thematic domain kicker
+  const coverKicker =
+    analysis.documentTheme?.domainArea ||
+    analysis.documentTheme?.documentNature ||
+    locale.scanModeLabel;
+  drawSingleText(
+    coverKicker,
+    coverX,
+    heroStartY + 8.5,
+    8.6,
+    theme.accentOnDark,
+    theme.dominant,
+    theme.bodyFont,
+    true,
+    titleMaxW
   );
 
-  // Right cover metadata column
-  const metaX = slideW - 59;
-  const coverMeta: [string, string][] = [
-    [locale.modeLabel.toUpperCase(), locale.scanModeLabel],
-    [locale.languageLabel.toUpperCase(), locale.languageName],
-    ...(analysis.documentTheme?.domainArea
-      ? [
-          [
-            locale.themeLabel.toUpperCase(),
-            analysis.documentTheme.domainArea,
-          ] as [string, string],
-        ]
-      : []),
-    [locale.fileLabel.toUpperCase(), record.fileName],
-    [locale.sizeLabel.toUpperCase(), formatFileSize(record.fileSize)],
-    [
-      locale.dateLabel.toUpperCase(),
-      formatDateTimeForLocale(record.analyzedAt, lang),
-    ],
-  ];
-  let mY = 26;
-  coverMeta.forEach(([k, v]) => {
-    if (mY > slideH - 22) return;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.6);
-    doc.setTextColor(125, 211, 252);
-    doc.text(sanitizePdfExportText(k), metaX, mY);
+  // Main Presentation Title
+  const afterCoverTitleY = drawThemedLines(
+    coverTitleLines,
+    coverX,
+    heroStartY + 20.5,
+    24,
+    theme.coverTitle,
+    theme.dominant,
+    theme.headingFont,
+    true,
+    0.45
+  );
 
-    const vLines = splitWrappedLines(doc, v, 50, 7.9, false, 2);
-    mY = drawLines(
-      doc,
-      vLines,
-      metaX,
-      mY + 3.8,
-      7.9,
-      [226, 232, 240],
-      false,
-      0.45
-    );
-    mY += 4.8;
-  });
+  // Concise Contextual Subtitle
+  drawThemedLines(
+    coverSubLines,
+    coverX,
+    afterCoverTitleY + 4.5,
+    10.6,
+    theme.coverSubtitle,
+    theme.dominant,
+    theme.bodyFont,
+    false,
+    0.5
+  );
 
-  // ---------------- SLIDE 2: EXECUTIVE OVERVIEW ----------------
+  // =========================================================================
+  // SLIDE 2: ASYMMETRIC EXECUTIVE SPLIT (CORE THESIS ANCHOR + 3 OPEN ROWS)
+  // =========================================================================
   startContentSlide(locale.slide2Eyebrow, locale.slide2Title);
   const ex = analysis.executiveSummary;
-  const gridCards: { title: string; body: string; accent: RgbColor }[] = [
+
+  const leftPanelW = 104;
+  const leftPanelH = 113;
+  const contentTopY = 34;
+
+  // Left Dominant Editorial Anchor Panel
+  doc.setFillColor(theme.dominant[0], theme.dominant[1], theme.dominant[2]);
+  doc.roundedRect(marginX, contentTopY, leftPanelW, leftPanelH, 2.4, 2.4, 'F');
+  drawPanelMotifFlourish(doc, theme, marginX, contentTopY, leftPanelW, leftPanelH);
+
+  drawSingleText(
+    locale.coreThesisEyebrow,
+    marginX + 8,
+    contentTopY + 15.5,
+    7.8,
+    theme.accentOnDark,
+    theme.dominant,
+    theme.bodyFont,
+    true,
+    leftPanelW - 16
+  );
+
+  const thesisBody =
+    analysis.documentTheme?.coreThesis ||
+    ex?.normObject ||
+    analysis.identification.qualifiedSummary;
+  const thesisLines = splitThemedLines(
+    thesisBody,
+    leftPanelW - 16,
+    11.4,
+    theme.headingFont,
+    true,
+    7
+  );
+  const afterThesisY = drawThemedLines(
+    thesisLines,
+    marginX + 8,
+    contentTopY + 25.5,
+    11.4,
+    theme.coverTitle,
+    theme.dominant,
+    theme.headingFont,
+    true,
+    0.48
+  );
+
+  if (
+    ex?.normObject &&
+    analysis.documentTheme?.coreThesis &&
+    afterThesisY < contentTopY + leftPanelH - 26
+  ) {
+    const subTop = Math.max(afterThesisY + 5, contentTopY + leftPanelH - 36);
+    doc.setDrawColor(
+      theme.coverDecorStroke[0],
+      theme.coverDecorStroke[1],
+      theme.coverDecorStroke[2]
+    );
+    doc.setLineWidth(0.28);
+    doc.line(marginX + 8, subTop - 4, marginX + leftPanelW - 8, subTop - 4);
+
+    drawSingleText(
+      locale.slide2CardTitles[0],
+      marginX + 8,
+      subTop + 1.5,
+      7.4,
+      theme.accentOnDark,
+      theme.dominant,
+      theme.bodyFont,
+      true,
+      leftPanelW - 16
+    );
+    const objLines = splitThemedLines(
+      ex.normObject,
+      leftPanelW - 16,
+      8.2,
+      theme.bodyFont,
+      false,
+      3
+    );
+    drawThemedLines(
+      objLines,
+      marginX + 8,
+      subTop + 6.5,
+      8.2,
+      theme.coverSubtitle,
+      theme.dominant,
+      theme.bodyFont,
+      false,
+      0.46
+    );
+  }
+
+  // Right Column: 3 Open Editorial Rows separated by fine hairlines
+  const rightColX = marginX + leftPanelW + 12;
+  const rightColW = contentW - leftPanelW - 12;
+  const overviewRows: Array<{ num: string; title: string; body: string }> = [
     {
-      title: locale.slide2CardTitles[0],
-      body: ex?.normObject || analysis.identification.qualifiedSummary,
-      accent: COLOR_COBALT,
-    },
-    {
+      num: '01',
       title: locale.slide2CardTitles[1],
       body: ex?.appliesTo || locale.defaultAsIndicated,
-      accent: COLOR_EMERALD,
     },
     {
+      num: '02',
       title: locale.slide2CardTitles[2],
       body: ex?.purpose || locale.defaultAsIndicated,
-      accent: COLOR_SKY,
     },
     {
+      num: '03',
       title: locale.slide2CardTitles[3],
       body:
         ex?.whatEffectivelyChanges ||
         ex?.mainDeterminations ||
         locale.defaultAsIndicated,
-      accent: COLOR_AMBER,
     },
   ];
 
-  const gGap = 6;
-  const gW = (contentW - gGap) / 2;
-  const gH = 51;
-  gridCards.forEach((card, idx) => {
-    const col = idx % 2;
-    const row = Math.floor(idx / 2);
-    const cx = marginX + col * (gW + gGap);
-    const cy = 40 + row * (gH + gGap);
+  const rowSlotH = leftPanelH / 3; // ~37.6mm each
+  overviewRows.forEach((row, idx) => {
+    const ry = contentTopY + idx * rowSlotH;
+    if (idx > 0) {
+      doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+      doc.setLineWidth(0.3);
+      doc.line(rightColX, ry, rightColX + rightColW, ry);
+    }
 
-    doc.setFillColor(COLOR_CANVAS[0], COLOR_CANVAS[1], COLOR_CANVAS[2]);
-    doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
-    doc.setLineWidth(0.32);
-    doc.roundedRect(cx, cy, gW, gH, 2.4, 2.4, 'FD');
+    const rowInnerTop = ry + (idx === 0 ? 4.5 : 7.5);
+    drawSingleText(
+      row.num,
+      rightColX,
+      rowInnerTop + 2.5,
+      13,
+      theme.accentOnLight,
+      theme.slideBg,
+      theme.headingFont,
+      true
+    );
 
-    doc.setFillColor(card.accent[0], card.accent[1], card.accent[2]);
-    doc.rect(cx + 4, cy, 24, 1.5, 'F');
+    drawSingleText(
+      row.title,
+      rightColX + 13,
+      rowInnerTop + 2,
+      10,
+      theme.ink,
+      theme.slideBg,
+      theme.headingFont,
+      true,
+      rightColW - 13
+    );
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.6);
-    doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-    doc.text(sanitizePdfExportText(card.title), cx + 5, cy + 8.5);
-
-    const lines = splitWrappedLines(doc, card.body, gW - 10, 8.8, false, 7);
-    drawLines(doc, lines, cx + 5, cy + 14.5, 8.8, COLOR_BODY, false, 0.48);
+    const bodyLines = splitThemedLines(
+      row.body,
+      rightColW - 13,
+      8.9,
+      theme.bodyFont,
+      false,
+      4
+    );
+    drawThemedLines(
+      bodyLines,
+      rightColX + 13,
+      rowInnerTop + 8.5,
+      8.9,
+      theme.body,
+      theme.slideBg,
+      theme.bodyFont,
+      false,
+      0.47
+    );
   });
 
-  // ---------------- SLIDE 3: PRIORITIES & KEY HIGHLIGHTS ----------------
+  // =========================================================================
+  // SLIDE 3: METRICS RIBBON (IF PRESENT) + 3 RANKED EDITORIAL PRIORITY COLUMNS
+  // =========================================================================
   startContentSlide(locale.slide3Eyebrow, locale.slide3Title);
+  const verifiedMetrics = (analysis.documentTheme?.verifiedMetrics ?? []).slice(
+    0,
+    4
+  );
+  let prioritiesTopY = 36;
+
+  if (verifiedMetrics.length > 0) {
+    const mGap = 6;
+    const mW = (contentW - mGap * (verifiedMetrics.length - 1)) / verifiedMetrics.length;
+    const mH = 26;
+    verifiedMetrics.forEach((metric, idx) => {
+      const mx = marginX + idx * (mW + mGap);
+      doc.setFillColor(theme.surface[0], theme.surface[1], theme.surface[2]);
+      doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(mx, 34, mW, mH, 2, 2, 'FD');
+
+      drawSingleText(
+        metric.value,
+        mx + 4.5,
+        44.5,
+        14.5,
+        theme.supportOnLight,
+        theme.surface,
+        theme.headingFont,
+        true,
+        mW - 9
+      );
+      drawSingleText(
+        metric.label,
+        mx + 4.5,
+        51.2,
+        7.8,
+        theme.ink,
+        theme.surface,
+        theme.bodyFont,
+        true,
+        mW - 9
+      );
+      drawSingleText(
+        metric.reference,
+        mx + 4.5,
+        56.6,
+        6.9,
+        theme.muted,
+        theme.surface,
+        theme.bodyFont,
+        false,
+        mW - 9
+      );
+    });
+    prioritiesTopY = 67;
+  }
+
   const slidePriorities = analysis.priorities.slice(0, 3);
+  const prioritiesBottomY = 147;
+  const availablePriorityH = prioritiesBottomY - prioritiesTopY;
+
   if (slidePriorities.length > 0) {
-    const pGap = 6;
+    const pGap = 10;
     const pW =
       (contentW - pGap * (slidePriorities.length - 1)) / slidePriorities.length;
-    const pH = 104;
+
     slidePriorities.forEach((p, idx) => {
       const px = marginX + idx * (pW + pGap);
-      const badgeColor: RgbColor =
+      const rawSemanticColor: RgbColor =
         p.urgency === 'Alta'
           ? COLOR_CRIMSON
           : p.urgency === 'Média'
             ? COLOR_AMBER
-            : COLOR_COBALT;
-      const urgencyUpper = getLocalizedUrgency(p.urgency, lang).toUpperCase();
+            : theme.supportOnLight;
+      const badgeColor = ensureReadableTextColor(
+        rawSemanticColor,
+        theme.slideBg,
+        4.5
+      );
+      const urgencyLabel = getLocalizedUrgency(p.urgency, lang);
 
-      doc.setFillColor(COLOR_CANVAS[0], COLOR_CANVAS[1], COLOR_CANVAS[2]);
-      doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
-      doc.setLineWidth(0.32);
-      doc.roundedRect(px, 41, pW, pH, 2.6, 2.6, 'FD');
-
+      // Crisp top bar rule (open editorial column, no heavy box)
       doc.setFillColor(badgeColor[0], badgeColor[1], badgeColor[2]);
-      doc.rect(px + 4, 41, pW - 8, 1.6, 'F');
+      doc.rect(px, prioritiesTopY, pW, 1.3, 'F');
 
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(badgeColor[0], badgeColor[1], badgeColor[2]);
-      doc.text(
-        sanitizePdfExportText(
-          `0${idx + 1} · ${locale.priorityPrefix.toUpperCase()}: ${urgencyUpper}`
-        ),
-        px + 5,
-        50
+      // Oversized numeral + explicit urgency text label
+      drawSingleText(
+        `0${idx + 1}`,
+        px,
+        prioritiesTopY + 11.5,
+        18,
+        theme.accentOnLight,
+        theme.slideBg,
+        theme.headingFont,
+        true
       );
 
-      const titleL = splitWrappedLines(
-        doc,
+      drawSingleText(
+        `${locale.priorityPrefix}: ${urgencyLabel}`,
+        px + 14.5,
+        prioritiesTopY + 9.8,
+        7.8,
+        badgeColor,
+        theme.slideBg,
+        theme.bodyFont,
+        true,
+        pW - 14.5
+      );
+
+      const maxTitleLines = verifiedMetrics.length > 0 ? 3 : 4;
+      const titleLines = splitThemedLines(
         p.whatIsPriority,
-        pW - 10,
+        pW - 2,
         10.2,
+        theme.headingFont,
         true,
-        4
+        maxTitleLines
       );
-      const afterP = drawLines(
-        doc,
-        titleL,
-        px + 5,
-        57.5,
+      const afterTitleY = drawThemedLines(
+        titleLines,
+        px,
+        prioritiesTopY + 19.5,
         10.2,
-        COLOR_INK,
+        theme.ink,
+        theme.slideBg,
+        theme.headingFont,
         true,
+        0.47
+      );
+
+      const remainingForWhy = Math.max(
+        10,
+        prioritiesBottomY - 12 - (afterTitleY + 2.5)
+      );
+      const whyMaxLines = Math.max(
+        2,
+        Math.min(
+          verifiedMetrics.length > 0 ? 4 : 7,
+          Math.floor(remainingForWhy / (8.6 * 0.48))
+        )
+      );
+      const whyLines = splitThemedLines(
+        p.whyForProfile,
+        pW - 2,
+        8.6,
+        theme.bodyFont,
+        false,
+        whyMaxLines
+      );
+      drawThemedLines(
+        whyLines,
+        px,
+        afterTitleY + 3,
+        8.6,
+        theme.body,
+        theme.slideBg,
+        theme.bodyFont,
+        false,
         0.48
       );
 
-      const whyL = splitWrappedLines(
-        doc,
-        p.whyForProfile,
-        pW - 10,
-        8.6,
-        false,
-        6
-      );
-      drawLines(doc, whyL, px + 5, afterP + 3.5, 8.6, COLOR_BODY, false, 0.48);
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.6);
-      doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
-      doc.text(
-        truncateToWidth(
-          doc,
-          `${locale.refShort} ${p.documentReference}`,
-          pW - 10
-        ),
-        px + 5,
-        140
+      // Bottom hairline & reference
+      doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+      doc.setLineWidth(0.25);
+      doc.line(px, prioritiesBottomY - 6.5, px + pW, prioritiesBottomY - 6.5);
+      drawSingleText(
+        `${locale.refShort} ${p.documentReference}`,
+        px,
+        prioritiesBottomY - 1.5,
+        7.4,
+        theme.muted,
+        theme.slideBg,
+        theme.bodyFont,
+        true,
+        pW
       );
     });
   } else {
-    const emptyL = splitWrappedLines(
-      doc,
+    const fallbackLines = splitThemedLines(
       analysis.identification.qualifiedSummary,
       contentW,
       10,
+      theme.bodyFont,
       false,
-      12
+      Math.max(4, Math.floor(availablePriorityH / 5.2))
     );
-    drawLines(doc, emptyL, marginX, 46, 10, COLOR_BODY, false, 0.5);
+    drawThemedLines(
+      fallbackLines,
+      marginX,
+      prioritiesTopY + 6,
+      10,
+      theme.body,
+      theme.slideBg,
+      theme.bodyFont,
+      false,
+      0.5
+    );
   }
 
-  // ---------------- SLIDE 4: CORE DETERMINATIONS / PILLARS ----------------
+  // =========================================================================
+  // SLIDE 4: COMPARATIVE TWO-COLUMN EDITORIAL MATRIX (PROVISION VS. PRACTICE)
+  // =========================================================================
   startContentSlide(locale.slide4Eyebrow, locale.slide4Title);
   const topDets = (analysis.determinationMap ?? []).slice(0, 4);
+
   if (topDets.length > 0) {
-    let rowY = 41;
-    const rowH = 24.5;
-    topDets.forEach((d) => {
-      const clsColor = getClassificationRgb(d.classification);
+    const leftColW = 144;
+    const rightColOffset = leftColW + 10;
+    const rightColW4 = contentW - rightColOffset;
+
+    // Matrix column header bar
+    doc.setFillColor(theme.surface[0], theme.surface[1], theme.surface[2]);
+    doc.rect(marginX, 33, contentW, 8.5, 'F');
+    doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+    doc.setLineWidth(0.3);
+    doc.line(marginX, 41.5, marginX + contentW, 41.5);
+
+    drawSingleText(
+      `${locale.provisionLabel} · ${locale.determinationLabel}`,
+      marginX + 4,
+      38.5,
+      7.8,
+      theme.supportOnLight,
+      theme.surface,
+      theme.bodyFont,
+      true,
+      leftColW - 8
+    );
+    drawSingleText(
+      locale.practicalApplicationLabel,
+      marginX + rightColOffset + 2,
+      38.5,
+      7.8,
+      theme.supportOnLight,
+      theme.surface,
+      theme.bodyFont,
+      true,
+      rightColW4 - 4
+    );
+
+    const rowH = 26.2;
+    topDets.forEach((d, idx) => {
+      const ry = 42.5 + idx * rowH;
+      if (idx > 0) {
+        doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+        doc.setLineWidth(0.26);
+        doc.line(marginX, ry, marginX + contentW, ry);
+      }
+
+      // Vertical column divider inside row
+      doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+      doc.setLineWidth(0.24);
+      doc.line(
+        marginX + leftColW + 4,
+        ry + 2.5,
+        marginX + leftColW + 4,
+        ry + rowH - 2.5
+      );
+
+      const clsColor = ensureReadableTextColor(
+        getClassificationRgb(d.classification),
+        theme.slideBg,
+        4.5
+      );
       const clsLabel = getLocalizedClassification(d.classification, lang);
-      doc.setFillColor(COLOR_CANVAS[0], COLOR_CANVAS[1], COLOR_CANVAS[2]);
-      doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
-      doc.setLineWidth(0.3);
-      doc.roundedRect(marginX, rowY, contentW, rowH, 2, 2, 'FD');
 
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.2);
-      doc.setTextColor(clsColor[0], clsColor[1], clsColor[2]);
-      doc.text(
-        truncateToWidth(doc, `[${clsLabel}]  ${d.provision}`, contentW - 10),
-        marginX + 5,
-        rowY + 6.4
+      drawSingleText(
+        `${clsLabel}  ·  ${d.provision}`,
+        marginX + 4,
+        ry + 6.4,
+        7.8,
+        clsColor,
+        theme.slideBg,
+        theme.bodyFont,
+        true,
+        leftColW - 6
       );
 
-      const detLines = splitWrappedLines(
-        doc,
+      const detLines = splitThemedLines(
         d.determination,
-        contentW - 10,
-        8.6,
+        leftColW - 6,
+        8.8,
+        theme.bodyFont,
         true,
-        2
+        3
       );
-      const nextY = drawLines(
-        doc,
+      drawThemedLines(
         detLines,
-        marginX + 5,
-        rowY + 11.4,
-        8.6,
-        COLOR_INK,
+        marginX + 4,
+        ry + 11.8,
+        8.8,
+        theme.ink,
+        theme.slideBg,
+        theme.bodyFont,
         true,
-        0.45
+        0.46
       );
 
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.8);
-      doc.setTextColor(COLOR_MUTED[0], COLOR_MUTED[1], COLOR_MUTED[2]);
-      doc.text(
-        truncateToWidth(
-          doc,
-          `${locale.slide4PracticePrefix} ${d.whatToDo || d.practicalImpact}`,
-          contentW - 10
-        ),
-        marginX + 5,
-        Math.min(rowY + rowH - 2.6, nextY + 1.5)
+      const practiceText = d.whatToDo || d.practicalImpact || locale.defaultAsIndicated;
+      const pracLines = splitThemedLines(
+        practiceText,
+        rightColW4 - 4,
+        8.4,
+        theme.bodyFont,
+        false,
+        3
+      );
+      const afterPracY = drawThemedLines(
+        pracLines,
+        marginX + rightColOffset + 2,
+        ry + 7.2,
+        8.4,
+        theme.body,
+        theme.slideBg,
+        theme.bodyFont,
+        false,
+        0.46
       );
 
-      rowY += rowH + 3.2;
+      if (d.responsible && afterPracY < ry + rowH - 3.5) {
+        drawSingleText(
+          `${locale.responsibleLabel}: ${d.responsible}`,
+          marginX + rightColOffset + 2,
+          Math.min(ry + rowH - 2.6, afterPracY + 1.8),
+          7.3,
+          theme.muted,
+          theme.slideBg,
+          theme.bodyFont,
+          false,
+          rightColW4 - 4
+        );
+      }
     });
   } else {
-    const bCols = 2;
-    const bGap = 6;
-    const bW = (contentW - bGap) / bCols;
-    const bH = 48;
+    // Graceful 2×2 open editorial fallback when determinationMap is empty
+    const bGap = 10;
+    const bW = (contentW - bGap) / 2;
+    const bH = 52;
     mindMap.branches.slice(0, 4).forEach((b, idx) => {
-      const cx = marginX + (idx % bCols) * (bW + bGap);
-      const cy = 41 + Math.floor(idx / bCols) * (bH + bGap);
-      doc.setFillColor(COLOR_CANVAS[0], COLOR_CANVAS[1], COLOR_CANVAS[2]);
-      doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
-      doc.roundedRect(cx, cy, bW, bH, 2.2, 2.2, 'FD');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9.5);
-      doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-      doc.text(truncateToWidth(doc, b.title, bW - 10), cx + 5, cy + 8.5);
-      let iy = cy + 15;
+      const cx = marginX + (idx % 2) * (bW + bGap);
+      const cy = 36 + Math.floor(idx / 2) * (bH + 8);
+      doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+      doc.setLineWidth(0.3);
+      doc.line(cx, cy, cx + bW, cy);
+      drawSingleText(
+        `${String(idx + 1).padStart(2, '0')}. ${b.title}`,
+        cx,
+        cy + 7.5,
+        10,
+        theme.supportOnLight,
+        theme.slideBg,
+        theme.headingFont,
+        true,
+        bW
+      );
+      let iy = cy + 14;
       b.items.slice(0, 3).forEach((it) => {
-        const ls = splitWrappedLines(doc, `• ${it}`, bW - 10, 8.2, false, 2);
-        iy = drawLines(doc, ls, cx + 5, iy, 8.2, COLOR_BODY, false, 0.46) + 1.5;
+        if (iy > cy + bH - 4) return;
+        const ls = splitThemedLines(it, bW - 5, 8.4, theme.bodyFont, false, 2);
+        drawSingleText('•', cx, iy, 8.4, theme.accentOnLight, theme.slideBg, theme.bodyFont, true);
+        iy =
+          drawThemedLines(ls, cx + 4, iy, 8.4, theme.body, theme.slideBg, theme.bodyFont, false, 0.46) +
+          2;
       });
     });
   }
 
-  // ---------------- SLIDE 5: THEMATIC MAP OVERVIEW ----------------
+  // =========================================================================
+  // SLIDE 5: THEMATIC ARCHITECTURE BAND (SUPPORT SPINE + MODULAR BRANCH GRID)
+  // =========================================================================
   startContentSlide(locale.slide5Eyebrow, locale.slide5Title);
+  const spineW = 66;
+  const spineH = 113;
+
+  // Left Support-Tinted Thematic Anchor Spine
+  doc.setFillColor(theme.support[0], theme.support[1], theme.support[2]);
+  doc.roundedRect(marginX, 34, spineW, spineH, 2.4, 2.4, 'F');
+  drawPanelMotifFlourish(doc, theme, marginX, 34, spineW, spineH);
+
+  drawSingleText(
+    locale.centralTopicEyebrow,
+    marginX + 7,
+    49,
+    7.4,
+    theme.accentOnDark,
+    theme.support,
+    theme.bodyFont,
+    true,
+    spineW - 14
+  );
+
+  const spineTitleLines = splitThemedLines(
+    mindMap.centralTopic,
+    spineW - 14,
+    12.5,
+    theme.headingFont,
+    true,
+    4
+  );
+  const afterSpineTitleY = drawThemedLines(
+    spineTitleLines,
+    marginX + 7,
+    58,
+    12.5,
+    theme.coverTitle,
+    theme.support,
+    theme.headingFont,
+    true,
+    0.47
+  );
+
+  if (mindMap.subtitle) {
+    const spineSubLines = splitThemedLines(
+      mindMap.subtitle,
+      spineW - 14,
+      8.5,
+      theme.bodyFont,
+      false,
+      4
+    );
+    drawThemedLines(
+      spineSubLines,
+      marginX + 7,
+      afterSpineTitleY + 4,
+      8.5,
+      theme.coverSubtitle,
+      theme.support,
+      theme.bodyFont,
+      false,
+      0.47
+    );
+  }
+
+  // Right Modular Thematic Branches Grid
+  const gridX = marginX + spineW + 8;
+  const gridW = contentW - spineW - 8; // 187mm
   const mapBranches = mindMap.branches.slice(0, 6);
-  const cols = mapBranches.length <= 4 ? 2 : 3;
-  const rows = Math.ceil(mapBranches.length / cols);
-  const mGap = 5;
-  const mW = (contentW - mGap * (cols - 1)) / cols;
-  const mH = rows === 1 ? 102 : 49.5;
+  const bCols = 2;
+  const bRows = Math.max(1, Math.ceil(mapBranches.length / bCols));
+  const mGapX = 6;
+  const mGapY = 5.5;
+  const mW = (gridW - mGapX * (bCols - 1)) / bCols;
+  const mH = (spineH - mGapY * (bRows - 1)) / bRows;
 
   mapBranches.forEach((b, idx) => {
-    const col = idx % cols;
-    const row = Math.floor(idx / cols);
-    const bx = marginX + col * (mW + mGap);
-    const by = 41 + row * (mH + mGap);
-    const accent = ACCENT_PALETTE[idx % ACCENT_PALETTE.length];
+    const col = idx % bCols;
+    const row = Math.floor(idx / bCols);
+    const bx = gridX + col * (mW + mGapX);
+    const by = 34 + row * (mH + mGapY);
 
-    doc.setFillColor(COLOR_CANVAS[0], COLOR_CANVAS[1], COLOR_CANVAS[2]);
-    doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
+    doc.setFillColor(theme.surface[0], theme.surface[1], theme.surface[2]);
+    doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
     doc.setLineWidth(0.3);
-    doc.roundedRect(bx, by, mW, mH, 2.2, 2.2, 'FD');
+    doc.roundedRect(bx, by, mW, mH, 2.0, 2.0, 'FD');
 
-    doc.setFillColor(accent[0], accent[1], accent[2]);
-    doc.rect(bx + 3, by, mW - 6, 1.4, 'F');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(accent[0], accent[1], accent[2]);
-    doc.text(
-      truncateToWidth(
-        doc,
-        `${String(idx + 1).padStart(2, '0')}. ${b.title}`,
-        mW - 8
-      ),
-      bx + 4,
-      by + 8
+    drawSingleText(
+      String(idx + 1).padStart(2, '0'),
+      bx + 4.5,
+      by + 7.6,
+      8.2,
+      theme.accentOnLight,
+      theme.surface,
+      theme.headingFont,
+      true
+    );
+    drawSingleText(
+      b.title,
+      bx + 11.5,
+      by + 7.6,
+      8.8,
+      theme.ink,
+      theme.surface,
+      theme.headingFont,
+      true,
+      mW - 15.5
     );
 
-    let iy = by + 14;
-    b.items.slice(0, 3).forEach((item) => {
-      if (iy > by + mH - 4) return;
-      const lines = splitWrappedLines(doc, `• ${item}`, mW - 8, 7.8, false, 2);
+    let iy = by + 13.4;
+    const maxItems = bRows >= 3 ? 2 : 3;
+    b.items.slice(0, maxItems).forEach((item) => {
+      if (iy > by + mH - 4.5) return;
+      const maxL = bRows >= 3 ? 2 : 2;
+      const lines = splitThemedLines(
+        item,
+        mW - 12,
+        7.7,
+        theme.bodyFont,
+        false,
+        maxL
+      );
+      drawSingleText(
+        '•',
+        bx + 4.5,
+        iy,
+        7.7,
+        theme.supportOnLight,
+        theme.surface,
+        theme.bodyFont,
+        true
+      );
       iy =
-        drawLines(doc, lines, bx + 4, iy, 7.8, COLOR_BODY, false, 0.45) + 1.8;
+        drawThemedLines(
+          lines,
+          bx + 8.2,
+          iy,
+          7.7,
+          theme.body,
+          theme.surface,
+          theme.bodyFont,
+          false,
+          0.44
+        ) + 1.5;
     });
   });
 
-  // ---------------- SLIDE 6: DEADLINES, SYSTEMS & CRITICAL RISKS ----------------
+  // =========================================================================
+  // SLIDE 6: COMPARATIVE SPLIT (TIMELINE RAIL VS. CRITICAL CAUTIONS)
+  // =========================================================================
   startContentSlide(locale.slide6Eyebrow, locale.slide6Title);
-  const s6Gap = 6;
+  const s6Gap = 9;
   const s6W = (contentW - s6Gap) / 2;
-  const s6H = 104;
+  const s6H = 113;
 
-  // Left: Deadlines & Systems
-  doc.setFillColor(COLOR_CANVAS[0], COLOR_CANVAS[1], COLOR_CANVAS[2]);
-  doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
-  doc.roundedRect(marginX, 41, s6W, s6H, 2.4, 2.4, 'FD');
+  // Left Panel: Structured Timeline & Systems Rail
+  doc.setFillColor(theme.surface[0], theme.surface[1], theme.surface[2]);
+  doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+  doc.setLineWidth(0.32);
+  doc.roundedRect(marginX, 34, s6W, s6H, 2.4, 2.4, 'FD');
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-  doc.text(sanitizePdfExportText(locale.slide6LeftTitle), marginX + 5, 49.5);
+  doc.setFillColor(
+    theme.supportOnLight[0],
+    theme.supportOnLight[1],
+    theme.supportOnLight[2]
+  );
+  doc.rect(marginX + 5, 34, 28, 1.4, 'F');
 
-  let dY = 56;
+  drawSingleText(
+    locale.slide6LeftTitle,
+    marginX + 6,
+    43.5,
+    10.2,
+    theme.supportOnLight,
+    theme.surface,
+    theme.headingFont,
+    true,
+    s6W - 12
+  );
+
   const ds = analysis.deadlinesAndSystems;
-  const deadlineLines: string[] = [];
+  const timelineEntries: Array<{ kicker: string; text: string }> = [];
   if (ds?.effectiveStart) {
-    deadlineLines.push(`${locale.slide6TimelinePrefix}: ${ds.effectiveStart}`);
+    timelineEntries.push({
+      kicker: locale.slide6TimelinePrefix,
+      text: ds.effectiveStart,
+    });
   }
   (ds?.expressDeadlines ?? []).slice(0, 3).forEach((d) => {
-    deadlineLines.push(`${locale.slide6DeadlinePrefix} (${d.deadline}): ${d.item}`);
+    timelineEntries.push({
+      kicker: `${locale.slide6DeadlinePrefix} · ${d.deadline}`,
+      text: d.item,
+    });
   });
   (ds?.systemsAndPlatforms ?? []).slice(0, 2).forEach((s) => {
-    deadlineLines.push(`${locale.slide6InstrumentPrefix} (${s.name}): ${s.usage}`);
+    timelineEntries.push({
+      kicker: `${locale.slide6InstrumentPrefix} · ${s.name}`,
+      text: s.usage,
+    });
   });
-  if (deadlineLines.length === 0) {
-    deadlineLines.push(locale.noDeadlinesOrSystemsNote);
+  if (timelineEntries.length === 0) {
+    timelineEntries.push({
+      kicker: locale.slide6TimelinePrefix,
+      text: locale.noDeadlinesOrSystemsNote,
+    });
   }
-  deadlineLines.slice(0, 5).forEach((line) => {
-    if (dY > 138) return;
-    const ls = splitWrappedLines(doc, `• ${line}`, s6W - 10, 8.4, false, 3);
-    dY = drawLines(doc, ls, marginX + 5, dY, 8.4, COLOR_BODY, false, 0.46) + 2.8;
-  });
 
-  // Right: Critical Risks & Gaps
-  const s6RightX = marginX + s6W + s6Gap;
-  doc.setFillColor(255, 251, 235);
-  doc.setDrawColor(253, 230, 138);
-  doc.roundedRect(s6RightX, 41, s6W, s6H, 2.4, 2.4, 'FD');
+  const railX = marginX + 9.5;
+  const visibleTimeline = timelineEntries.slice(0, 5);
+  if (visibleTimeline.length > 1) {
+    doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+    doc.setLineWidth(0.45);
+    doc.line(railX, 53, railX, Math.min(136, 53 + (visibleTimeline.length - 1) * 18));
+  }
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(COLOR_AMBER[0], COLOR_AMBER[1], COLOR_AMBER[2]);
-  doc.text(sanitizePdfExportText(locale.slide6RightTitle), s6RightX + 5, 49.5);
-
-  let rkY = 56;
-  const riskLines: string[] = [];
-  (analysis.criticalRisks ?? []).slice(0, 3).forEach((r) => {
-    riskLines.push(
-      `${r.provision}: ${r.riskIdentified} — ${locale.slide6ActionPrefix}: ${r.recommendedAction}`
+  let tY = 52;
+  visibleTimeline.forEach((entry) => {
+    if (tY > 138) return;
+    doc.setFillColor(
+      theme.supportOnLight[0],
+      theme.supportOnLight[1],
+      theme.supportOnLight[2]
     );
+    doc.circle(railX, tY - 0.8, 1.5, 'F');
+
+    drawSingleText(
+      entry.kicker,
+      railX + 5.5,
+      tY,
+      7.7,
+      theme.supportOnLight,
+      theme.surface,
+      theme.bodyFont,
+      true,
+      s6W - 20
+    );
+
+    const eLines = splitThemedLines(
+      entry.text,
+      s6W - 20,
+      8.3,
+      theme.bodyFont,
+      false,
+      2
+    );
+    tY =
+      drawThemedLines(
+        eLines,
+        railX + 5.5,
+        tY + 4.3,
+        8.3,
+        theme.body,
+        theme.surface,
+        theme.bodyFont,
+        false,
+        0.45
+      ) + 4.2;
   });
-  if (riskLines.length < 2) {
+
+  // Right Panel: Critical Risks, Ambiguities & Interpretation Cautions
+  const s6RightX = marginX + s6W + s6Gap;
+  doc.setFillColor(
+    theme.alertSurface[0],
+    theme.alertSurface[1],
+    theme.alertSurface[2]
+  );
+  doc.setDrawColor(
+    theme.alertBorder[0],
+    theme.alertBorder[1],
+    theme.alertBorder[2]
+  );
+  doc.setLineWidth(0.32);
+  doc.roundedRect(s6RightX, 34, s6W, s6H, 2.4, 2.4, 'FD');
+
+  doc.setFillColor(
+    theme.alertHeading[0],
+    theme.alertHeading[1],
+    theme.alertHeading[2]
+  );
+  doc.rect(s6RightX + 5, 34, 28, 1.4, 'F');
+
+  drawSingleText(
+    locale.slide6RightTitle,
+    s6RightX + 6,
+    43.5,
+    10.2,
+    theme.alertHeading,
+    theme.alertSurface,
+    theme.headingFont,
+    true,
+    s6W - 12
+  );
+
+  const riskEntries: Array<{ kicker: string; text: string }> = [];
+  (analysis.criticalRisks ?? []).slice(0, 3).forEach((r) => {
+    riskEntries.push({
+      kicker: r.provision,
+      text: `${r.riskIdentified} — ${locale.slide6ActionPrefix}: ${r.recommendedAction}`,
+    });
+  });
+  if (riskEntries.length < 3) {
     (analysis.practicalGuidance?.attentionAndGaps ?? [])
-      .slice(0, 3)
+      .slice(0, 3 - riskEntries.length)
       .forEach((g) => {
-        riskLines.push(`${g.topic}: ${g.detail}`);
+        riskEntries.push({
+          kicker: g.topic,
+          text: g.detail,
+        });
       });
   }
-  if (riskLines.length === 0) {
-    riskLines.push(locale.checkOriginalConditionsNote);
+  if (riskEntries.length === 0) {
+    riskEntries.push({
+      kicker: locale.attentionTag,
+      text: locale.checkOriginalConditionsNote,
+    });
   }
-  riskLines.slice(0, 4).forEach((line) => {
+
+  let rkY = 52;
+  riskEntries.slice(0, 4).forEach((entry, idx) => {
     if (rkY > 138) return;
-    const ls = splitWrappedLines(doc, `• ${line}`, s6W - 10, 8.4, false, 3);
+    if (idx > 0) {
+      doc.setDrawColor(
+        theme.alertBorder[0],
+        theme.alertBorder[1],
+        theme.alertBorder[2]
+      );
+      doc.setLineWidth(0.25);
+      doc.line(s6RightX + 6, rkY - 3.6, s6RightX + s6W - 6, rkY - 3.6);
+    }
+
+    drawSingleText(
+      entry.kicker,
+      s6RightX + 6,
+      rkY,
+      7.9,
+      theme.alertHeading,
+      theme.alertSurface,
+      theme.bodyFont,
+      true,
+      s6W - 12
+    );
+
+    const rLines = splitThemedLines(
+      entry.text,
+      s6W - 12,
+      8.3,
+      theme.bodyFont,
+      false,
+      3
+    );
     rkY =
-      drawLines(doc, ls, s6RightX + 5, rkY, 8.4, COLOR_INK, false, 0.46) + 3.2;
+      drawThemedLines(
+        rLines,
+        s6RightX + 6,
+        rkY + 4.4,
+        8.3,
+        theme.ink,
+        theme.alertSurface,
+        theme.bodyFont,
+        false,
+        0.46
+      ) + 5.2;
   });
 
-  // ---------------- SLIDE 7: ACTION PLAN & CLOSING ----------------
+  // =========================================================================
+  // SLIDE 7: CLOSING SYNTHESIS & ACTION PLAN (SEQUENCED STEPS + DARK BOOKEND)
+  // =========================================================================
   startContentSlide(locale.slide7Eyebrow, locale.slide7Title);
+
   const actions =
     (analysis.implementationChecklist ?? []).length > 0
       ? (analysis.implementationChecklist ?? []).slice(0, 5).map((c) => ({
@@ -1757,100 +2404,272 @@ export function buildSlidesPdfDocument(
             meta: a.documentReference,
           }));
 
-  let aY = 42;
+  const leftActW = 152;
+  const rightBookendX = marginX + leftActW + 10;
+  const rightBookendW = contentW - leftActW - 10; // 99mm
+
+  let aY = 36;
   if (actions.length > 0) {
     actions.forEach((act, idx) => {
-      if (aY > 125) return;
-      doc.setFillColor(COLOR_CANVAS[0], COLOR_CANVAS[1], COLOR_CANVAS[2]);
-      doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
-      doc.roundedRect(marginX, aY, contentW, 15.2, 1.8, 1.8, 'FD');
+      if (aY > 136) return;
+      if (idx > 0) {
+        doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+        doc.setLineWidth(0.26);
+        doc.line(marginX, aY - 2.4, marginX + leftActW, aY - 2.4);
+      }
 
-      doc.setFillColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
-      doc.circle(marginX + 6, aY + 7.6, 3.2, 'F');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.6);
-      doc.setTextColor(255, 255, 255);
-      doc.text(String(idx + 1), marginX + 6, aY + 8.6, { align: 'center' });
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.6);
-      doc.setTextColor(COLOR_INK[0], COLOR_INK[1], COLOR_INK[2]);
-      doc.text(
-        truncateToWidth(doc, act.action, contentW - 20),
-        marginX + 12.5,
-        aY + 6.8
+      // Circular themed step index
+      doc.setFillColor(theme.support[0], theme.support[1], theme.support[2]);
+      doc.circle(marginX + 4.8, aY + 5.2, 3.6, 'F');
+      drawSingleText(
+        String(idx + 1),
+        marginX + 4.8,
+        aY + 6.4,
+        7.8,
+        theme.coverTitle,
+        theme.support,
+        theme.bodyFont,
+        true,
+        undefined,
+        'center'
       );
 
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.4);
-      doc.setTextColor(COLOR_MUTED[0], COLOR_MUTED[1], COLOR_MUTED[2]);
-      doc.text(
-        truncateToWidth(doc, `${act.tag}  |  ${act.meta}`, contentW - 20),
+      const actLines = splitThemedLines(
+        act.action,
+        leftActW - 14,
+        8.9,
+        theme.bodyFont,
+        true,
+        2
+      );
+      const afterActY = drawThemedLines(
+        actLines,
         marginX + 12.5,
-        aY + 12.1
+        aY + 4.6,
+        8.9,
+        theme.ink,
+        theme.slideBg,
+        theme.bodyFont,
+        true,
+        0.45
       );
 
-      aY += 17.4;
+      drawSingleText(
+        `${act.tag}  ·  ${act.meta}`,
+        marginX + 12.5,
+        afterActY + 1.2,
+        7.5,
+        theme.muted,
+        theme.slideBg,
+        theme.bodyFont,
+        false,
+        leftActW - 14
+      );
+
+      aY = Math.max(aY + 21.2, afterActY + 6.4);
     });
   } else {
-    const closingL = splitWrappedLines(
-      doc,
+    const emptyActLines = splitThemedLines(
       analysis.legalAudit?.fidelityValidationSummary ||
         locale.checkOriginalConditionsNote,
-      contentW,
-      9.6,
+      leftActW,
+      9.4,
+      theme.bodyFont,
       false,
-      6
+      8
     );
-    drawLines(doc, closingL, marginX, 48, 9.6, COLOR_BODY, false, 0.48);
+    drawThemedLines(
+      emptyActLines,
+      marginX,
+      44,
+      9.4,
+      theme.body,
+      theme.slideBg,
+      theme.bodyFont,
+      false,
+      0.5
+    );
   }
 
-  // Closing brand ribbon on Slide 7
-  doc.setFillColor(15, 23, 42);
-  doc.roundedRect(marginX, 134, contentW, 14, 2, 2, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.8);
-  doc.setTextColor(255, 255, 255);
-  doc.text(sanitizePdfExportText(APP_SIGNATURE), marginX + 5, 142.3);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
-  doc.setTextColor(148, 163, 184);
-  doc.text(
-    sanitizePdfExportText(locale.slide7ClosingTagline),
-    slideW - marginX - 5,
-    142.3,
-    { align: 'right' }
+  // Right Dark Dominant Closing Synthesis Bookend Panel (mirrors Cover identity)
+  doc.setFillColor(theme.dominant[0], theme.dominant[1], theme.dominant[2]);
+  doc.roundedRect(rightBookendX, 34, rightBookendW, 113, 2.4, 2.4, 'F');
+  drawPanelMotifFlourish(
+    doc,
+    theme,
+    rightBookendX,
+    34,
+    rightBookendW,
+    113
   );
 
-  // Slide Footer on slides 1..N
+  drawSingleText(
+    locale.applicationSynthesisHeading,
+    rightBookendX + 8,
+    49.5,
+    8.2,
+    theme.accentOnDark,
+    theme.dominant,
+    theme.bodyFont,
+    true,
+    rightBookendW - 16
+  );
+
+  const closingSynthesisRaw =
+    analysis.documentTheme?.applicationSynthesis ||
+    analysis.legalAudit?.fidelityValidationSummary ||
+    locale.slide7ClosingTagline;
+
+  const synthesisBlocks = closingSynthesisRaw
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  let synY = 58;
+  for (const block of synthesisBlocks) {
+    if (synY > 118) break;
+    const isBullet = /^(?:•|-|\*)\s+/.test(block);
+    const cleanedBlock = block.replace(/^(?:•|-|\*)\s+/, '');
+    const maxL = Math.max(1, Math.min(4, Math.floor((120 - synY) / 4.4)));
+    const lines = splitThemedLines(
+      cleanedBlock,
+      rightBookendW - (isBullet ? 20 : 16),
+      8.8,
+      theme.bodyFont,
+      false,
+      maxL
+    );
+    if (isBullet) {
+      drawSingleText(
+        '•',
+        rightBookendX + 8,
+        synY,
+        8.8,
+        theme.accentOnDark,
+        theme.dominant,
+        theme.bodyFont,
+        true
+      );
+    }
+    synY =
+      drawThemedLines(
+        lines,
+        rightBookendX + (isBullet ? 12 : 8),
+        synY,
+        8.8,
+        theme.coverTitle,
+        theme.dominant,
+        theme.bodyFont,
+        false,
+        0.47
+      ) + 3.2;
+  }
+
+  // Closing Fidelity Note & Brand Signature inside Bookend Panel
+  doc.setDrawColor(
+    theme.coverDecorStroke[0],
+    theme.coverDecorStroke[1],
+    theme.coverDecorStroke[2]
+  );
+  doc.setLineWidth(0.28);
+  doc.line(rightBookendX + 8, 125.5, rightBookendX + rightBookendW - 8, 125.5);
+
+  drawSingleText(
+    APP_PRODUCT_NAME,
+    rightBookendX + 8,
+    132,
+    8.6,
+    theme.coverTitle,
+    theme.dominant,
+    theme.bodyFont,
+    true,
+    rightBookendW - 16
+  );
+  const taglineLines = splitThemedLines(
+    locale.slide7ClosingTagline,
+    rightBookendW - 16,
+    7.2,
+    theme.bodyFont,
+    false,
+    2
+  );
+  drawThemedLines(
+    taglineLines,
+    rightBookendX + 8,
+    136.8,
+    7.2,
+    theme.coverMuted,
+    theme.dominant,
+    theme.bodyFont,
+    false,
+    0.45
+  );
+
+  // =========================================================================
+  // UNIFIED SLIDE FOOTERS (SLIDES 1..N)
+  // =========================================================================
   const totalSlides = doc.getNumberOfPages();
   for (let page = 1; page <= totalSlides; page++) {
     doc.setPage(page);
     const slideCounter = sanitizePdfExportText(locale.slideOf(page, totalSlides));
     if (page === 1) {
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.6);
-      doc.setTextColor(148, 163, 184);
-      doc.text(sanitizePdfExportText(APP_SIGNATURE), marginX, slideH - 8);
-      doc.text(slideCounter, slideW - marginX, slideH - 8, {
-        align: 'right',
-      });
+      doc.setDrawColor(
+        theme.coverDecorStroke[0],
+        theme.coverDecorStroke[1],
+        theme.coverDecorStroke[2]
+      );
+      doc.setLineWidth(0.26);
+      doc.line(24, slideH - 14.5, slideW - 24, slideH - 14.5);
+
+      drawSingleText(
+        APP_SIGNATURE,
+        24,
+        slideH - 8.2,
+        7.5,
+        theme.coverMuted,
+        theme.dominant,
+        theme.bodyFont,
+        false
+      );
+      drawSingleText(
+        slideCounter,
+        slideW - 24,
+        slideH - 8.2,
+        7.5,
+        theme.coverMuted,
+        theme.dominant,
+        theme.bodyFont,
+        true,
+        undefined,
+        'right'
+      );
     } else {
-      doc.setDrawColor(226, 232, 240);
+      doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
       doc.setLineWidth(0.25);
-      doc.line(marginX, slideH - 11, slideW - marginX, slideH - 11);
+      doc.line(marginX, slideH - 12.5, slideW - marginX, slideH - 12.5);
 
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
-      doc.text(sanitizePdfExportText(APP_SIGNATURE), marginX, slideH - 6.2);
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.5);
-      doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-      doc.text(slideCounter, slideW - marginX, slideH - 6.2, {
-        align: 'right',
-      });
+      drawSingleText(
+        APP_SIGNATURE,
+        marginX,
+        slideH - 6.8,
+        7.4,
+        theme.muted,
+        theme.slideBg,
+        theme.bodyFont,
+        false
+      );
+      drawSingleText(
+        slideCounter,
+        slideW - marginX,
+        slideH - 6.8,
+        7.5,
+        theme.supportOnLight,
+        theme.slideBg,
+        theme.bodyFont,
+        true,
+        undefined,
+        'right'
+      );
     }
   }
 
