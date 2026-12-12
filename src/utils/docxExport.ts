@@ -1,0 +1,914 @@
+import {
+  AlignmentType,
+  BorderStyle,
+  Document,
+  Footer,
+  Header,
+  HeadingLevel,
+  Packer,
+  PageNumber,
+  Paragraph,
+  ShadingType,
+  Table,
+  TableCell,
+  TableRow,
+  TabStopType,
+  TextRun,
+  WidthType,
+} from 'docx';
+import type {
+  PdfExportFormat,
+  SavedAnalysisRecord,
+} from '../types/normative';
+import { formatFileSize } from './formatters';
+import {
+  formatDateTimeForLocale,
+  getLocalizedClassification,
+  getLocalizedTemporality,
+  getLocalizedUrgency,
+  getPdfLocaleBundle,
+  resolveRecordLanguage,
+} from './pdfI18n';
+import { deriveMindMapData, resolveScanMode } from './pdfExport';
+import {
+  sanitizeNormativeAnalysis,
+  sanitizePdfExportText,
+} from './textSanitizer';
+import {
+  buildCleanExportFilename,
+  DEFAULT_EXPORT_OPTIONS,
+  EXPORT_BRAND_FOOTER,
+  EXPORT_BRAND_MARK,
+  triggerBlobDownload,
+  type DocumentExportOptions,
+} from './exportTypes';
+
+const FONT_FAMILY = 'Calibri';
+const COLOR_NAVY = '0F294A';
+const COLOR_COBALT = '1D4ED8';
+const COLOR_INK = '0F172A';
+const COLOR_BODY = '1E293B';
+const COLOR_MUTED = '475569';
+const COLOR_SUBTLE = '64748B';
+const COLOR_BORDER = 'CBD5E1';
+const COLOR_SOFT_BG = 'F8FAFC';
+const COLOR_THESIS_BG = 'EFF6FF';
+const COLOR_THESIS_BORDER = 'BFDBFE';
+const COLOR_WARN_BG = 'FFFBEB';
+const COLOR_WARN_BORDER = 'FDE68A';
+const COLOR_WARN_INK = '92400E';
+
+// A4 usable width in twips with 20mm (1134 twips) margins on each side: 11906 - 2268 = 9638
+const PAGE_MARGIN_TWIPS = 1134;
+const RIGHT_TAB_POS = 9638;
+
+function cleanText(value?: string | null): string {
+  return sanitizePdfExportText(value ?? '');
+}
+
+function makeSectionHeading(num: string, title: string): Paragraph {
+  return new Paragraph({
+    heading: HeadingLevel.HEADING_1,
+    spacing: { before: 280, after: 120 },
+    keepNext: true,
+    border: {
+      bottom: {
+        style: BorderStyle.SINGLE,
+        size: 8,
+        color: COLOR_COBALT,
+        space: 4,
+      },
+    },
+    children: [
+      new TextRun({
+        text: `${num} `,
+        bold: true,
+        size: 24,
+        color: COLOR_COBALT,
+        font: FONT_FAMILY,
+      }),
+      new TextRun({
+        text: cleanText(title),
+        bold: true,
+        size: 24,
+        color: COLOR_NAVY,
+        font: FONT_FAMILY,
+      }),
+    ],
+  });
+}
+
+function makeSubHeading(title: string): Paragraph {
+  return new Paragraph({
+    heading: HeadingLevel.HEADING_2,
+    spacing: { before: 200, after: 80 },
+    keepNext: true,
+    children: [
+      new TextRun({
+        text: cleanText(title),
+        bold: true,
+        size: 21,
+        color: COLOR_INK,
+        font: FONT_FAMILY,
+      }),
+    ],
+  });
+}
+
+function makeBodyParagraph(
+  text: string,
+  options?: { bold?: boolean; italic?: boolean; color?: string; spaceAfter?: number }
+): Paragraph {
+  return new Paragraph({
+    spacing: { before: 0, after: options?.spaceAfter ?? 110, line: 276 },
+    children: [
+      new TextRun({
+        text: cleanText(text),
+        bold: options?.bold ?? false,
+        italics: options?.italic ?? false,
+        size: 20,
+        color: options?.color ?? COLOR_BODY,
+        font: FONT_FAMILY,
+      }),
+    ],
+  });
+}
+
+function makeBulletParagraph(text: string, prefixBold?: string): Paragraph {
+  const runs: TextRun[] = [];
+  if (prefixBold) {
+    runs.push(
+      new TextRun({
+        text: `${cleanText(prefixBold)}: `,
+        bold: true,
+        size: 20,
+        color: COLOR_NAVY,
+        font: FONT_FAMILY,
+      })
+    );
+  }
+  runs.push(
+    new TextRun({
+      text: cleanText(text),
+      size: 20,
+      color: COLOR_BODY,
+      font: FONT_FAMILY,
+    })
+  );
+
+  return new Paragraph({
+    bullet: { level: 0 },
+    spacing: { before: 20, after: 80, line: 270 },
+    children: runs,
+  });
+}
+
+function makeStructuredProseParagraphs(rawText: string): Paragraph[] {
+  const lines = rawText
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  return lines.map((line) => {
+    const bulletMatch = line.match(/^(?:•|-|\*)\s+(.+)$/);
+    if (bulletMatch?.[1]) {
+      return makeBulletParagraph(bulletMatch[1]);
+    }
+    return makeBodyParagraph(line);
+  });
+}
+
+function makeCalloutBox(
+  eyebrow: string,
+  bodyParagraphs: Paragraph[],
+  style: 'thesis' | 'caution' = 'thesis'
+): Table {
+  const fill = style === 'thesis' ? COLOR_THESIS_BG : COLOR_WARN_BG;
+  const border = style === 'thesis' ? COLOR_THESIS_BORDER : COLOR_WARN_BORDER;
+  const eyebrowColor = style === 'thesis' ? COLOR_COBALT : COLOR_WARN_INK;
+
+  return new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    rows: [
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            shading: {
+              fill,
+              type: ShadingType.CLEAR,
+              color: 'auto',
+            },
+            margins: { top: 140, bottom: 140, left: 180, right: 180 },
+            borders: {
+              top: { style: BorderStyle.SINGLE, size: 4, color: border },
+              bottom: { style: BorderStyle.SINGLE, size: 4, color: border },
+              left: { style: BorderStyle.SINGLE, size: 12, color: eyebrowColor },
+              right: { style: BorderStyle.SINGLE, size: 4, color: border },
+            },
+            children: [
+              new Paragraph({
+                spacing: { before: 0, after: 70 },
+                children: [
+                  new TextRun({
+                    text: cleanText(eyebrow),
+                    bold: true,
+                    size: 17,
+                    color: eyebrowColor,
+                    font: FONT_FAMILY,
+                  }),
+                ],
+              }),
+              ...bodyParagraphs,
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+}
+
+function makeStyledTable(
+  headers: string[],
+  rows: string[][],
+  colWidthsPct: number[]
+): Table {
+  const tableBorder = {
+    style: BorderStyle.SINGLE,
+    size: 4,
+    color: COLOR_BORDER,
+  };
+
+  const headerRow = new TableRow({
+    tableHeader: true,
+    children: headers.map(
+      (header, idx) =>
+        new TableCell({
+          width: { size: colWidthsPct[idx] ?? Math.floor(100 / headers.length), type: WidthType.PERCENTAGE },
+          shading: {
+            fill: COLOR_NAVY,
+            type: ShadingType.CLEAR,
+            color: 'auto',
+          },
+          margins: { top: 100, bottom: 100, left: 120, right: 120 },
+          borders: {
+            top: tableBorder,
+            bottom: { style: BorderStyle.SINGLE, size: 6, color: COLOR_COBALT },
+            left: tableBorder,
+            right: tableBorder,
+          },
+          children: [
+            new Paragraph({
+              spacing: { before: 0, after: 0 },
+              children: [
+                new TextRun({
+                  text: cleanText(header),
+                  bold: true,
+                  size: 18,
+                  color: 'FFFFFF',
+                  font: FONT_FAMILY,
+                }),
+              ],
+            }),
+          ],
+        })
+    ),
+  });
+
+  const bodyRows = rows.map(
+    (cells, rowIdx) =>
+      new TableRow({
+        cantSplit: true,
+        children: cells.map(
+          (val, colIdx) =>
+            new TableCell({
+              width: { size: colWidthsPct[colIdx] ?? Math.floor(100 / headers.length), type: WidthType.PERCENTAGE },
+              shading:
+                rowIdx % 2 === 1
+                  ? { fill: COLOR_SOFT_BG, type: ShadingType.CLEAR, color: 'auto' }
+                  : undefined,
+              margins: { top: 90, bottom: 90, left: 120, right: 120 },
+              borders: {
+                top: tableBorder,
+                bottom: tableBorder,
+                left: tableBorder,
+                right: tableBorder,
+              },
+              children: [
+                new Paragraph({
+                  spacing: { before: 0, after: 0, line: 252 },
+                  children: [
+                    new TextRun({
+                      text: cleanText(val),
+                      bold: colIdx === 0,
+                      size: 18,
+                      color: colIdx === 0 ? COLOR_INK : COLOR_BODY,
+                      font: FONT_FAMILY,
+                    }),
+                  ],
+                }),
+              ],
+            })
+        ),
+      })
+  );
+
+  return new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    rows: [headerRow, ...bodyRows],
+  });
+}
+
+function makeSpacer(after = 120): Paragraph {
+  return new Paragraph({ spacing: { before: 0, after }, children: [] });
+}
+
+/**
+ * Builds a clean, fully editable Microsoft Word (.docx) document for any deliverable
+ * generated in the platform, preserving headings, structured lists, citations, callouts,
+ * and native tables, with optional institutional brand identification.
+ */
+export function buildAnalysisDocxDocument(
+  record: SavedAnalysisRecord,
+  deliverable: PdfExportFormat = 'summary',
+  options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
+): Document {
+  const analysis = sanitizeNormativeAnalysis(record.analysis);
+  const scanMode = resolveScanMode(record);
+  const lang = resolveRecordLanguage(record);
+  const labels = getPdfLocaleBundle(lang, scanMode);
+  const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
+  const includeBrand = options.includeBrand;
+
+  const docTitle = cleanText(
+    analysis.identification.documentAnalyzed || record.fileName
+  );
+  const deliverableLabel =
+    deliverable === 'mindmap'
+      ? labels.mindMapTitle
+      : deliverable === 'dashboard'
+        ? labels.dashboardTitle
+        : deliverable === 'infographic'
+          ? labels.infographicTitle
+          : deliverable === 'slides'
+            ? labels.slidesCoverEyebrowPrefix
+            : labels.sec1;
+
+  const children: Array<Paragraph | Table> = [];
+
+  // Editorial Document Title Block (clean white background, crisp cobalt top accent)
+  children.push(
+    new Paragraph({
+      spacing: { before: 0, after: 60 },
+      border: {
+        top: { style: BorderStyle.SINGLE, size: 18, color: COLOR_COBALT, space: 10 },
+      },
+      children: [
+        new TextRun({
+          text: cleanText(`${labels.analyzedDocEyebrow} · ${deliverableLabel}`),
+          bold: true,
+          size: 17,
+          color: COLOR_COBALT,
+          font: FONT_FAMILY,
+        }),
+      ],
+    })
+  );
+
+  children.push(
+    new Paragraph({
+      heading: HeadingLevel.TITLE,
+      spacing: { before: 40, after: 100 },
+      children: [
+        new TextRun({
+          text: docTitle,
+          bold: true,
+          size: 34,
+          color: COLOR_INK,
+          font: FONT_FAMILY,
+        }),
+      ],
+    })
+  );
+
+  // Metadata Summary Table (clean editorial grid)
+  const themeSummary = [
+    analysis.documentTheme?.domainArea,
+    analysis.documentTheme?.documentNature,
+    analysis.documentTheme?.contentArchetype,
+  ]
+    .filter((v): v is string => Boolean(v && v.trim()))
+    .join(' · ');
+
+  const metaRows: string[][] = [
+    [labels.modeLabel, labels.scanModeLabel],
+    [labels.languageLabel, labels.languageName],
+    ...(themeSummary ? [[labels.themeLabel, themeSummary]] : []),
+    [
+      labels.fileLabel,
+      `${record.fileName} (${formatFileSize(record.fileSize)})`,
+    ],
+    [labels.dateLabel, formatDateTimeForLocale(record.analyzedAt, lang)],
+  ];
+
+  children.push(
+    makeStyledTable(
+      [labels.analyzedDocEyebrow, labels.referenceLabel],
+      metaRows,
+      [30, 70]
+    )
+  );
+  children.push(makeSpacer(80));
+  children.push(
+    makeBodyParagraph(labels.principle, {
+      italic: true,
+      color: COLOR_MUTED,
+      spaceAfter: 160,
+    })
+  );
+
+  let sectionNum = 1;
+
+  // Core Thesis Callout (always prominent at top)
+  if (analysis.documentTheme?.coreThesis) {
+    children.push(
+      makeCalloutBox(
+        labels.coreThesisEyebrow,
+        [
+          makeBodyParagraph(analysis.documentTheme.coreThesis, {
+            bold: true,
+            color: COLOR_INK,
+            spaceAfter: 0,
+          }),
+        ],
+        'thesis'
+      )
+    );
+    children.push(makeSpacer(120));
+  }
+
+  // If user exported specifically from Mind Map, surface the Mind Map Architecture right up front
+  const renderMindMapSection = (numStr: string) => {
+    children.push(makeSectionHeading(numStr, labels.mindMapTitle));
+    children.push(
+      makeBodyParagraph(
+        `${mindMap.centralTopic}${mindMap.subtitle ? ` — ${mindMap.subtitle}` : ''}`,
+        { bold: true, color: COLOR_NAVY }
+      )
+    );
+    mindMap.branches.forEach((branch, idx) => {
+      children.push(
+        makeSubHeading(`${String(idx + 1).padStart(2, '0')}. ${branch.title}`)
+      );
+      branch.items.forEach((item) => {
+        children.push(makeBulletParagraph(item));
+      });
+    });
+  };
+
+  if (deliverable === 'mindmap') {
+    renderMindMapSection(`${sectionNum++}.`);
+  }
+
+  // Section: Executive Summary
+  children.push(makeSectionHeading(`${sectionNum++}.`, labels.sec1));
+  children.push(
+    ...makeStructuredProseParagraphs(analysis.identification.qualifiedSummary)
+  );
+
+  // Verified Numeric Metrics Table (if present in PDF — zero fabricated numbers)
+  const verifiedMetrics = analysis.documentTheme?.verifiedMetrics ?? [];
+  if (verifiedMetrics.length > 0) {
+    children.push(makeSubHeading(labels.dashboardVerifiedMetricsTitle));
+    children.push(
+      makeStyledTable(
+        [labels.themeLabel, labels.determinationLabel, labels.referenceLabel],
+        verifiedMetrics.map((m) => [m.label, m.value, m.reference]),
+        [36, 28, 36]
+      )
+    );
+    children.push(makeSpacer(100));
+  }
+
+  if (analysis.executiveSummary) {
+    const ex = analysis.executiveSummary;
+    const execRows: string[][] = [
+      [labels.execLabels[0], ex.normObject],
+      [labels.execLabels[1], ex.appliesTo],
+      [labels.execLabels[2], ex.purpose],
+      [labels.execLabels[3], ex.whatEffectivelyChanges],
+      [labels.execLabels[4], ex.mainDeterminations],
+      [labels.execLabels[5], ex.schoolDecisionsNeeded],
+      [labels.execLabels[6], ex.effectiveDate],
+      [labels.execLabels[7], ex.revokedOrAlteredNorms],
+    ].filter(([, val]) => Boolean(val && val.trim()));
+
+    if (execRows.length > 0) {
+      children.push(makeSpacer(60));
+      children.push(
+        makeStyledTable(
+          [labels.dashboardOverviewTitle, labels.determinationLabel],
+          execRows,
+          [32, 68]
+        )
+      );
+      children.push(makeSpacer(100));
+    }
+  }
+
+  // Section: Determination Map & Ranked Priorities
+  children.push(makeSectionHeading(`${sectionNum++}.`, labels.sec2));
+  if (analysis.determinationMap && analysis.determinationMap.length > 0) {
+    const detRows = analysis.determinationMap.map((d) => [
+      `${getLocalizedClassification(d.classification, lang)}\n${d.provision}`,
+      `${d.determination}${d.practicalImpact ? `\n\n${labels.practicalImpactLabel}: ${d.practicalImpact}` : ''}`,
+      `${d.whatToDo || labels.defaultAsIndicated}${d.conditionsOrExceptions ? `\n\n${labels.conditionsLabel}: ${d.conditionsOrExceptions}` : ''}`,
+      d.responsible,
+    ]);
+    children.push(
+      makeStyledTable(
+        [
+          labels.provisionLabel,
+          labels.determinationLabel,
+          labels.practicalApplicationLabel,
+          labels.responsibleOrAxisLabel,
+        ],
+        detRows,
+        [20, 34, 30, 16]
+      )
+    );
+    children.push(makeSpacer(100));
+  } else {
+    children.push(makeBodyParagraph(labels.mappedInFollowingNote));
+  }
+
+  if (analysis.priorities.length > 0) {
+    children.push(makeSubHeading(labels.sec2Sub));
+    children.push(
+      makeStyledTable(
+        [
+          labels.priorityPrefix,
+          labels.priorityPointLabel,
+          labels.practicalRelevanceLabel,
+          labels.referenceLabel,
+        ],
+        analysis.priorities.map((p) => [
+          getLocalizedUrgency(p.urgency, lang),
+          p.whatIsPriority,
+          p.whyForProfile,
+          p.documentReference,
+        ]),
+        [14, 34, 34, 18]
+      )
+    );
+    children.push(makeSpacer(100));
+  }
+
+  // Section: Agents / Concepts / Actors
+  if (
+    analysis.agentResponsibilities &&
+    analysis.agentResponsibilities.length > 0
+  ) {
+    children.push(makeSectionHeading(`${sectionNum++}.`, labels.sec3));
+    children.push(
+      makeStyledTable(
+        [
+          labels.responsibleOrAxisLabel,
+          labels.determinationLabel,
+          labels.referenceLabel,
+        ],
+        analysis.agentResponsibilities.map((a) => [
+          a.agent,
+          a.attributions,
+          a.legalBasis,
+        ]),
+        [24, 56, 20]
+      )
+    );
+    children.push(makeSpacer(100));
+  }
+
+  // Section: Practical Guidance
+  if (analysis.practicalGuidance.routineChanges.length > 0) {
+    children.push(makeSectionHeading(`${sectionNum++}.`, labels.sec4));
+    analysis.practicalGuidance.routineChanges.forEach((change, idx) => {
+      children.push(
+        makeSubHeading(
+          `${idx + 1}. ${labels.docRefHeading}: ${change.documentReference}`
+        )
+      );
+      children.push(
+        makeBulletParagraph(change.documentProvision, labels.expressedLabel)
+      );
+      if (change.technicalInterpretation) {
+        children.push(
+          makeBulletParagraph(
+            change.technicalInterpretation,
+            labels.technicalInterpretationLabel
+          )
+        );
+      }
+      children.push(
+        makeBulletParagraph(
+          change.practicalGuidance,
+          labels.recommendationLabel
+        )
+      );
+    });
+  }
+
+  // Section: Deadlines, Methods, Systems & Records
+  if (analysis.deadlinesAndSystems) {
+    const ds = analysis.deadlinesAndSystems;
+    children.push(makeSectionHeading(`${sectionNum++}.`, labels.sec5));
+    children.push(
+      makeBulletParagraph(ds.effectiveStart, labels.effectiveStartLabel)
+    );
+
+    if (ds.expressDeadlines.length > 0) {
+      children.push(makeSubHeading(labels.expressDeadlinesHeading));
+      children.push(
+        makeStyledTable(
+          [labels.determinationLabel, labels.deadlineLabel, labels.referenceLabel],
+          ds.expressDeadlines.map((d) => [d.item, d.deadline, d.legalBasis]),
+          [46, 30, 24]
+        )
+      );
+      children.push(makeSpacer(80));
+    }
+
+    if (ds.conditionalDeadlines.length > 0) {
+      children.push(makeSubHeading(labels.conditionalDeadlinesHeading));
+      ds.conditionalDeadlines.forEach((d) => {
+        children.push(
+          makeBulletParagraph(`${d.conditionOrRegulation} (${d.legalBasis})`, d.item)
+        );
+      });
+    }
+
+    if (ds.systemsAndPlatforms.length > 0) {
+      children.push(makeSubHeading(labels.systemsHeading));
+      ds.systemsAndPlatforms.forEach((s) => {
+        children.push(makeBulletParagraph(`${s.usage} (${s.legalBasis})`, s.name));
+      });
+    }
+
+    if (ds.requiredRecords.length > 0) {
+      children.push(makeSubHeading(labels.recordsHeading));
+      ds.requiredRecords.forEach((r) => {
+        children.push(
+          makeBulletParagraph(
+            `${labels.responsibleLabel}: ${r.responsible} (${r.legalBasis})`,
+            r.document
+          )
+        );
+      });
+    }
+  }
+
+  // Section: Critical Risks, Related References & Attention Gaps
+  const hasSec6 =
+    (analysis.criticalRisks?.length ?? 0) > 0 ||
+    (analysis.relatedNormatives?.length ?? 0) > 0 ||
+    analysis.practicalGuidance.attentionAndGaps.length > 0;
+
+  if (hasSec6) {
+    children.push(makeSectionHeading(`${sectionNum++}.`, labels.sec6));
+
+    if (analysis.criticalRisks && analysis.criticalRisks.length > 0) {
+      children.push(makeSubHeading(labels.criticalRisksSub));
+      children.push(
+        makeStyledTable(
+          [
+            labels.referenceLabel,
+            labels.riskIdentifiedLabel,
+            labels.safestInterpretationLabel,
+            labels.recommendedActionLabel,
+          ],
+          analysis.criticalRisks.map((r) => [
+            r.provision,
+            r.riskIdentified,
+            r.safestInterpretation,
+            r.recommendedAction,
+          ]),
+          [18, 28, 27, 27]
+        )
+      );
+      children.push(makeSpacer(100));
+    }
+
+    if (analysis.relatedNormatives && analysis.relatedNormatives.length > 0) {
+      children.push(makeSubHeading(labels.relatedRefsSub));
+      analysis.relatedNormatives.forEach((norm) => {
+        const badge = norm.requiresExternalVerification
+          ? labels.externalVerificationBadge
+          : labels.inPdfBadge;
+        children.push(
+          makeBulletParagraph(
+            `${norm.whatIsInPdf} (${norm.relationship} · ${norm.legalBasis} · ${badge})`,
+            norm.normMentioned
+          )
+        );
+      });
+    }
+
+    if (analysis.practicalGuidance.attentionAndGaps.length > 0) {
+      children.push(makeSubHeading(labels.gapsSub));
+      analysis.practicalGuidance.attentionAndGaps.forEach((gap) => {
+        const tag = gap.isOmissionOrGap
+          ? labels.omissionTag
+          : labels.attentionTag;
+        children.push(
+          makeBulletParagraph(
+            `${gap.detail} (${gap.documentReference})`,
+            `[${tag}] ${gap.topic}`
+          )
+        );
+      });
+    }
+  }
+
+  // Section: Implementation Checklist & Application Synthesis
+  children.push(makeSectionHeading(`${sectionNum++}.`, labels.sec7));
+  if (
+    analysis.implementationChecklist &&
+    analysis.implementationChecklist.length > 0
+  ) {
+    children.push(
+      makeStyledTable(
+        [
+          labels.deadlineLabel,
+          labels.determinationLabel,
+          labels.responsibleLabel,
+          labels.evidenceLabel,
+          labels.referenceLabel,
+        ],
+        analysis.implementationChecklist.map((c) => [
+          `${getLocalizedTemporality(c.temporality, lang)}\n${c.deadline}`,
+          c.action,
+          c.responsible,
+          c.complianceEvidence,
+          c.legalBasis,
+        ]),
+        [16, 32, 16, 22, 14]
+      )
+    );
+    children.push(makeSpacer(100));
+  } else if (analysis.practicalGuidance.actionsAndDeadlines.length > 0) {
+    children.push(
+      makeStyledTable(
+        [
+          labels.determinationLabel,
+          labels.deadlineLabel,
+          labels.recordLabel,
+          labels.referenceLabel,
+        ],
+        analysis.practicalGuidance.actionsAndDeadlines.map((a) => [
+          a.action,
+          a.deadline,
+          a.recordRequired,
+          a.documentReference,
+        ]),
+        [40, 20, 22, 18]
+      )
+    );
+    children.push(makeSpacer(100));
+  } else {
+    children.push(makeBodyParagraph(labels.noAdditionalActionsNote));
+  }
+
+  if (analysis.documentTheme?.applicationSynthesis) {
+    children.push(
+      makeCalloutBox(
+        labels.applicationSynthesisHeading,
+        makeStructuredProseParagraphs(analysis.documentTheme.applicationSynthesis),
+        'thesis'
+      )
+    );
+    children.push(makeSpacer(100));
+  }
+
+  // Include Thematic Mind Map outline for non-mindmap exports as structured quick-reference
+  if (deliverable !== 'mindmap' && mindMap.branches.length > 0) {
+    renderMindMapSection(`${sectionNum++}.`);
+  }
+
+  // Section: Fidelity Audit & 0-100 Evaluation Matrix
+  if (analysis.legalAudit) {
+    children.push(makeSectionHeading(`${sectionNum++}.`, labels.sec8));
+    const auditPairs: Array<[string, string]> = [
+      [labels.auditLabels[0], analysis.legalAudit.jointReadingNotes],
+      [labels.auditLabels[1], analysis.legalAudit.preferencePossibilityProhibition],
+      [labels.auditLabels[2], analysis.legalAudit.instrumentPurposes],
+      [labels.auditLabels[3], analysis.legalAudit.classificationControlNotes],
+      [labels.auditLabels[4], analysis.legalAudit.fidelityValidationSummary],
+    ];
+    auditPairs.forEach(([lbl, txt]) => {
+      if (!txt) return;
+      children.push(makeSubHeading(lbl));
+      children.push(...makeStructuredProseParagraphs(txt));
+    });
+  }
+
+  // Running Header (clean editorial document reference — no brand clutter)
+  const headerParagraph = new Paragraph({
+    alignment: AlignmentType.RIGHT,
+    spacing: { before: 0, after: 80 },
+    border: {
+      bottom: { style: BorderStyle.SINGLE, size: 4, color: COLOR_BORDER, space: 4 },
+    },
+    children: [
+      new TextRun({
+        text: docTitle.length > 82 ? `${docTitle.slice(0, 79).trimEnd()}...` : docTitle,
+        size: 16,
+        color: COLOR_SUBTLE,
+        font: FONT_FAMILY,
+      }),
+    ],
+  });
+
+  // Running Footer (discreet institutional brand when enabled, 100% neutral when disabled)
+  const footerRuns: TextRun[] = [];
+  if (includeBrand) {
+    footerRuns.push(
+      new TextRun({
+        text: EXPORT_BRAND_FOOTER,
+        size: 16,
+        color: COLOR_SUBTLE,
+        font: FONT_FAMILY,
+      }),
+      new TextRun({ text: '\t', size: 16, font: FONT_FAMILY })
+    );
+  }
+  footerRuns.push(
+    new TextRun({
+      children: [PageNumber.CURRENT, ' / ', PageNumber.TOTAL_PAGES],
+      size: 16,
+      color: COLOR_SUBTLE,
+      font: FONT_FAMILY,
+    })
+  );
+
+  const footerParagraph = new Paragraph({
+    alignment: includeBrand ? AlignmentType.LEFT : AlignmentType.RIGHT,
+    tabStops: includeBrand
+      ? [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }]
+      : undefined,
+    spacing: { before: 80, after: 0 },
+    border: {
+      top: { style: BorderStyle.SINGLE, size: 4, color: COLOR_BORDER, space: 4 },
+    },
+    children: footerRuns,
+  });
+
+  return new Document({
+    title: docTitle,
+    subject: deliverableLabel,
+    creator: includeBrand ? EXPORT_BRAND_MARK : '',
+    description: includeBrand ? EXPORT_BRAND_FOOTER : docTitle,
+    sections: [
+      {
+        properties: {
+          titlePage: true,
+          page: {
+            size: {
+              width: 11906, // A4 width (210mm)
+              height: 16838, // A4 height (297mm)
+            },
+            margin: {
+              top: PAGE_MARGIN_TWIPS,
+              bottom: PAGE_MARGIN_TWIPS,
+              left: PAGE_MARGIN_TWIPS,
+              right: PAGE_MARGIN_TWIPS,
+            },
+          },
+        },
+        headers: {
+          first: new Header({ children: [] }),
+          default: new Header({ children: [headerParagraph] }),
+        },
+        footers: {
+          first: new Footer({ children: [footerParagraph] }),
+          default: new Footer({ children: [footerParagraph] }),
+        },
+        children,
+      },
+    ],
+  });
+}
+
+export async function exportDeliverableToDocx(
+  record: SavedAnalysisRecord,
+  deliverable: PdfExportFormat = 'summary',
+  options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
+): Promise<void> {
+  const doc = buildAnalysisDocxDocument(record, deliverable, options);
+  const blob = await Packer.toBlob(doc);
+  const fileName = buildCleanExportFilename(
+    record,
+    deliverable,
+    'docx',
+    options.includeBrand
+  );
+  triggerBlobDownload(blob, fileName);
+}

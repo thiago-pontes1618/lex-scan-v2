@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   ChevronDown,
   Copy,
   Edit3,
   ExternalLink,
   FileDown,
+  FileText,
   LayoutDashboard,
   Layers,
   Loader2,
@@ -43,6 +45,13 @@ import {
   exportInfographicToPdf,
   exportSlidesToPdf,
 } from '../utils/pdfVisualExports';
+import { exportDeliverableToDocx } from '../utils/docxExport';
+import { exportDeliverableToPptx } from '../utils/pptxExport';
+import {
+  EXPORT_BRAND_MARK,
+  EXPORT_BRAND_URL,
+  type ExportFileType,
+} from '../utils/exportTypes';
 import { FejexLogo } from './FejexLogo';
 
 interface ReportViewProps {
@@ -50,13 +59,11 @@ interface ReportViewProps {
   onNewAnalysis: () => void;
 }
 
-interface PdfDeliverableCardMeta {
+interface DeliverableCardMeta {
   id: PdfExportFormat;
   title: string;
   subtitle: string;
   description: string;
-  buttonLabel: string;
-  loadingLabel: string;
   icon: typeof FileDown;
   isPrimary?: boolean;
   iconClasses: string;
@@ -111,9 +118,10 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
     [record, scanMode, outputLanguage, analysis]
   );
 
-  const [exportingFormat, setExportingFormat] = useState<PdfExportFormat | null>(
-    null
-  );
+  // Brand identification toggle — ACTIVE by default per product specification
+  const [includeBrand, setIncludeBrand] = useState(true);
+  const [exportingKey, setExportingKey] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [copiedWhatsapp, setCopiedWhatsapp] = useState(false);
   const [isEditingWhatsapp, setIsEditingWhatsapp] = useState(false);
   const [whatsappDraft, setWhatsappDraft] = useState(analysis.whatsappMessage);
@@ -124,6 +132,7 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
     setIsEditingWhatsapp(false);
     setCopiedWhatsapp(false);
     setShowExtraFormats(false);
+    setExportError(null);
   }, [record.id, analysis.whatsappMessage]);
 
   const sanitizedWhatsappDraft = useMemo(
@@ -143,29 +152,53 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
     [record, scanMode, outputLanguage, selectedFormats, analysis]
   );
 
-  const handleExportPdf = async (format: PdfExportFormat) => {
-    if (exportingFormat) return;
-    setExportingFormat(format);
+  const handleExportDeliverable = async (
+    deliverable: PdfExportFormat,
+    fileType: ExportFileType
+  ) => {
+    if (exportingKey) return;
+    const key = `${deliverable}:${fileType}`;
+    setExportingKey(key);
+    setExportError(null);
+    const options = { includeBrand };
+
     try {
-      switch (format) {
+      if (fileType === 'docx') {
+        await exportDeliverableToDocx(normalizedRecord, deliverable, options);
+        return;
+      }
+      if (fileType === 'pptx') {
+        await exportDeliverableToPptx(normalizedRecord, deliverable, options);
+        return;
+      }
+      switch (deliverable) {
         case 'summary':
-          await exportAnalysisToPdf(normalizedRecord);
+          await exportAnalysisToPdf(normalizedRecord, options);
           break;
         case 'mindmap':
-          await exportMindMapToPdf(normalizedRecord);
+          await exportMindMapToPdf(normalizedRecord, options);
           break;
         case 'dashboard':
-          await exportDashboardToPdf(normalizedRecord);
+          await exportDashboardToPdf(normalizedRecord, options);
           break;
         case 'infographic':
-          await exportInfographicToPdf(normalizedRecord);
+          await exportInfographicToPdf(normalizedRecord, options);
           break;
         case 'slides':
-          await exportSlidesToPdf(normalizedRecord);
+          await exportSlidesToPdf(normalizedRecord, options);
           break;
       }
+    } catch (err) {
+      console.error('[Lex Scan][export] Falha ao gerar arquivo:', {
+        deliverable,
+        fileType,
+        err,
+      });
+      setExportError(
+        'Não foi possível gerar o arquivo selecionado. Tente novamente em instantes.'
+      );
     } finally {
-      setExportingFormat(null);
+      setExportingKey(null);
     }
   };
 
@@ -186,15 +219,13 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
     setTimeout(() => setCopiedWhatsapp(false), 2400);
   };
 
-  const allPdfDeliverables: PdfDeliverableCardMeta[] = [
+  const allDeliverables: DeliverableCardMeta[] = [
     {
       id: 'summary',
-      title: 'Resumo em PDF',
-      subtitle: 'Até 3 páginas · Adaptado ao documento',
+      title: 'Resumo Estruturado',
+      subtitle: 'PDF até 3 págs. · Word editável · Slides',
       description:
-        'Síntese qualificada, estruturada e alinhada — calibrada automaticamente conforme a extensão e complexidade do PDF analisado.',
-      buttonLabel: 'Baixar Resumo em PDF',
-      loadingLabel: 'Gerando Resumo...',
+        'Síntese qualificada e estruturada com hierarquia editorial limpa, tabelas organizadas e referências rastreáveis.',
       icon: FileDown,
       isPrimary: true,
       iconClasses:
@@ -202,63 +233,55 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
     },
     {
       id: 'mindmap',
-      title: 'Mapa Mental em PDF',
+      title: 'Mapa Mental',
       subtitle: `${mindMapPreview.branches.length} ramos temáticos · Paisagem A4`,
       description:
-        'Visualização hierárquica com tema central, ramos coloridos e subtópicos objetivos para leitura rápida.',
-      buttonLabel: 'Baixar Mapa Mental',
-      loadingLabel: 'Gerando Mapa Mental...',
+        'Visualização hierárquica com tema central, ramos coloridos e subtópicos objetivos para consulta rápida.',
       icon: Network,
       iconClasses:
         'border-cyan-200 bg-cyan-50 text-cyan-700 dark:border-cyan-400/35 dark:bg-cyan-950/60 dark:text-cyan-300',
     },
     {
       id: 'dashboard',
-      title: 'Dashboard em PDF',
+      title: 'Dashboard Executivo',
       subtitle: 'Visão executiva · Indicadores reais',
       description:
         'Painel executivo em paisagem com contagens reais e métricas literais do documento, prioridades e alertas críticos.',
-      buttonLabel: 'Baixar Dashboard',
-      loadingLabel: 'Gerando Dashboard...',
       icon: LayoutDashboard,
       iconClasses:
         'border-blue-300/80 bg-blue-50 text-blue-800 dark:border-blue-400/40 dark:bg-blue-950/70 dark:text-blue-300',
     },
     {
       id: 'infographic',
-      title: 'Infográfico em PDF',
+      title: 'Infográfico Visual',
       subtitle: 'Blocos visuais e fluxo · Retrato A4',
       description:
         'Diagramação em cards, pilares numerados e fluxo sequencial de aplicação pronto para consulta visual.',
-      buttonLabel: 'Baixar Infográfico',
-      loadingLabel: 'Gerando Infográfico...',
       icon: Layers,
       iconClasses:
         'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-400/35 dark:bg-sky-950/60 dark:text-sky-300',
     },
     {
       id: 'slides',
-      title: 'Slides / Apresentação',
-      subtitle: '7 slides sequenciais · Widescreen 16:9',
+      title: 'Apresentação em Slides',
+      subtitle: 'Deck 16:9 · Capa limpa · Paleta temática',
       description:
-        'Apresentação executiva pronta para reunião com capa FeJEx, visão geral, prioridades, mapa temático e plano de ação.',
-      buttonLabel: 'Baixar Slides em PDF',
-      loadingLabel: 'Gerando Slides...',
+        'Apresentação executiva com capa limpa, paleta adaptada ao tema e slides organizados prontos para edição.',
       icon: Presentation,
       iconClasses:
         'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-400/35 dark:bg-indigo-950/60 dark:text-blue-300',
     },
   ];
 
-  const selectedPdfDeliverables = allPdfDeliverables.filter((item) =>
+  const selectedDeliverables = allDeliverables.filter((item) =>
     selectedFormats.includes(item.id)
   );
-  const unselectedPdfDeliverables = allPdfDeliverables.filter(
+  const unselectedDeliverables = allDeliverables.filter(
     (item) => !selectedFormats.includes(item.id)
   );
   const whatsappPreselected = selectedFormats.includes('whatsapp');
   const extraFormatsCount =
-    unselectedPdfDeliverables.length + (whatsappPreselected ? 0 : 1);
+    unselectedDeliverables.length + (whatsappPreselected ? 0 : 1);
 
   const themeLine = [
     analysis.documentTheme?.domainArea,
@@ -267,14 +290,57 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
     .filter((v): v is string => Boolean(v && v.trim()))
     .join(' · ');
 
-  const renderPdfCard = (
-    item: PdfDeliverableCardMeta,
+  const renderBrandControlBar = () => (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3.5 shadow-xs dark:border-slate-800 dark:bg-[#0B101C] dark:shadow-none">
+      <div className="min-w-0 space-y-0.5">
+        <label
+          htmlFor="lex-include-brand-toggle"
+          className="block cursor-pointer text-xs sm:text-sm font-semibold text-slate-900 dark:text-white"
+        >
+          Incluir identificação da marca (FeJEx / Lex Scan)
+        </label>
+        <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+          {includeBrand
+            ? `Ativo: rodapé institucional discreto (${EXPORT_BRAND_MARK} · ${EXPORT_BRAND_URL}) em PDF, Word e PowerPoint, mantendo a capa limpa.`
+            : 'Desativado: arquivos PDF, Word (.docx) e PowerPoint (.pptx) neutros, sem logotipo, nome da marca ou URL.'}
+        </p>
+      </div>
+
+      <button
+        id="lex-include-brand-toggle"
+        type="button"
+        role="switch"
+        aria-checked={includeBrand}
+        onClick={() => setIncludeBrand((prev) => !prev)}
+        className={`lex-interactive relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+          includeBrand
+            ? 'border-blue-600 bg-blue-600 dark:border-cyan-400 dark:bg-cyan-400'
+            : 'border-slate-300 bg-slate-200 dark:border-slate-700 dark:bg-slate-800'
+        }`}
+      >
+        <span className="sr-only">
+          Incluir identificação da marca (FeJEx / Lex Scan)
+        </span>
+        <span
+          aria-hidden="true"
+          className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform duration-200 dark:bg-slate-950 ${
+            includeBrand ? 'translate-x-5.5' : 'translate-x-1'
+          }`}
+        />
+      </button>
+    </div>
+  );
+
+  const renderDeliverableCard = (
+    item: DeliverableCardMeta,
     index: number,
     isFirstSelected: boolean
   ) => {
     const Icon = item.icon;
-    const isExporting = exportingFormat === item.id;
-    const isAnyExporting = exportingFormat !== null;
+    const isAnyExporting = exportingKey !== null;
+    const isPdfLoading = exportingKey === `${item.id}:pdf`;
+    const isDocxLoading = exportingKey === `${item.id}:docx`;
+    const isPptxLoading = exportingKey === `${item.id}:pptx`;
     const staggerClass = `lex-stagger-${Math.min(6, index + 1)}`;
     const usePrimaryStyle = item.isPrimary || isFirstSelected;
 
@@ -304,28 +370,70 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void handleExportPdf(item.id)}
-          disabled={isAnyExporting}
-          className={
-            usePrimaryStyle
-              ? 'lex-interactive inline-flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-700 via-blue-600 to-cyan-600 px-4 py-2.5 text-xs font-semibold text-white hover:from-blue-800 hover:via-blue-700 hover:to-cyan-500 disabled:opacity-60 dark:from-blue-600 dark:via-sky-500 dark:to-cyan-400 dark:text-slate-950 dark:hover:from-blue-500 dark:hover:to-cyan-300 whitespace-nowrap'
-              : 'lex-interactive inline-flex w-full items-center justify-center gap-2 rounded-lg border border-blue-200 bg-white px-4 py-2.5 text-xs font-semibold text-blue-800 hover:border-blue-600 hover:bg-blue-50/70 hover:text-blue-900 disabled:opacity-60 dark:border-blue-500/40 dark:bg-[#070B14] dark:text-cyan-300 dark:hover:border-cyan-400 dark:hover:bg-blue-950/60 dark:hover:text-white whitespace-nowrap'
-          }
-        >
-          {isExporting ? (
-            <>
-              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-              <span>{item.loadingLabel}</span>
-            </>
-          ) : (
-            <>
-              <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span>{item.buttonLabel}</span>
-            </>
-          )}
-        </button>
+        <div className="space-y-2 pt-1">
+          <button
+            type="button"
+            onClick={() => void handleExportDeliverable(item.id, 'pdf')}
+            disabled={isAnyExporting}
+            className={
+              usePrimaryStyle
+                ? 'lex-interactive inline-flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-700 via-blue-600 to-cyan-600 px-4 py-2.5 text-xs font-semibold text-white hover:from-blue-800 hover:via-blue-700 hover:to-cyan-500 disabled:opacity-60 dark:from-blue-600 dark:via-sky-500 dark:to-cyan-400 dark:text-slate-950 dark:hover:from-blue-500 dark:hover:to-cyan-300 whitespace-nowrap'
+                : 'lex-interactive inline-flex w-full items-center justify-center gap-2 rounded-lg border border-blue-200 bg-white px-4 py-2.5 text-xs font-semibold text-blue-800 hover:border-blue-600 hover:bg-blue-50/70 hover:text-blue-900 disabled:opacity-60 dark:border-blue-500/40 dark:bg-[#070B14] dark:text-cyan-300 dark:hover:border-cyan-400 dark:hover:bg-blue-950/60 dark:hover:text-white whitespace-nowrap'
+            }
+          >
+            {isPdfLoading ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                <span>Gerando PDF...</span>
+              </>
+            ) : (
+              <>
+                <FileDown className="h-3.5 w-3.5 shrink-0" />
+                <span>Baixar PDF (.pdf)</span>
+              </>
+            )}
+          </button>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => void handleExportDeliverable(item.id, 'docx')}
+              disabled={isAnyExporting}
+              className="lex-interactive inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-2 text-[11px] font-semibold text-slate-800 hover:border-blue-500 hover:bg-blue-50/70 hover:text-blue-900 disabled:opacity-60 dark:border-slate-700/80 dark:bg-[#070B14] dark:text-slate-200 dark:hover:border-cyan-400 dark:hover:bg-blue-950/60 dark:hover:text-white whitespace-nowrap"
+            >
+              {isDocxLoading ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0 text-blue-600 dark:text-cyan-400" />
+                  <span>Gerando...</span>
+                </>
+              ) : (
+                <>
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-blue-700 dark:text-cyan-400" />
+                  <span>Word (.docx)</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleExportDeliverable(item.id, 'pptx')}
+              disabled={isAnyExporting}
+              className="lex-interactive inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-2 text-[11px] font-semibold text-slate-800 hover:border-blue-500 hover:bg-blue-50/70 hover:text-blue-900 disabled:opacity-60 dark:border-slate-700/80 dark:bg-[#070B14] dark:text-slate-200 dark:hover:border-cyan-400 dark:hover:bg-blue-950/60 dark:hover:text-white whitespace-nowrap"
+            >
+              {isPptxLoading ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0 text-blue-600 dark:text-cyan-400" />
+                  <span>Gerando...</span>
+                </>
+              ) : (
+                <>
+                  <Presentation className="h-3.5 w-3.5 shrink-0 text-blue-700 dark:text-cyan-400" />
+                  <span>PowerPoint (.pptx)</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
       </div>
     );
   };
@@ -345,7 +453,7 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
               Mensagem para WhatsApp
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Pronta para copiar e colar · Idioma: {languageDisplayLabel} · Não incluída nos PDFs
+              Pronta para copiar e colar · Idioma: {languageDisplayLabel} · Não incluída nos arquivos exportados
             </p>
           </div>
         </div>
@@ -482,25 +590,41 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
         </div>
       </section>
 
-      {/* Pre-Selected PDF Export Deliverables */}
-      {selectedPdfDeliverables.length > 0 && (
-        <section aria-label="Downloads da análise em PDF" className="space-y-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
-            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-              Exportações em PDF selecionadas
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Identidade {APP_PRODUCT_NAME} / FeJEx · 100% em {getLanguageNativeName(effectiveLang)} · Zero LaTeX
-            </p>
-          </div>
+      {/* Multiformat Export Controls & Brand Identification Switch */}
+      <section aria-label="Exportação multiformato da análise" className="space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
+          <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+            Exportações multiformato (PDF, Word e PowerPoint)
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            100% em {getLanguageNativeName(effectiveLang)} · Arquivos nativos e editáveis · Zero LaTeX
+          </p>
+        </div>
 
+        {renderBrandControlBar()}
+
+        {exportError && (
+          <div
+            role="alert"
+            className="flex items-center gap-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{exportError}</span>
+          </div>
+        )}
+
+        {selectedDeliverables.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {selectedPdfDeliverables.map((item, idx) =>
-              renderPdfCard(item, idx, idx === 0)
+            {selectedDeliverables.map((item, idx) =>
+              renderDeliverableCard(item, idx, idx === 0)
             )}
           </div>
-        </section>
-      )}
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {renderDeliverableCard(allDeliverables[0], 0, true)}
+          </div>
+        )}
+      </section>
 
       {/* Pre-Selected WhatsApp Section */}
       {whatsappPreselected && renderWhatsappSection()}
@@ -534,10 +658,10 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
           >
             <div className="lex-disclosure-inner">
               <div className="space-y-5 pt-2">
-                {unselectedPdfDeliverables.length > 0 && (
+                {unselectedDeliverables.length > 0 && (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {unselectedPdfDeliverables.map((item, idx) =>
-                      renderPdfCard(item, idx, false)
+                    {unselectedDeliverables.map((item, idx) =>
+                      renderDeliverableCard(item, idx, false)
                     )}
                   </div>
                 )}
@@ -550,3 +674,4 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
     </div>
   );
 }
+

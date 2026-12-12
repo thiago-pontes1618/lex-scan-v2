@@ -23,6 +23,13 @@ import {
   sanitizeNormativeAnalysis,
   sanitizePdfExportText,
 } from './textSanitizer';
+import {
+  buildCleanExportFilename,
+  DEFAULT_EXPORT_OPTIONS,
+  EXPORT_BRAND_FOOTER,
+  EXPORT_BRAND_MARK,
+  type DocumentExportOptions,
+} from './exportTypes';
 
 export type RgbColor = [number, number, number];
 
@@ -349,13 +356,18 @@ function applySummaryProfile(
  */
 export function buildAnalysisPdfDocument(
   record: SavedAnalysisRecord,
-  logoDataUrl: string | null = null
+  logoDataUrl: string | null = null,
+  options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
   let finalDoc: jsPDF | null = null;
 
   for (const profile of SUMMARY_PROFILES) {
     const calibratedRecord = applySummaryProfile(record, profile);
-    const candidate = renderSummaryPdfInternal(calibratedRecord, logoDataUrl);
+    const candidate = renderSummaryPdfInternal(
+      calibratedRecord,
+      logoDataUrl,
+      options
+    );
     finalDoc = candidate;
     if (candidate.getNumberOfPages() <= MAX_SUMMARY_PAGES) {
       return candidate;
@@ -394,12 +406,14 @@ export function buildAnalysisPdfDocument(
 
 function renderSummaryPdfInternal(
   record: SavedAnalysisRecord,
-  logoDataUrl: string | null = null
+  _logoDataUrl: string | null = null,
+  options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
   const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
   const lang = resolveRecordLanguage(record);
   const labels = getPdfLocaleBundle(lang, scanMode);
+  const includeBrand = options.includeBrand;
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -410,7 +424,7 @@ function renderSummaryPdfInternal(
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
 
-  // Standardized editorial geometry
+  // Standardized editorial geometry on clean white background
   const marginX = 16;
   const contentWidth = pageWidth - marginX * 2; // 178mm on A4
   const continuationTopY = 20;
@@ -430,48 +444,43 @@ function renderSummaryPdfInternal(
   const COLOR_AMBER: RgbColor = [180, 83, 9];
   const COLOR_RED: RgbColor = [185, 28, 28];
 
-  // Page 1 corporate black header band with FeJEx logo
-  doc.setFillColor(0, 0, 0);
-  doc.rect(0, 0, pageWidth, 30, 'F');
-
-  // Cobalt accent rule beneath the header band
+  // Clean white editorial top accent bar (subtle navy/cobalt hairline)
+  doc.setFillColor(15, 41, 74);
+  doc.rect(0, 0, pageWidth, 2.2, 'F');
   doc.setFillColor(29, 78, 216);
-  doc.rect(0, 30, pageWidth, 1.2, 'F');
+  doc.rect(marginX, 0, 38, 2.2, 'F');
 
-  if (logoDataUrl) {
-    doc.addImage(logoDataUrl, 'JPEG', marginX, 5, 30, 20);
-  }
-
-  const headerTextX = logoDataUrl ? marginX + 35 : marginX;
-  const headerMaxWidth = pageWidth - marginX - headerTextX;
-
-  doc.setTextColor(255, 255, 255);
+  // Quiet single-line editorial header metadata strip on white canvas
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text(sanitizePdfExportText(APP_PRODUCT_NAME), headerTextX, 12.8);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.4);
-  doc.setTextColor(203, 213, 225);
+  doc.setFontSize(8.2);
+  doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
   doc.text(
-    truncateToWidth(doc, FEJEX_BRAND_NAME, headerMaxWidth),
-    headerTextX,
-    18.8
+    sanitizePdfExportText(
+      includeBrand ? `${EXPORT_BRAND_MARK} · ${labels.sec1}` : labels.sec1
+    ),
+    marginX,
+    11.5
   );
 
-  doc.setFontSize(8);
-  doc.setTextColor(148, 163, 184);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
   doc.text(
     truncateToWidth(
       doc,
       `${labels.headerSubtitle} ${formatDateTimeForLocale(record.analyzedAt, lang)}`,
-      headerMaxWidth
+      contentWidth * 0.56
     ),
-    headerTextX,
-    24.4
+    pageWidth - marginX,
+    11.5,
+    { align: 'right' }
   );
 
-  let y = 38;
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.28);
+  doc.line(marginX, 14.5, pageWidth - marginX, 14.5);
+
+  let y = 19.5;
   let sectionCount = 0;
 
   const applyFontStyle = (
@@ -1483,19 +1492,19 @@ function renderSummaryPdfInternal(
 
     if (page > 1) {
       applyFontStyle('helvetica', true, 7.8, COLOR_NAVY);
-      doc.text(sanitizePdfExportText(APP_PRODUCT_NAME), marginX, 10.5);
-
-      const brandLabel = ` · ${sanitizePdfExportText(FEJEX_BRAND_NAME)}`;
-      const appWidth = doc.getTextWidth(sanitizePdfExportText(APP_PRODUCT_NAME));
-      applyFontStyle('helvetica', false, 7.5, COLOR_SUBTLE);
       doc.text(
-        truncateToWidth(doc, brandLabel, contentWidth * 0.48),
-        marginX + appWidth,
+        truncateToWidth(
+          doc,
+          includeBrand ? EXPORT_BRAND_MARK : labels.sec1,
+          contentWidth * 0.42
+        ),
+        marginX,
         10.5
       );
 
+      applyFontStyle('helvetica', false, 7.5, COLOR_SUBTLE);
       doc.text(
-        truncateToWidth(doc, shortDocTitle, contentWidth * 0.44),
+        truncateToWidth(doc, shortDocTitle, contentWidth * 0.54),
         pageWidth - marginX,
         10.5,
         { align: 'right' }
@@ -1511,7 +1520,13 @@ function renderSummaryPdfInternal(
     doc.line(marginX, pageHeight - 14.5, pageWidth - marginX, pageHeight - 14.5);
 
     applyFontStyle('helvetica', false, 8, COLOR_SUBTLE);
-    doc.text(sanitizePdfExportText(APP_SIGNATURE), marginX, pageHeight - 9.2);
+    if (includeBrand) {
+      doc.text(
+        sanitizePdfExportText(EXPORT_BRAND_FOOTER),
+        marginX,
+        pageHeight - 9.2
+      );
+    }
     doc.text(
       sanitizePdfExportText(labels.pageOf(page, totalPages)),
       pageWidth - marginX,
@@ -1752,12 +1767,15 @@ const MIND_MAP_PALETTES: BranchPalette[] = [
  */
 export function buildMindMapPdfDocument(
   record: SavedAnalysisRecord,
-  logoDataUrl: string | null = null
+  logoDataUrl: string | null = null,
+  options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
   const scanMode = resolveScanMode(record);
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
   const mindMap = deriveMindMapData(record);
+  const includeBrand = options.includeBrand;
+  const activeLogo = includeBrand ? logoDataUrl : null;
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -1900,26 +1918,35 @@ export function buildMindMapPdfDocument(
     doc.setFillColor(248, 250, 252);
     doc.rect(0, 0, pageWidth, pageHeight, 'F');
 
-    // Page 1 full corporate black header band
+    // Page 1 header band (branded when includeBrand=true, clean neutral when false)
     if (pageIdx === 0) {
-      doc.setFillColor(0, 0, 0);
-      doc.rect(0, 0, pageWidth, 23, 'F');
+      if (includeBrand) {
+        doc.setFillColor(0, 0, 0);
+        doc.rect(0, 0, pageWidth, 23, 'F');
+      } else {
+        doc.setFillColor(15, 23, 42);
+        doc.rect(0, 0, pageWidth, 23, 'F');
+      }
 
       doc.setFillColor(29, 78, 216);
       doc.rect(0, 23, pageWidth, 1.1, 'F');
 
-      if (logoDataUrl) {
-        doc.addImage(logoDataUrl, 'JPEG', marginX, 3.5, 24, 16);
+      if (activeLogo) {
+        doc.addImage(activeLogo, 'JPEG', marginX, 3.5, 24, 16);
       }
 
-      const hdrX = logoDataUrl ? marginX + 28.5 : marginX;
+      const hdrX = activeLogo ? marginX + 28.5 : marginX;
       const hdrW = pageWidth - marginX - hdrX;
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(12.5);
       doc.setTextColor(255, 255, 255);
       doc.text(
-        sanitizePdfExportText(`${APP_PRODUCT_NAME} · ${locale.mindMapTitle}`),
+        sanitizePdfExportText(
+          includeBrand
+            ? `${EXPORT_BRAND_MARK} · ${locale.mindMapTitle}`
+            : locale.mindMapTitle
+        ),
         hdrX,
         10.2
       );
@@ -1927,7 +1954,15 @@ export function buildMindMapPdfDocument(
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.4);
       doc.setTextColor(203, 213, 225);
-      doc.text(truncateToWidth(doc, FEJEX_BRAND_NAME, hdrW * 0.6), hdrX, 15.6);
+      doc.text(
+        truncateToWidth(
+          doc,
+          includeBrand ? FEJEX_BRAND_NAME : mindMap.centralTopic,
+          hdrW * 0.6
+        ),
+        hdrX,
+        15.6
+      );
 
       doc.setFontSize(7.6);
       doc.setTextColor(148, 163, 184);
@@ -1961,7 +1996,11 @@ export function buildMindMapPdfDocument(
       doc.setFontSize(8.2);
       doc.setTextColor(15, 41, 74);
       doc.text(
-        sanitizePdfExportText(`${APP_PRODUCT_NAME} · ${locale.mindMapContinuation}`),
+        sanitizePdfExportText(
+          includeBrand
+            ? `${EXPORT_BRAND_MARK} · ${locale.mindMapContinuation}`
+            : locale.mindMapContinuation
+        ),
         marginX,
         10.2
       );
@@ -2206,7 +2245,7 @@ export function buildMindMapPdfDocument(
     doc.circle(rootX + rootW, actualRootCenterY, 1.15, 'F');
   });
 
-  // Institutional footer on every landscape page (zero WhatsApp text)
+  // Footer on every landscape page (discreet institutional brand when enabled, neutral when disabled)
   const totalPages = doc.getNumberOfPages();
   for (let page = 1; page <= totalPages; page++) {
     doc.setPage(page);
@@ -2214,10 +2253,16 @@ export function buildMindMapPdfDocument(
     doc.setLineWidth(0.25);
     doc.line(marginX, pageHeight - 12.2, pageWidth - marginX, pageHeight - 12.2);
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.8);
-    doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
-    doc.text(sanitizePdfExportText(APP_SIGNATURE), marginX, pageHeight - 7.4);
+    if (includeBrand) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.8);
+      doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
+      doc.text(
+        sanitizePdfExportText(EXPORT_BRAND_FOOTER),
+        marginX,
+        pageHeight - 7.4
+      );
+    }
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.8);
@@ -2236,33 +2281,35 @@ export function buildMindMapPdfDocument(
 }
 
 export async function exportAnalysisToPdf(
-  record: SavedAnalysisRecord
+  record: SavedAnalysisRecord,
+  options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): Promise<void> {
-  const logoDataUrl = await loadImageAsDataUrl(FEJEX_LOGO_URL);
-  const doc = buildAnalysisPdfDocument(record, logoDataUrl);
-  const locale = getPdfLocaleBundle(
-    resolveRecordLanguage(record),
-    resolveScanMode(record)
+  const logoDataUrl = options.includeBrand
+    ? await loadImageAsDataUrl(FEJEX_LOGO_URL)
+    : null;
+  const doc = buildAnalysisPdfDocument(record, logoDataUrl, options);
+  const fileName = buildCleanExportFilename(
+    record,
+    'summary',
+    'pdf',
+    options.includeBrand
   );
-
-  const safeBase = record.fileName
-    .replace(/\.pdf$/i, '')
-    .replace(/[^a-zA-Z0-9_-]+/g, '_');
-  doc.save(`LexScan_${locale.filePrefixes.summary}_${safeBase}.pdf`);
+  doc.save(fileName);
 }
 
 export async function exportMindMapToPdf(
-  record: SavedAnalysisRecord
+  record: SavedAnalysisRecord,
+  options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): Promise<void> {
-  const logoDataUrl = await loadImageAsDataUrl(FEJEX_LOGO_URL);
-  const doc = buildMindMapPdfDocument(record, logoDataUrl);
-  const locale = getPdfLocaleBundle(
-    resolveRecordLanguage(record),
-    resolveScanMode(record)
+  const logoDataUrl = options.includeBrand
+    ? await loadImageAsDataUrl(FEJEX_LOGO_URL)
+    : null;
+  const doc = buildMindMapPdfDocument(record, logoDataUrl, options);
+  const fileName = buildCleanExportFilename(
+    record,
+    'mindmap',
+    'pdf',
+    options.includeBrand
   );
-
-  const safeBase = record.fileName
-    .replace(/\.pdf$/i, '')
-    .replace(/[^a-zA-Z0-9_-]+/g, '_');
-  doc.save(`LexScan_${locale.filePrefixes.mindmap}_${safeBase}.pdf`);
+  doc.save(fileName);
 }

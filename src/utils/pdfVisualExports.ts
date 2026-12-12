@@ -37,6 +37,14 @@ import {
   ensureReadableTextColor,
   resolveSlideTheme,
 } from './pdfSlidesDesign';
+import {
+  buildCleanExportFilename,
+  DEFAULT_EXPORT_OPTIONS,
+  EXPORT_BRAND_FOOTER,
+  EXPORT_BRAND_MARK,
+  EXPORT_BRAND_URL,
+  type DocumentExportOptions,
+} from './exportTypes';
 
 const COLOR_DARK_BG: RgbColor = [6, 9, 17];
 const COLOR_NAVY: RgbColor = [15, 41, 74];
@@ -125,26 +133,34 @@ function drawCorporateBanner(
   titleSuffix: string,
   locale: PdfLocaleBundle,
   record: SavedAnalysisRecord,
-  bannerHeight = 23
+  bannerHeight = 23,
+  includeBrand = true
 ): void {
-  doc.setFillColor(0, 0, 0);
+  const activeLogo = includeBrand ? logoDataUrl : null;
+  if (includeBrand) {
+    doc.setFillColor(0, 0, 0);
+  } else {
+    doc.setFillColor(15, 23, 42);
+  }
   doc.rect(0, 0, pageWidth, bannerHeight, 'F');
 
   doc.setFillColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
   doc.rect(0, bannerHeight, pageWidth, 1.1, 'F');
 
-  if (logoDataUrl) {
-    doc.addImage(logoDataUrl, 'JPEG', marginX, 3.5, 24, 16);
+  if (activeLogo) {
+    doc.addImage(activeLogo, 'JPEG', marginX, 3.5, 24, 16);
   }
 
-  const hdrX = logoDataUrl ? marginX + 28.5 : marginX;
+  const hdrX = activeLogo ? marginX + 28.5 : marginX;
   const hdrW = pageWidth - marginX - hdrX;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12.2);
   doc.setTextColor(255, 255, 255);
   doc.text(
-    sanitizePdfExportText(`${APP_PRODUCT_NAME} · ${titleSuffix}`),
+    sanitizePdfExportText(
+      includeBrand ? `${EXPORT_BRAND_MARK} · ${titleSuffix}` : titleSuffix
+    ),
     hdrX,
     9.8
   );
@@ -152,7 +168,17 @@ function drawCorporateBanner(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.2);
   doc.setTextColor(203, 213, 225);
-  doc.text(truncateToWidth(doc, FEJEX_BRAND_NAME, hdrW * 0.62), hdrX, 15.1);
+  doc.text(
+    truncateToWidth(
+      doc,
+      includeBrand
+        ? FEJEX_BRAND_NAME
+        : record.analysis.identification.documentAnalyzed || record.fileName,
+      hdrW * 0.62
+    ),
+    hdrX,
+    15.1
+  );
 
   doc.setFontSize(7.4);
   doc.setTextColor(148, 163, 184);
@@ -184,7 +210,8 @@ function drawStandardFooter(
   doc: jsPDF,
   marginX: number,
   rightLabelPrefix: string,
-  locale: PdfLocaleBundle
+  locale: PdfLocaleBundle,
+  includeBrand = true
 ): void {
   const totalPages = doc.getNumberOfPages();
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -196,10 +223,16 @@ function drawStandardFooter(
     doc.setLineWidth(0.25);
     doc.line(marginX, pageHeight - 11.5, pageWidth - marginX, pageHeight - 11.5);
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.6);
-    doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
-    doc.text(sanitizePdfExportText(APP_SIGNATURE), marginX, pageHeight - 6.8);
+    if (includeBrand) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
+      doc.text(
+        sanitizePdfExportText(EXPORT_BRAND_FOOTER),
+        marginX,
+        pageHeight - 6.8
+      );
+    }
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.6);
@@ -221,13 +254,15 @@ function drawStandardFooter(
 
 export function buildDashboardPdfDocument(
   record: SavedAnalysisRecord,
-  logoDataUrl: string | null = null
+  logoDataUrl: string | null = null,
+  options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
   const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
   const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
+  const includeBrand = options.includeBrand;
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -251,7 +286,9 @@ export function buildDashboardPdfDocument(
     marginX,
     locale.dashboardTitle,
     locale,
-    record
+    record,
+    23,
+    includeBrand
   );
 
   // Document title & thematic area strip
@@ -775,7 +812,7 @@ export function buildDashboardPdfDocument(
     });
   }
 
-  drawStandardFooter(doc, marginX, locale.dashboardTitle, locale);
+  drawStandardFooter(doc, marginX, locale.dashboardTitle, locale, includeBrand);
   return doc;
 }
 
@@ -785,13 +822,15 @@ export function buildDashboardPdfDocument(
 
 export function buildInfographicPdfDocument(
   record: SavedAnalysisRecord,
-  logoDataUrl: string | null = null
+  logoDataUrl: string | null = null,
+  options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
   const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
   const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
+  const includeBrand = options.includeBrand;
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -815,7 +854,9 @@ export function buildInfographicPdfDocument(
     marginX,
     locale.infographicTitle,
     locale,
-    record
+    record,
+    23,
+    includeBrand
   );
 
   // Hero Visual Callout Card (Dark Slate Editorial Block)
@@ -1198,7 +1239,7 @@ export function buildInfographicPdfDocument(
     bannerY + 6.1
   );
 
-  drawStandardFooter(doc, marginX, locale.infographicTitle, locale);
+  drawStandardFooter(doc, marginX, locale.infographicTitle, locale, includeBrand);
   return doc;
 }
 
@@ -1208,7 +1249,8 @@ export function buildInfographicPdfDocument(
 
 export function buildSlidesPdfDocument(
   record: SavedAnalysisRecord,
-  logoDataUrl: string | null = null
+  _logoDataUrl: string | null = null,
+  options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
   const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
@@ -1216,6 +1258,7 @@ export function buildSlidesPdfDocument(
   const locale = getPdfLocaleBundle(lang, scanMode);
   const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
   const theme = resolveSlideTheme(record, analysis, scanMode);
+  const includeBrand = options.includeBrand;
 
   // 16:9 Widescreen Slide Geometry (297mm × 167mm)
   const slideW = 297;
@@ -1370,22 +1413,8 @@ export function buildSlidesPdfDocument(
   // Minimalist theme-matched geometric/editorial artwork (ambient, zero clutter)
   drawCoverMinimalistArt(doc, theme, slideW, slideH);
 
-  // Subtle top-left brand lockup with generous breathing room
+  // Clean editorial Cover (no right metadata sidebar, no top logo clutter)
   const coverX = 24;
-  if (logoDataUrl) {
-    doc.addImage(logoDataUrl, 'JPEG', coverX, 18, 17, 11.4);
-  }
-  const coverBrandX = logoDataUrl ? coverX + 21 : coverX;
-  drawSingleText(
-    APP_PRODUCT_NAME,
-    coverBrandX,
-    25.4,
-    10.4,
-    theme.coverTitle,
-    theme.dominant,
-    theme.bodyFont,
-    true
-  );
 
   // Vertically balanced center-left focal anchor (Title + Concise Subtitle ONLY)
   const titleMaxW = 186;
@@ -2565,7 +2594,7 @@ export function buildSlidesPdfDocument(
       ) + 3.2;
   }
 
-  // Closing Fidelity Note & Brand Signature inside Bookend Panel
+  // Closing Fidelity Note & Optional Discreet Brand Signature inside Bookend Panel
   doc.setDrawColor(
     theme.coverDecorStroke[0],
     theme.coverDecorStroke[1],
@@ -2574,63 +2603,67 @@ export function buildSlidesPdfDocument(
   doc.setLineWidth(0.28);
   doc.line(rightBookendX + 8, 125.5, rightBookendX + rightBookendW - 8, 125.5);
 
-  drawSingleText(
-    APP_PRODUCT_NAME,
-    rightBookendX + 8,
-    132,
-    8.6,
-    theme.coverTitle,
-    theme.dominant,
-    theme.bodyFont,
-    true,
-    rightBookendW - 16
-  );
-  const taglineLines = splitThemedLines(
-    locale.slide7ClosingTagline,
-    rightBookendW - 16,
-    7.2,
-    theme.bodyFont,
-    false,
-    2
-  );
-  drawThemedLines(
-    taglineLines,
-    rightBookendX + 8,
-    136.8,
-    7.2,
-    theme.coverMuted,
-    theme.dominant,
-    theme.bodyFont,
-    false,
-    0.45
-  );
+  if (includeBrand) {
+    drawSingleText(
+      EXPORT_BRAND_MARK,
+      rightBookendX + 8,
+      132,
+      8.4,
+      theme.coverTitle,
+      theme.dominant,
+      theme.bodyFont,
+      true,
+      rightBookendW - 16
+    );
+    const taglineLines = splitThemedLines(
+      `${EXPORT_BRAND_URL} · ${locale.slide7ClosingTagline}`,
+      rightBookendW - 16,
+      7.1,
+      theme.bodyFont,
+      false,
+      2
+    );
+    drawThemedLines(
+      taglineLines,
+      rightBookendX + 8,
+      136.8,
+      7.1,
+      theme.coverMuted,
+      theme.dominant,
+      theme.bodyFont,
+      false,
+      0.45
+    );
+  } else {
+    const taglineLines = splitThemedLines(
+      locale.slide7ClosingTagline,
+      rightBookendW - 16,
+      7.5,
+      theme.bodyFont,
+      false,
+      3
+    );
+    drawThemedLines(
+      taglineLines,
+      rightBookendX + 8,
+      132.5,
+      7.5,
+      theme.coverMuted,
+      theme.dominant,
+      theme.bodyFont,
+      false,
+      0.46
+    );
+  }
 
   // =========================================================================
-  // UNIFIED SLIDE FOOTERS (SLIDES 1..N)
+  // UNIFIED SLIDE FOOTERS (COVER STAYS CLEAN; DISCREET BRAND ON SLIDES 2..N)
   // =========================================================================
   const totalSlides = doc.getNumberOfPages();
   for (let page = 1; page <= totalSlides; page++) {
     doc.setPage(page);
     const slideCounter = sanitizePdfExportText(locale.slideOf(page, totalSlides));
     if (page === 1) {
-      doc.setDrawColor(
-        theme.coverDecorStroke[0],
-        theme.coverDecorStroke[1],
-        theme.coverDecorStroke[2]
-      );
-      doc.setLineWidth(0.26);
-      doc.line(24, slideH - 14.5, slideW - 24, slideH - 14.5);
-
-      drawSingleText(
-        APP_SIGNATURE,
-        24,
-        slideH - 8.2,
-        7.5,
-        theme.coverMuted,
-        theme.dominant,
-        theme.bodyFont,
-        false
-      );
       drawSingleText(
         slideCounter,
         slideW - 24,
@@ -2648,16 +2681,18 @@ export function buildSlidesPdfDocument(
       doc.setLineWidth(0.25);
       doc.line(marginX, slideH - 12.5, slideW - marginX, slideH - 12.5);
 
-      drawSingleText(
-        APP_SIGNATURE,
-        marginX,
-        slideH - 6.8,
-        7.4,
-        theme.muted,
-        theme.slideBg,
-        theme.bodyFont,
-        false
-      );
+      if (includeBrand) {
+        drawSingleText(
+          EXPORT_BRAND_FOOTER,
+          marginX,
+          slideH - 6.8,
+          7.4,
+          theme.muted,
+          theme.slideBg,
+          theme.bodyFont,
+          false
+        );
+      }
       drawSingleText(
         slideCounter,
         slideW - marginX,
@@ -2677,43 +2712,49 @@ export function buildSlidesPdfDocument(
 }
 
 export async function exportDashboardToPdf(
-  record: SavedAnalysisRecord
+  record: SavedAnalysisRecord,
+  options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): Promise<void> {
-  const logoDataUrl = await loadImageAsDataUrl(FEJEX_LOGO_URL);
-  const doc = buildDashboardPdfDocument(record, logoDataUrl);
-  const locale = getPdfLocaleBundle(
-    resolveRecordLanguage(record),
-    resolveScanMode(record)
+  const logoDataUrl = options.includeBrand
+    ? await loadImageAsDataUrl(FEJEX_LOGO_URL)
+    : null;
+  const doc = buildDashboardPdfDocument(record, logoDataUrl, options);
+  const fileName = buildCleanExportFilename(
+    record,
+    'dashboard',
+    'pdf',
+    options.includeBrand
   );
-  doc.save(
-    `LexScan_${locale.filePrefixes.dashboard}_${getSafeFileBase(record.fileName)}.pdf`
-  );
+  doc.save(fileName);
 }
 
 export async function exportInfographicToPdf(
-  record: SavedAnalysisRecord
+  record: SavedAnalysisRecord,
+  options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): Promise<void> {
-  const logoDataUrl = await loadImageAsDataUrl(FEJEX_LOGO_URL);
-  const doc = buildInfographicPdfDocument(record, logoDataUrl);
-  const locale = getPdfLocaleBundle(
-    resolveRecordLanguage(record),
-    resolveScanMode(record)
+  const logoDataUrl = options.includeBrand
+    ? await loadImageAsDataUrl(FEJEX_LOGO_URL)
+    : null;
+  const doc = buildInfographicPdfDocument(record, logoDataUrl, options);
+  const fileName = buildCleanExportFilename(
+    record,
+    'infographic',
+    'pdf',
+    options.includeBrand
   );
-  doc.save(
-    `LexScan_${locale.filePrefixes.infographic}_${getSafeFileBase(record.fileName)}.pdf`
-  );
+  doc.save(fileName);
 }
 
 export async function exportSlidesToPdf(
-  record: SavedAnalysisRecord
+  record: SavedAnalysisRecord,
+  options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): Promise<void> {
-  const logoDataUrl = await loadImageAsDataUrl(FEJEX_LOGO_URL);
-  const doc = buildSlidesPdfDocument(record, logoDataUrl);
-  const locale = getPdfLocaleBundle(
-    resolveRecordLanguage(record),
-    resolveScanMode(record)
+  const doc = buildSlidesPdfDocument(record, null, options);
+  const fileName = buildCleanExportFilename(
+    record,
+    'slides',
+    'pdf',
+    options.includeBrand
   );
-  doc.save(
-    `LexScan_${locale.filePrefixes.slides}_${getSafeFileBase(record.fileName)}.pdf`
-  );
+  doc.save(fileName);
 }
