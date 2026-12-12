@@ -30,6 +30,11 @@ import {
   EXPORT_BRAND_MARK,
   type DocumentExportOptions,
 } from './exportTypes';
+import {
+  buildEditorialSummaryViewModel,
+  SUMMARY_BRAND_HEADER,
+  SUMMARY_BRAND_SIGNATURE,
+} from './summaryEditorial';
 
 export type RgbColor = [number, number, number];
 
@@ -108,311 +113,33 @@ export function clampSentence(text: string, maxChars: number): string {
   return `${cut.replace(/[,;:\-–—]+$/, '').trim()}...`;
 }
 
-function clampStructuredSummary(text: string, maxChars: number): string {
-  if (!text) return '';
-  if (maxChars <= 0 || text.length <= maxChars) return text;
-  const blocks = text
-    .split(/\n+/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const kept: string[] = [];
-  let used = 0;
-  for (const block of blocks) {
-    const remaining = maxChars - used;
-    if (remaining <= 40) break;
-    if (block.length <= remaining) {
-      kept.push(block);
-      used += block.length + 2;
-    } else {
-      kept.push(clampSentence(block, remaining));
-      break;
-    }
-  }
-  return kept.length > 0 ? kept.join('\n\n') : clampSentence(text, maxChars);
-}
-
-const MAX_SUMMARY_PAGES = 3;
-
-interface SummaryDensityProfile {
-  maxDeterminations: number;
-  maxAgents: number;
-  maxPriorities: number;
-  maxRoutineChanges: number;
-  maxDeadlines: number;
-  maxRisks: number;
-  maxRelated: number;
-  maxChecklist: number;
-  includeAudit: boolean;
-  maxFieldChars: number;
-  maxSummaryChars: number;
-}
-
-const SUMMARY_PROFILES: SummaryDensityProfile[] = [
-  // Pass 1: Full editorial richness (ideal for concise/medium docs that fit naturally in 1–3 pages)
-  {
-    maxDeterminations: 12,
-    maxAgents: 10,
-    maxPriorities: 8,
-    maxRoutineChanges: 8,
-    maxDeadlines: 8,
-    maxRisks: 6,
-    maxRelated: 6,
-    maxChecklist: 8,
-    includeAudit: true,
-    maxFieldChars: 0,
-    maxSummaryChars: 0,
-  },
-  // Pass 2: Calibrated structured synthesis (medium-long documents -> cleanly fits in <= 3 pages)
-  {
-    maxDeterminations: 6,
-    maxAgents: 5,
-    maxPriorities: 5,
-    maxRoutineChanges: 4,
-    maxDeadlines: 5,
-    maxRisks: 4,
-    maxRelated: 3,
-    maxChecklist: 5,
-    includeAudit: true,
-    maxFieldChars: 340,
-    maxSummaryChars: 950,
-  },
-  // Pass 3: Executive condensed synthesis (dense books/long laws -> cleanly fits in <= 3 pages)
-  {
-    maxDeterminations: 4,
-    maxAgents: 3,
-    maxPriorities: 4,
-    maxRoutineChanges: 3,
-    maxDeadlines: 3,
-    maxRisks: 3,
-    maxRelated: 2,
-    maxChecklist: 4,
-    includeAudit: false,
-    maxFieldChars: 210,
-    maxSummaryChars: 620,
-  },
-  // Pass 4: Ultra-focused executive synthesis (guarantees hard <= 3 page cap)
-  {
-    maxDeterminations: 3,
-    maxAgents: 2,
-    maxPriorities: 3,
-    maxRoutineChanges: 2,
-    maxDeadlines: 2,
-    maxRisks: 2,
-    maxRelated: 0,
-    maxChecklist: 3,
-    includeAudit: false,
-    maxFieldChars: 145,
-    maxSummaryChars: 420,
-  },
-];
-
-function applySummaryProfile(
-  record: SavedAnalysisRecord,
-  profile: SummaryDensityProfile
-): SavedAnalysisRecord {
-  const a = sanitizeNormativeAnalysis(record.analysis);
-  const clip = (val: string, limit = profile.maxFieldChars) =>
-    limit > 0 ? clampSentence(val, limit) : val;
-
-  return {
-    ...record,
-    analysis: {
-      ...a,
-      identification: {
-        ...a.identification,
-        qualifiedSummary:
-          profile.maxSummaryChars > 0
-            ? clampStructuredSummary(
-                a.identification.qualifiedSummary,
-                profile.maxSummaryChars
-              )
-            : a.identification.qualifiedSummary,
-      },
-      documentTheme: a.documentTheme
-        ? {
-            ...a.documentTheme,
-            coreThesis: a.documentTheme.coreThesis
-              ? clip(
-                  a.documentTheme.coreThesis,
-                  profile.maxFieldChars > 0
-                    ? Math.max(220, profile.maxFieldChars)
-                    : 0
-                )
-              : undefined,
-            applicationSynthesis: a.documentTheme.applicationSynthesis
-              ? profile.maxFieldChars > 0
-                ? clampStructuredSummary(
-                    a.documentTheme.applicationSynthesis,
-                    Math.max(260, Math.round(profile.maxFieldChars * 1.15))
-                  )
-                : a.documentTheme.applicationSynthesis
-              : undefined,
-          }
-        : undefined,
-      executiveSummary: a.executiveSummary
-        ? {
-            normObject: clip(a.executiveSummary.normObject),
-            appliesTo: clip(a.executiveSummary.appliesTo),
-            purpose: clip(a.executiveSummary.purpose),
-            whatEffectivelyChanges: clip(a.executiveSummary.whatEffectivelyChanges),
-            mainDeterminations: clip(a.executiveSummary.mainDeterminations),
-            schoolDecisionsNeeded: clip(a.executiveSummary.schoolDecisionsNeeded),
-            effectiveDate: clip(a.executiveSummary.effectiveDate),
-            revokedOrAlteredNorms: clip(a.executiveSummary.revokedOrAlteredNorms),
-          }
-        : undefined,
-      determinationMap: (a.determinationMap ?? [])
-        .slice(0, profile.maxDeterminations)
-        .map((d) => ({
-          ...d,
-          determination: clip(d.determination),
-          practicalImpact: clip(d.practicalImpact),
-          whatToDo: clip(d.whatToDo),
-          conditionsOrExceptions: clip(d.conditionsOrExceptions),
-        })),
-      agentResponsibilities: (a.agentResponsibilities ?? [])
-        .slice(0, profile.maxAgents)
-        .map((ag) => ({
-          ...ag,
-          attributions: clip(ag.attributions),
-        })),
-      deadlinesAndSystems: a.deadlinesAndSystems
-        ? {
-            effectiveStart: clip(a.deadlinesAndSystems.effectiveStart),
-            expressDeadlines: a.deadlinesAndSystems.expressDeadlines
-              .slice(0, profile.maxDeadlines)
-              .map((d) => ({ ...d, item: clip(d.item), deadline: clip(d.deadline) })),
-            conditionalDeadlines: a.deadlinesAndSystems.conditionalDeadlines
-              .slice(0, Math.max(0, profile.maxDeadlines - 1))
-              .map((d) => ({
-                ...d,
-                item: clip(d.item),
-                conditionOrRegulation: clip(d.conditionOrRegulation),
-              })),
-            systemsAndPlatforms: a.deadlinesAndSystems.systemsAndPlatforms
-              .slice(0, profile.maxDeadlines)
-              .map((s) => ({ ...s, usage: clip(s.usage) })),
-            requiredRecords: a.deadlinesAndSystems.requiredRecords
-              .slice(0, profile.maxDeadlines)
-              .map((r) => ({ ...r, document: clip(r.document) })),
-          }
-        : undefined,
-      criticalRisks: (a.criticalRisks ?? [])
-        .slice(0, profile.maxRisks)
-        .map((r) => ({
-          ...r,
-          riskIdentified: clip(r.riskIdentified),
-          safestInterpretation: clip(r.safestInterpretation),
-          recommendedAction: clip(r.recommendedAction),
-        })),
-      relatedNormatives:
-        profile.maxRelated > 0
-          ? (a.relatedNormatives ?? []).slice(0, profile.maxRelated).map((n) => ({
-              ...n,
-              whatIsInPdf: clip(n.whatIsInPdf),
-            }))
-          : [],
-      implementationChecklist: (a.implementationChecklist ?? [])
-        .slice(0, profile.maxChecklist)
-        .map((c) => ({
-          ...c,
-          action: clip(c.action),
-          complianceEvidence: clip(c.complianceEvidence),
-        })),
-      priorities: (a.priorities ?? []).slice(0, profile.maxPriorities).map((p) => ({
-        ...p,
-        whatIsPriority: clip(p.whatIsPriority),
-        whyForProfile: clip(p.whyForProfile),
-      })),
-      practicalGuidance: {
-        routineChanges: (a.practicalGuidance?.routineChanges ?? [])
-          .slice(0, profile.maxRoutineChanges)
-          .map((rc) => ({
-            ...rc,
-            documentProvision: clip(rc.documentProvision),
-            technicalInterpretation: rc.technicalInterpretation
-              ? clip(rc.technicalInterpretation)
-              : undefined,
-            practicalGuidance: clip(rc.practicalGuidance),
-          })),
-        actionsAndDeadlines: (a.practicalGuidance?.actionsAndDeadlines ?? [])
-          .slice(0, profile.maxDeadlines)
-          .map((ad) => ({ ...ad, action: clip(ad.action) })),
-        attentionAndGaps: (a.practicalGuidance?.attentionAndGaps ?? [])
-          .slice(0, profile.maxRisks)
-          .map((g) => ({ ...g, detail: clip(g.detail) })),
-      },
-      legalAudit: profile.includeAudit ? a.legalAudit : undefined,
-    },
-  };
-}
-
 /**
- * Builds the formatted jsPDF document for a qualified document analysis record,
- * automatically adapting its density to fit cleanly in 1 to 3 pages maximum
- * depending on document size and complexity.
- * Strictly excludes the WhatsApp message and guarantees clean alignment,
- * consistent spacing, safe page breaks, and zero LaTeX/formatting residues.
+ * Builds the formatted jsPDF document for the Qualified Executive Summary
+ * ("Resumo Executivo Qualificado").
+ *
+ * Editorial guarantees:
+ * - Adapts vocabulary, section architecture, and badges strictly to the actual
+ *   document genre (academic/scientific, book/work, executive report, or legal norm),
+ *   never forcing artificial legal labels onto academic/scientific texts.
+ * - Zero abrupt sentence truncation ("...") and zero page deletion: every idea,
+ *   datum, percentage, author, and finding renders with complete beginning, middle,
+ *   and end across cleanly paginated A4 pages.
+ * - Precise traceability: displays verified section/chapter/page citations or an
+ *   explicit non-verifiability notice when exact location cannot be confirmed.
+ * - Eliminates cross-section redundancy and empty boilerplate blocks.
+ * - Standardizes the institutional brand footer as "FeJEx · Lex Scan | lsc-fejex.com.br"
+ *   (lowercase "l") when brand identification is enabled, and remains 100% neutral
+ *   when disabled.
+ * - Strictly excludes the WhatsApp message.
  */
 export function buildAnalysisPdfDocument(
-  record: SavedAnalysisRecord,
-  logoDataUrl: string | null = null,
-  options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
-): jsPDF {
-  let finalDoc: jsPDF | null = null;
-
-  for (const profile of SUMMARY_PROFILES) {
-    const calibratedRecord = applySummaryProfile(record, profile);
-    const candidate = renderSummaryPdfInternal(
-      calibratedRecord,
-      logoDataUrl,
-      options
-    );
-    finalDoc = candidate;
-    if (candidate.getNumberOfPages() <= MAX_SUMMARY_PAGES) {
-      return candidate;
-    }
-  }
-
-  // Hard ceiling safety net: guarantee at most 3 pages even for extraordinarily long single blocks
-  if (finalDoc && finalDoc.getNumberOfPages() > MAX_SUMMARY_PAGES) {
-    while (finalDoc.getNumberOfPages() > MAX_SUMMARY_PAGES) {
-      finalDoc.deletePage(finalDoc.getNumberOfPages());
-    }
-    const lang = resolveRecordLanguage(record);
-    const locale = getPdfLocaleBundle(lang, resolveScanMode(record));
-    const pageWidth = finalDoc.internal.pageSize.getWidth();
-    const pageHeight = finalDoc.internal.pageSize.getHeight();
-    const marginX = 16;
-    for (let page = 1; page <= MAX_SUMMARY_PAGES; page++) {
-      finalDoc.setPage(page);
-      // Cleanly overwrite footer page count to match capped page total
-      finalDoc.setFillColor(255, 255, 255);
-      finalDoc.rect(pageWidth - marginX - 44, pageHeight - 13.5, 46, 8, 'F');
-      finalDoc.setFont('helvetica', 'normal');
-      finalDoc.setFontSize(8);
-      finalDoc.setTextColor(100, 116, 139);
-      finalDoc.text(
-        sanitizePdfExportText(locale.pageOf(page, MAX_SUMMARY_PAGES)),
-        pageWidth - marginX,
-        pageHeight - 9.2,
-        { align: 'right' }
-      );
-    }
-  }
-
-  return finalDoc!;
-}
-
-function renderSummaryPdfInternal(
   record: SavedAnalysisRecord,
   _logoDataUrl: string | null = null,
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
-  const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
-  const lang = resolveRecordLanguage(record);
-  const labels = getPdfLocaleBundle(lang, scanMode);
+  const vm = buildEditorialSummaryViewModel(record, scanMode);
+  const { lang, strings, isNormativeGenre } = vm;
   const includeBrand = options.includeBrand;
 
   const doc = new jsPDF({
@@ -424,10 +151,10 @@ function renderSummaryPdfInternal(
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
 
-  // Standardized editorial geometry on clean white background
+  // Editorial A4 geometry on crisp white canvas
   const marginX = 16;
-  const contentWidth = pageWidth - marginX * 2; // 178mm on A4
-  const continuationTopY = 20;
+  const contentWidth = pageWidth - marginX * 2; // 178mm
+  const continuationTopY = 20.5;
   const bottomLimit = pageHeight - 20.5;
 
   const INDENT_BASE = 0;
@@ -435,8 +162,9 @@ function renderSummaryPdfInternal(
   const INDENT_NESTED = 5.5;
   const BULLET_HANG = 3.6;
 
-  // Color palette
+  // Refined editorial palette
   const COLOR_NAVY: RgbColor = [15, 41, 74];
+  const COLOR_COBALT: RgbColor = [29, 78, 216];
   const COLOR_INK: RgbColor = [15, 23, 42];
   const COLOR_BODY: RgbColor = [30, 41, 59];
   const COLOR_MUTED: RgbColor = [71, 85, 105];
@@ -444,32 +172,32 @@ function renderSummaryPdfInternal(
   const COLOR_AMBER: RgbColor = [180, 83, 9];
   const COLOR_RED: RgbColor = [185, 28, 28];
 
-  // Clean white editorial top accent bar (subtle navy/cobalt hairline)
-  doc.setFillColor(15, 41, 74);
+  // Clean white editorial top accent hairline
+  doc.setFillColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
   doc.rect(0, 0, pageWidth, 2.2, 'F');
-  doc.setFillColor(29, 78, 216);
+  doc.setFillColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
   doc.rect(marginX, 0, 38, 2.2, 'F');
 
-  // Quiet single-line editorial header metadata strip on white canvas
+  // Quiet single-line editorial top strip (no ellipsis truncation)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.2);
   doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
   doc.text(
     sanitizePdfExportText(
-      includeBrand ? `${EXPORT_BRAND_MARK} · ${labels.sec1}` : labels.sec1
+      includeBrand
+        ? `${SUMMARY_BRAND_HEADER} · ${strings.summaryTitle}`
+        : strings.summaryTitle
     ),
     marginX,
     11.5
   );
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
+  doc.setFontSize(7.6);
   doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
   doc.text(
-    truncateToWidth(
-      doc,
-      `${labels.headerSubtitle} ${formatDateTimeForLocale(record.analyzedAt, lang)}`,
-      contentWidth * 0.56
+    sanitizePdfExportText(
+      `${strings.headerSubtitle} ${formatDateTimeForLocale(record.analyzedAt, lang)}`
     ),
     pageWidth - marginX,
     11.5,
@@ -481,7 +209,7 @@ function renderSummaryPdfInternal(
   doc.line(marginX, 14.5, pageWidth - marginX, 14.5);
 
   let y = 19.5;
-  let sectionCount = 0;
+  let sectionNum = 0;
 
   const applyFontStyle = (
     font: 'helvetica' | 'courier',
@@ -505,7 +233,7 @@ function renderSummaryPdfInternal(
     if (!clean) return [];
     doc.setFont(font, bold ? 'bold' : 'normal');
     doc.setFontSize(fontSize);
-    return doc.splitTextToSize(clean, Math.max(12, maxWidth)) as string[];
+    return doc.splitTextToSize(clean, Math.max(14, maxWidth)) as string[];
   };
 
   const ensureSpace = (neededMm: number): boolean => {
@@ -526,25 +254,25 @@ function renderSummaryPdfInternal(
     y += 3.2;
   };
 
-  const addSectionHeading = (num: string, title: string) => {
-    const headingText = sanitizePdfExportText(`${num} ${title}`);
-    const fontSize = 11;
+  const addSectionHeading = (title: string) => {
+    sectionNum += 1;
+    const headingText = sanitizePdfExportText(`${sectionNum}. ${title}`);
+    const fontSize = 11.2;
     const lh = lineHeightFor(fontSize);
     const lines = measureWrappedLines(headingText, contentWidth, fontSize, true);
-    const topSpacing = sectionCount === 0 ? 0 : 3.5;
+    const topSpacing = sectionNum === 1 ? 0 : 4.0;
     const headingBlockHeight = topSpacing + 5.8 + lines.length * lh + 2.5;
 
-    ensureSpace(headingBlockHeight + 11);
+    ensureSpace(headingBlockHeight + 12);
 
-    if (y > continuationTopY + 1 && sectionCount > 0) {
+    if (y > continuationTopY + 1 && sectionNum > 1) {
       y += topSpacing;
     }
-    sectionCount += 1;
 
     doc.setDrawColor(218, 226, 238);
     doc.setLineWidth(0.35);
     doc.line(marginX, y, pageWidth - marginX, y);
-    doc.setDrawColor(29, 78, 216);
+    doc.setDrawColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
     doc.setLineWidth(0.95);
     doc.line(marginX, y, marginX + 18, y);
     y += 5.8;
@@ -560,7 +288,7 @@ function renderSummaryPdfInternal(
   const addSubHeading = (title: string, indent = INDENT_BASE) => {
     const cleanTitle = sanitizePdfExportText(title);
     if (!cleanTitle) return;
-    const fontSize = 9.5;
+    const fontSize = 9.6;
     const lh = lineHeightFor(fontSize);
     const lines = measureWrappedLines(
       cleanTitle,
@@ -572,7 +300,7 @@ function renderSummaryPdfInternal(
     ensureSpace(lines.length * lh + 10.5);
 
     if (y > continuationTopY + 1) {
-      y += 1.4;
+      y += 1.6;
     }
 
     applyFontStyle('helvetica', true, fontSize, COLOR_INK);
@@ -580,12 +308,12 @@ function renderSummaryPdfInternal(
       doc.text(line, marginX + indent, y);
       y += lh;
     }
-    y += 1.4;
+    y += 1.5;
   };
 
   const addWrappedText = (
     text: string,
-    options?: {
+    opts?: {
       fontSize?: number;
       bold?: boolean;
       color?: RgbColor;
@@ -598,13 +326,13 @@ function renderSummaryPdfInternal(
     const cleanText = sanitizePdfExportText(text);
     if (!cleanText) return;
 
-    const font = options?.font ?? 'helvetica';
-    const bold = options?.bold ?? false;
-    const fontSize = options?.fontSize ?? 9.1;
-    const lh = options?.lineHeight ?? lineHeightFor(fontSize);
-    const indent = options?.indent ?? INDENT_BASE;
-    const spaceAfter = options?.spaceAfter ?? 1.8;
-    const color = options?.color ?? COLOR_BODY;
+    const font = opts?.font ?? 'helvetica';
+    const bold = opts?.bold ?? false;
+    const fontSize = opts?.fontSize ?? 9.1;
+    const lh = opts?.lineHeight ?? lineHeightFor(fontSize);
+    const indent = opts?.indent ?? INDENT_BASE;
+    const spaceAfter = opts?.spaceAfter ?? 2.0;
+    const color = opts?.color ?? COLOR_BODY;
 
     const lines = measureWrappedLines(
       cleanText,
@@ -628,7 +356,7 @@ function renderSummaryPdfInternal(
   const addLabeledField = (
     label: string,
     value: string,
-    options?: {
+    opts?: {
       fontSize?: number;
       indent?: number;
       labelColor?: RgbColor;
@@ -642,13 +370,13 @@ function renderSummaryPdfInternal(
     const cleanValue = sanitizePdfExportText(value);
     if (!cleanLabel || !cleanValue) return;
 
-    const fontSize = options?.fontSize ?? 8.9;
+    const fontSize = opts?.fontSize ?? 9.0;
     const lh = lineHeightFor(fontSize);
-    const indent = options?.indent ?? INDENT_ITEM;
-    const labelColor = options?.labelColor ?? COLOR_NAVY;
-    const valueColor = options?.valueColor ?? COLOR_BODY;
-    const valueBold = options?.valueBold ?? false;
-    const spaceAfter = options?.spaceAfter ?? 1.6;
+    const indent = opts?.indent ?? INDENT_ITEM;
+    const labelColor = opts?.labelColor ?? COLOR_NAVY;
+    const valueColor = opts?.valueColor ?? COLOR_BODY;
+    const valueBold = opts?.valueBold ?? false;
+    const spaceAfter = opts?.spaceAfter ?? 1.8;
     const maxWidth = contentWidth - indent;
     const labelPrefix = `${cleanLabel}: `;
 
@@ -656,7 +384,7 @@ function renderSummaryPdfInternal(
     doc.setFontSize(fontSize);
     const labelWidth = doc.getTextWidth(labelPrefix);
 
-    const canInline = !options?.stacked && labelWidth <= maxWidth * 0.44;
+    const canInline = !opts?.stacked && labelWidth <= maxWidth * 0.44;
 
     if (canInline) {
       doc.setFont('helvetica', valueBold ? 'bold' : 'normal');
@@ -732,7 +460,7 @@ function renderSummaryPdfInternal(
 
   const addBulletItem = (
     text: string,
-    options?: {
+    opts?: {
       fontSize?: number;
       bold?: boolean;
       color?: RgbColor;
@@ -743,12 +471,12 @@ function renderSummaryPdfInternal(
     const cleanText = sanitizePdfExportText(text);
     if (!cleanText) return;
 
-    const fontSize = options?.fontSize ?? 8.9;
+    const fontSize = opts?.fontSize ?? 9.0;
     const lh = lineHeightFor(fontSize);
-    const bold = options?.bold ?? false;
-    const color = options?.color ?? COLOR_BODY;
-    const indent = options?.indent ?? INDENT_ITEM;
-    const spaceAfter = options?.spaceAfter ?? 1.6;
+    const bold = opts?.bold ?? false;
+    const color = opts?.color ?? COLOR_BODY;
+    const indent = opts?.indent ?? INDENT_ITEM;
+    const spaceAfter = opts?.spaceAfter ?? 1.7;
     const textX = marginX + indent + BULLET_HANG;
     const textMaxWidth = contentWidth - indent - BULLET_HANG;
 
@@ -770,52 +498,168 @@ function renderSummaryPdfInternal(
     y += spaceAfter;
   };
 
+  const renderStructuredProse = (
+    rawText: string,
+    opts?: { fontSize?: number; indent?: number; spaceAfter?: number }
+  ) => {
+    const fontSize = opts?.fontSize ?? 9.2;
+    const baseIndent = opts?.indent ?? INDENT_BASE;
+    const spaceAfter = opts?.spaceAfter ?? 2.2;
+    const rawLines = rawText
+      .split(/\n+/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    if (rawLines.length === 0) return;
+
+    rawLines.forEach((line) => {
+      const bulletMatch = line.match(/^(?:•|-|\*)\s+(.+)$/);
+      if (bulletMatch?.[1]) {
+        addBulletItem(bulletMatch[1], {
+          fontSize: Math.max(8.8, fontSize - 0.15),
+          indent: baseIndent + 2.4,
+          spaceAfter: 1.5,
+        });
+      } else {
+        addWrappedText(line, {
+          fontSize,
+          color: COLOR_BODY,
+          indent: baseIndent,
+          spaceAfter,
+        });
+      }
+    });
+  };
+
+  /**
+   * Renders a clean, fully wrapped editorial table (zero "..." cell truncation).
+   */
+  const addEditorialTable = (
+    headers: string[],
+    rows: string[][],
+    colPcts: number[]
+  ) => {
+    if (rows.length === 0) return;
+    const colWidths = colPcts.map((pct) => (contentWidth * pct) / 100);
+    const cellPadX = 2.6;
+    const cellPadY = 2.1;
+    const headerFontSize = 8.2;
+    const bodyFontSize = 8.5;
+    const headerLh = lineHeightFor(headerFontSize);
+    const bodyLh = lineHeightFor(bodyFontSize);
+
+    const drawHeaderRow = () => {
+      const headerWrapped = headers.map((h, i) =>
+        measureWrappedLines(h, colWidths[i] - cellPadX * 2, headerFontSize, true)
+      );
+      const maxHeaderLines = Math.max(1, ...headerWrapped.map((l) => l.length));
+      const rowH = maxHeaderLines * headerLh + cellPadY * 2;
+      ensureSpace(rowH + 10);
+
+      doc.setFillColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
+      doc.rect(marginX, y, contentWidth, rowH, 'F');
+
+      let colX = marginX;
+      applyFontStyle('helvetica', true, headerFontSize, [255, 255, 255]);
+      headerWrapped.forEach((lines, i) => {
+        let ty = y + cellPadY + headerLh * 0.72;
+        for (const line of lines) {
+          doc.text(line, colX + cellPadX, ty);
+          ty += headerLh;
+        }
+        colX += colWidths[i];
+      });
+      y += rowH;
+    };
+
+    drawHeaderRow();
+
+    rows.forEach((cells, rowIdx) => {
+      const wrapped = cells.map((cell, i) =>
+        measureWrappedLines(
+          cell,
+          colWidths[i] - cellPadX * 2,
+          bodyFontSize,
+          i === 0
+        )
+      );
+      const maxLines = Math.max(1, ...wrapped.map((l) => l.length));
+      const rowH = maxLines * bodyLh + cellPadY * 2;
+
+      if (ensureSpace(rowH + 2)) {
+        drawHeaderRow();
+      }
+
+      if (rowIdx % 2 === 1) {
+        doc.setFillColor(248, 250, 252);
+        doc.rect(marginX, y, contentWidth, rowH, 'F');
+      }
+
+      doc.setDrawColor(218, 226, 238);
+      doc.setLineWidth(0.2);
+      doc.rect(marginX, y, contentWidth, rowH, 'S');
+
+      let colX = marginX;
+      wrapped.forEach((lines, i) => {
+        if (i > 0) {
+          doc.setDrawColor(226, 232, 240);
+          doc.setLineWidth(0.18);
+          doc.line(colX, y, colX, y + rowH);
+        }
+        applyFontStyle(
+          'helvetica',
+          i === 0,
+          bodyFontSize,
+          i === 0 ? COLOR_INK : COLOR_BODY
+        );
+        let ty = y + cellPadY + bodyLh * 0.72;
+        for (const line of lines) {
+          doc.text(line, colX + cellPadX, ty);
+          ty += bodyLh;
+        }
+        colX += colWidths[i];
+      });
+
+      y += rowH;
+    });
+
+    y += 3.0;
+  };
+
   // =========================================================================
-  // REPORT METADATA HEADER BOX (dynamically measured with exact font metrics)
+  // DOCUMENT IDENTIFICATION & GENRE METADATA CARD
   // =========================================================================
   const boxPadX = 4.8;
   const boxPadTop = 4.6;
-  const boxPadBottom = 4.2;
+  const boxPadBottom = 4.4;
   const boxInnerWidth = contentWidth - boxPadX * 2;
 
-  const titleLines = measureWrappedLines(
-    analysis.identification.documentAnalyzed,
-    boxInnerWidth,
-    10.6,
-    true
-  );
-  const themeParts = [
-    analysis.documentTheme?.domainArea,
-    analysis.documentTheme?.documentNature,
-    analysis.documentTheme?.contentArchetype &&
-    analysis.documentTheme.contentArchetype.toLowerCase() !==
-      (analysis.documentTheme.documentNature ?? '').toLowerCase()
-      ? analysis.documentTheme.contentArchetype
-      : '',
+  const titleLines = measureWrappedLines(vm.documentTitle, boxInnerWidth, 10.8, true);
+  const metaParts = [
+    `${strings.genreFieldLabel}: ${vm.genreDisplayLabel}`,
+    vm.domainDisplayLabel ? `${strings.domainFieldLabel}: ${vm.domainDisplayLabel}` : '',
+    `${strings.fileFieldLabel}: ${record.fileName} (${formatFileSize(record.fileSize)})`,
   ].filter(Boolean);
-  const metaLineText = [
-    `${labels.modeLabel}: ${labels.scanModeLabel}`,
-    `${labels.languageLabel}: ${labels.languageName}`,
-    themeParts.length > 0 ? `${labels.themeLabel}: ${themeParts.join(' · ')}` : '',
-    `${labels.fileLabel}: ${record.fileName} (${formatFileSize(record.fileSize)})`,
-  ]
-    .filter(Boolean)
-    .join('  |  ');
-  const metaLines = measureWrappedLines(metaLineText, boxInnerWidth, 8.2, false);
-  const principleLines = measureWrappedLines(
-    labels.principle,
+  const metaLines = measureWrappedLines(
+    metaParts.join('  |  '),
     boxInnerWidth,
-    7.8,
+    8.2,
+    false
+  );
+  const principleLines = measureWrappedLines(
+    strings.fidelityPrinciple,
+    boxInnerWidth,
+    7.9,
     false
   );
 
-  const titleLh = lineHeightFor(10.6);
+  const titleLh = lineHeightFor(10.8);
   const metaLh = lineHeightFor(8.2);
-  const principleLh = lineHeightFor(7.8);
+  const principleLh = lineHeightFor(7.9);
 
   const boxHeight =
     boxPadTop +
-    4.6 +
+    4.5 +
     titleLines.length * titleLh +
     1.8 +
     metaLines.length * metaLh +
@@ -828,15 +672,19 @@ function renderSummaryPdfInternal(
   doc.setLineWidth(0.32);
   doc.roundedRect(marginX, y, contentWidth, boxHeight, 2, 2, 'FD');
 
-  doc.setFillColor(29, 78, 216);
-  doc.rect(marginX, y + 1.5, 1.1, boxHeight - 3, 'F');
+  doc.setFillColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
+  doc.rect(marginX, y + 1.5, 1.15, boxHeight - 3, 'F');
 
-  let boxY = y + boxPadTop + 2.4;
+  let boxY = y + boxPadTop + 2.3;
   applyFontStyle('helvetica', true, 7.6, COLOR_SUBTLE);
-  doc.text(sanitizePdfExportText(labels.analyzedDocEyebrow), marginX + boxPadX, boxY);
-  boxY += 4.6;
+  doc.text(
+    sanitizePdfExportText(`${strings.analyzedDocEyebrow} · ${strings.genreBadge.toUpperCase()}`),
+    marginX + boxPadX,
+    boxY
+  );
+  boxY += 4.5;
 
-  applyFontStyle('helvetica', true, 10.6, COLOR_INK);
+  applyFontStyle('helvetica', true, 10.8, COLOR_INK);
   for (const line of titleLines) {
     doc.text(line, marginX + boxPadX, boxY);
     boxY += titleLh;
@@ -850,7 +698,7 @@ function renderSummaryPdfInternal(
   }
   boxY += 1.2;
 
-  applyFontStyle('helvetica', false, 7.8, COLOR_NAVY);
+  applyFontStyle('helvetica', false, 7.9, COLOR_NAVY);
   for (const line of principleLines) {
     doc.text(line, marginX + boxPadX, boxY);
     boxY += principleLh;
@@ -859,162 +707,141 @@ function renderSummaryPdfInternal(
   y += boxHeight + 6.5;
 
   // =========================================================================
-  // SECTION 1: Resumo Executivo Qualificado (Essência Central + Escaneável)
+  // SECTION 1: Resumo Executivo Qualificado (Tese + Síntese + Dados Verificados)
   // =========================================================================
-  addSectionHeading('1.', labels.sec1);
+  addSectionHeading(strings.summaryTitle);
 
-  const renderStructuredProse = (
-    rawText: string,
-    opts?: { fontSize?: number; indent?: number; spaceAfter?: number }
-  ) => {
-    const fontSize = opts?.fontSize ?? 9.2;
-    const baseIndent = opts?.indent ?? INDENT_BASE;
-    const spaceAfter = opts?.spaceAfter ?? 2.1;
-    const rawLines = rawText
-      .split(/\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
+  if (vm.coreThesis) {
+    const thesisPadX = 4.4;
+    const thesisPadY = 3.4;
+    const thesisInnerW = contentWidth - thesisPadX * 2;
+    const thesisLines = measureWrappedLines(vm.coreThesis, thesisInnerW, 9.3, true);
+    const thesisLh = lineHeightFor(9.3);
+    const thesisBoxH = thesisPadY * 2 + 4.2 + thesisLines.length * thesisLh;
 
-    if (rawLines.length === 0) return;
+    ensureSpace(thesisBoxH + 3.5);
+    doc.setFillColor(241, 246, 255);
+    doc.setDrawColor(191, 211, 240);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(marginX, y, contentWidth, thesisBoxH, 1.8, 1.8, 'FD');
 
-    rawLines.forEach((line) => {
-      const bulletMatch = line.match(/^(?:•|-|\*)\s+(.+)$/);
-      if (bulletMatch?.[1]) {
-        addBulletItem(bulletMatch[1], {
-          fontSize: Math.max(8.7, fontSize - 0.2),
-          indent: baseIndent + 2.4,
-          spaceAfter: 1.4,
-        });
-      } else {
-        addWrappedText(line, {
-          fontSize,
-          color: COLOR_BODY,
-          indent: baseIndent,
-          spaceAfter,
-        });
-      }
-    });
-  };
+    let thesisY = y + thesisPadY + 2.2;
+    applyFontStyle('helvetica', true, 7.5, COLOR_COBALT);
+    doc.text(
+      sanitizePdfExportText(strings.coreThesisEyebrow),
+      marginX + thesisPadX,
+      thesisY
+    );
+    thesisY += 4.2;
 
-  if (analysis.documentTheme?.coreThesis) {
-    const thesisClean = sanitizePdfExportText(analysis.documentTheme.coreThesis);
-    if (thesisClean) {
-      const thesisPadX = 4.2;
-      const thesisPadY = 3.2;
-      const thesisInnerW = contentWidth - thesisPadX * 2;
-      const thesisLines = measureWrappedLines(thesisClean, thesisInnerW, 9.2, true);
-      const thesisLh = lineHeightFor(9.2);
-      const thesisBoxH = thesisPadY * 2 + 4.0 + thesisLines.length * thesisLh;
-
-      ensureSpace(thesisBoxH + 3.5);
-      doc.setFillColor(241, 246, 255);
-      doc.setDrawColor(191, 211, 240);
-      doc.setLineWidth(0.28);
-      doc.roundedRect(marginX, y, contentWidth, thesisBoxH, 1.8, 1.8, 'FD');
-
-      let thesisY = y + thesisPadY + 2.2;
-      applyFontStyle('helvetica', true, 7.5, COLOR_NAVY);
-      doc.text(sanitizePdfExportText(labels.coreThesisEyebrow), marginX + thesisPadX, thesisY);
-      thesisY += 4.0;
-
-      applyFontStyle('helvetica', true, 9.2, COLOR_INK);
-      for (const line of thesisLines) {
-        doc.text(line, marginX + thesisPadX, thesisY);
-        thesisY += thesisLh;
-      }
-      y += thesisBoxH + 3.4;
+    applyFontStyle('helvetica', true, 9.3, COLOR_INK);
+    for (const line of thesisLines) {
+      doc.text(line, marginX + thesisPadX, thesisY);
+      thesisY += thesisLh;
     }
+    y += thesisBoxH + 3.8;
   }
 
-  renderStructuredProse(analysis.identification.qualifiedSummary, {
-    fontSize: 9.2,
-    indent: INDENT_BASE,
-    spaceAfter: 2.1,
-  });
+  if (vm.qualifiedSummary) {
+    renderStructuredProse(vm.qualifiedSummary, {
+      fontSize: 9.2,
+      indent: INDENT_BASE,
+      spaceAfter: 2.2,
+    });
+  }
 
-  if (analysis.executiveSummary) {
-    const ex = analysis.executiveSummary;
-    const execPairs: Array<[string, string]> = [
-      [labels.execLabels[0], ex.normObject],
-      [labels.execLabels[1], ex.appliesTo],
-      [labels.execLabels[2], ex.purpose],
-      [labels.execLabels[3], ex.whatEffectivelyChanges],
-      [labels.execLabels[4], ex.mainDeterminations],
-      [labels.execLabels[5], ex.schoolDecisionsNeeded],
-      [labels.execLabels[6], ex.effectiveDate],
-      [labels.execLabels[7], ex.revokedOrAlteredNorms],
-    ];
+  if (vm.verifiedMetrics.length > 0) {
+    addSubHeading(strings.verifiedMetricsHeading);
+    addEditorialTable(
+      [strings.metricColLabel, strings.metricColValue, strings.metricColRef],
+      vm.verifiedMetrics.map((m) => [m.label, m.value, m.reference]),
+      [36, 26, 38]
+    );
+  }
 
-    y += 0.8;
-    for (const [label, val] of execPairs) {
-      if (!val) continue;
-      addLabeledField(label, val, {
-        fontSize: 8.9,
+  if (vm.panoramaRows.length > 0) {
+    addSubHeading(strings.panoramaSubheading);
+    for (const row of vm.panoramaRows) {
+      addLabeledField(row.label, row.value, {
+        fontSize: 9.0,
         indent: INDENT_ITEM,
         labelColor: COLOR_NAVY,
         valueColor: COLOR_BODY,
-        spaceAfter: 1.7,
+        spaceAfter: 1.8,
       });
     }
-    y += 1.2;
+    y += 1.0;
   }
 
   // =========================================================================
-  // SECTION 2: Mapa das Determinações / Eixos Centrais
+  // SECTION 2: Eixos Centrais / Achados / Pilares / Determinações + Destaques
   // =========================================================================
-  addSectionHeading('2.', labels.sec2);
+  if (vm.determinations.length > 0 || vm.priorities.length > 0) {
+    addSectionHeading(strings.sec2Title);
 
-  if (analysis.determinationMap && analysis.determinationMap.length > 0) {
-    analysis.determinationMap.forEach((d, idx) => {
+    vm.determinations.forEach((d, idx) => {
       if (idx > 0) addItemSeparator(INDENT_BASE);
       ensureSpace(22);
 
-      const badgeColor = getClassificationRgb(d.classification);
-      const clsLabel = getLocalizedClassification(d.classification, lang);
-      addWrappedText(
-        `${String(idx + 1).padStart(2, '0')} · [${clsLabel}]  |  ${labels.provisionLabel}: ${d.provision}  |  ${labels.responsibleOrAxisLabel}: ${d.responsible}`,
-        {
-          fontSize: 8.6,
-          bold: true,
-          color: badgeColor,
-          indent: INDENT_BASE,
-          spaceAfter: 1.2,
-        }
-      );
+      const numStr = String(idx + 1).padStart(2, '0');
+      const headerParts: string[] = [];
 
-      addLabeledField(labels.determinationLabel, d.determination, {
+      if (isNormativeGenre) {
+        const clsLabel = getLocalizedClassification(d.classification, lang);
+        headerParts.push(`${numStr} · [${clsLabel}]`);
+      } else {
+        headerParts.push(`${numStr}`);
+      }
+      headerParts.push(`${strings.itemLocationLabel}: ${d.provision}`);
+      if (d.responsible) {
+        headerParts.push(`${strings.itemAxisLabel}: ${d.responsible}`);
+      }
+
+      const headerColor = isNormativeGenre
+        ? getClassificationRgb(d.classification)
+        : COLOR_NAVY;
+
+      addWrappedText(headerParts.join('  |  '), {
+        fontSize: 8.6,
+        bold: true,
+        color: headerColor,
+        indent: INDENT_BASE,
+        spaceAfter: 1.3,
+      });
+
+      addLabeledField(strings.itemCoreLabel, d.determination, {
         fontSize: 9.1,
         indent: INDENT_ITEM,
         labelColor: COLOR_INK,
         valueColor: COLOR_INK,
         valueBold: true,
-        spaceAfter: 1.2,
+        spaceAfter: 1.3,
       });
 
       if (d.practicalImpact) {
-        addLabeledField(labels.practicalImpactLabel, d.practicalImpact, {
-          fontSize: 8.8,
+        addLabeledField(strings.itemImpactLabel, d.practicalImpact, {
+          fontSize: 8.9,
           indent: INDENT_ITEM,
           labelColor: COLOR_MUTED,
           valueColor: COLOR_BODY,
-          spaceAfter: 1.1,
+          spaceAfter: 1.2,
         });
       }
 
       if (d.whatToDo) {
-        addLabeledField(labels.practicalApplicationLabel, d.whatToDo, {
-          fontSize: 8.8,
+        addLabeledField(strings.itemApplicationLabel, d.whatToDo, {
+          fontSize: 8.9,
           indent: INDENT_ITEM,
           labelColor: COLOR_NAVY,
           valueColor: COLOR_NAVY,
           valueBold: true,
-          spaceAfter: 1.1,
+          spaceAfter: 1.2,
         });
       }
 
       if (d.conditionsOrExceptions) {
-        addLabeledField(labels.conditionsLabel, d.conditionsOrExceptions, {
-          fontSize: 8.6,
+        addLabeledField(strings.itemConditionsLabel, d.conditionsOrExceptions, {
+          fontSize: 8.7,
           indent: INDENT_ITEM,
           labelColor: COLOR_MUTED,
           valueColor: COLOR_MUTED,
@@ -1024,81 +851,75 @@ function renderSummaryPdfInternal(
         y += 0.8;
       }
     });
-  } else {
-    addWrappedText(labels.mappedInFollowingNote, {
-      indent: INDENT_ITEM,
-      spaceAfter: 3,
-    });
-  }
 
-  if (analysis.priorities.length > 0) {
-    y += 1.5;
-    addSubHeading(labels.sec2Sub);
+    if (vm.priorities.length > 0) {
+      if (vm.determinations.length > 0) y += 1.6;
+      addSubHeading(strings.sec2PrioritiesSub);
 
-    analysis.priorities.forEach((p, idx) => {
-      if (idx > 0) addItemSeparator(INDENT_ITEM);
-      ensureSpace(17);
+      vm.priorities.forEach((p, idx) => {
+        if (idx > 0) addItemSeparator(INDENT_ITEM);
+        ensureSpace(17);
 
-      const urgencyColor: RgbColor =
-        p.urgency === 'Alta'
-          ? COLOR_RED
-          : p.urgency === 'Média'
-            ? COLOR_AMBER
-            : COLOR_NAVY;
-      const urgencyLabel = getLocalizedUrgency(p.urgency, lang);
+        const urgencyColor: RgbColor =
+          p.urgency === 'Alta'
+            ? COLOR_RED
+            : p.urgency === 'Média'
+              ? COLOR_AMBER
+              : COLOR_NAVY;
+        const urgencyLabel = getLocalizedUrgency(p.urgency, lang);
 
-      addWrappedText(
-        `${String(idx + 1).padStart(2, '0')} · ${labels.priorityPrefix}: ${urgencyLabel}  |  ${labels.referenceLabel}: ${p.documentReference}`,
-        {
-          fontSize: 8.6,
-          bold: true,
-          color: urgencyColor,
-          indent: INDENT_ITEM,
-          spaceAfter: 1.0,
+        addWrappedText(
+          `${String(idx + 1).padStart(2, '0')} · ${strings.priorityHeadingPrefix}: ${urgencyLabel}  |  ${strings.referenceLabel}: ${p.documentReference}`,
+          {
+            fontSize: 8.6,
+            bold: true,
+            color: urgencyColor,
+            indent: INDENT_ITEM,
+            spaceAfter: 1.1,
+          }
+        );
+
+        addLabeledField(strings.priorityPointLabel, p.whatIsPriority, {
+          fontSize: 9.0,
+          indent: INDENT_NESTED,
+          labelColor: COLOR_INK,
+          valueColor: COLOR_INK,
+          valueBold: true,
+          spaceAfter: 1.1,
+        });
+
+        if (p.whyForProfile) {
+          addLabeledField(strings.priorityRelevanceLabel, p.whyForProfile, {
+            fontSize: 8.9,
+            indent: INDENT_NESTED,
+            labelColor: COLOR_MUTED,
+            valueColor: COLOR_BODY,
+            spaceAfter: 2.0,
+          });
         }
-      );
-
-      addLabeledField(labels.priorityPointLabel, p.whatIsPriority, {
-        fontSize: 9.0,
-        indent: INDENT_NESTED,
-        labelColor: COLOR_INK,
-        valueColor: COLOR_INK,
-        valueBold: true,
-        spaceAfter: 1.0,
       });
-
-      addLabeledField(labels.practicalRelevanceLabel, p.whyForProfile, {
-        fontSize: 8.8,
-        indent: INDENT_NESTED,
-        labelColor: COLOR_MUTED,
-        valueColor: COLOR_BODY,
-        spaceAfter: 2.0,
-      });
-    });
+    }
   }
 
   // =========================================================================
-  // SECTION 3: Agentes / Conceitos / Atores
+  // SECTION 3: Autores / Conceitos / Atores / Responsabilidades
   // =========================================================================
-  if (
-    analysis.agentResponsibilities &&
-    analysis.agentResponsibilities.length > 0
-  ) {
-    addSectionHeading('3.', labels.sec3);
-    analysis.agentResponsibilities.forEach((a, idx) => {
+  if (vm.agents.length > 0) {
+    addSectionHeading(strings.sec3Title);
+    vm.agents.forEach((a, idx) => {
       if (idx > 0) addItemSeparator(INDENT_BASE);
-      ensureSpace(14);
+      ensureSpace(15);
 
-      addWrappedText(`${a.agent}  |  ${labels.referenceLabel}: ${a.legalBasis}`, {
+      addWrappedText(`${a.agent}  |  ${strings.referenceLabel}: ${a.legalBasis}`, {
         fontSize: 9.1,
         bold: true,
         color: COLOR_NAVY,
         indent: INDENT_BASE,
-        spaceAfter: 1.0,
+        spaceAfter: 1.1,
       });
 
       addWrappedText(a.attributions, {
-        fontSize: 8.9,
+        fontSize: 8.95,
         color: COLOR_BODY,
         indent: INDENT_ITEM,
         spaceAfter: 2.0,
@@ -1107,363 +928,355 @@ function renderSummaryPdfInternal(
   }
 
   // =========================================================================
-  // SECTION 4: Orientações Práticas
+  // SECTION 4: Desdobramentos Analíticos / Orientações Práticas
   // =========================================================================
-  addSectionHeading('4.', labels.sec4);
-
-  if (analysis.practicalGuidance.routineChanges.length === 0) {
-    addWrappedText(labels.defaultNotSpecified, {
-      indent: INDENT_ITEM,
-      spaceAfter: 3,
-    });
-  } else {
-    analysis.practicalGuidance.routineChanges.forEach((change, idx) => {
+  if (vm.routineChanges.length > 0) {
+    addSectionHeading(strings.sec4Title);
+    vm.routineChanges.forEach((change, idx) => {
       if (idx > 0) addItemSeparator(INDENT_BASE);
       ensureSpace(19);
 
       addWrappedText(
-        `${idx + 1}. ${labels.docRefHeading}: ${change.documentReference}`,
+        `${idx + 1}. ${strings.guidanceRefHeading}: ${change.documentReference}`,
         {
           fontSize: 8.7,
           bold: true,
           color: COLOR_NAVY,
           indent: INDENT_BASE,
-          spaceAfter: 1.0,
+          spaceAfter: 1.1,
         }
       );
 
-      addLabeledField(labels.expressedLabel, change.documentProvision, {
-        fontSize: 8.9,
-        indent: INDENT_ITEM,
-        labelColor: COLOR_INK,
-        valueColor: COLOR_BODY,
-        spaceAfter: 1.1,
-      });
-
-      if (change.technicalInterpretation) {
-        addLabeledField(
-          labels.technicalInterpretationLabel,
-          change.technicalInterpretation,
-          {
-            fontSize: 8.8,
-            indent: INDENT_ITEM,
-            labelColor: COLOR_MUTED,
-            valueColor: COLOR_MUTED,
-            spaceAfter: 1.1,
-          }
-        );
+      if (change.documentProvision) {
+        addLabeledField(strings.guidanceSourceLabel, change.documentProvision, {
+          fontSize: 8.95,
+          indent: INDENT_ITEM,
+          labelColor: COLOR_INK,
+          valueColor: COLOR_BODY,
+          spaceAfter: 1.2,
+        });
       }
 
-      addLabeledField(labels.recommendationLabel, change.practicalGuidance, {
-        fontSize: 8.9,
-        indent: INDENT_ITEM,
-        labelColor: COLOR_NAVY,
-        valueColor: COLOR_NAVY,
-        valueBold: true,
-        spaceAfter: 2.2,
-      });
+      if (change.technicalInterpretation) {
+        addLabeledField(strings.guidanceReadingLabel, change.technicalInterpretation, {
+          fontSize: 8.85,
+          indent: INDENT_ITEM,
+          labelColor: COLOR_MUTED,
+          valueColor: COLOR_MUTED,
+          spaceAfter: 1.2,
+        });
+      }
+
+      if (change.practicalGuidance) {
+        addLabeledField(strings.guidanceActionLabel, change.practicalGuidance, {
+          fontSize: 8.95,
+          indent: INDENT_ITEM,
+          labelColor: COLOR_NAVY,
+          valueColor: COLOR_NAVY,
+          valueBold: true,
+          spaceAfter: 2.2,
+        });
+      }
     });
   }
 
   // =========================================================================
-  // SECTION 5: Prazos, Procedimentos, Sistemas e Registros
+  // SECTION 5: Metodologia / Cronograma / Prazos / Instrumentos / Evidências
+  // (Automatically omitted when the document has no real data in this layer)
   // =========================================================================
-  addSectionHeading('5.', labels.sec5);
+  if (vm.deadlinesAndSystems) {
+    const ds = vm.deadlinesAndSystems;
+    addSectionHeading(strings.sec5Title);
 
-  if (analysis.deadlinesAndSystems) {
-    const ds = analysis.deadlinesAndSystems;
-    addLabeledField(labels.effectiveStartLabel, ds.effectiveStart, {
-      fontSize: 9.0,
-      indent: INDENT_BASE,
-      labelColor: COLOR_NAVY,
-      valueColor: COLOR_INK,
-      valueBold: true,
-      spaceAfter: 2.4,
-    });
-
-    addSubHeading(labels.expressDeadlinesHeading);
-    if (ds.expressDeadlines.length === 0) {
-      addWrappedText(labels.defaultNoDeadline, {
-        fontSize: 8.9,
-        color: COLOR_MUTED,
-        indent: INDENT_ITEM,
-        spaceAfter: 2.2,
+    if (ds.effectiveStart) {
+      addLabeledField(strings.sec5TimeframeLabel, ds.effectiveStart, {
+        fontSize: 9.0,
+        indent: INDENT_BASE,
+        labelColor: COLOR_NAVY,
+        valueColor: COLOR_INK,
+        valueBold: true,
+        spaceAfter: 2.4,
       });
-    } else {
+    }
+
+    if (ds.expressDeadlines.length > 0) {
+      addSubHeading(strings.sec5DeadlinesHeading);
       ds.expressDeadlines.forEach((d) => {
         addBulletItem(`${d.item} — ${d.deadline} (${d.legalBasis})`, {
-          fontSize: 8.9,
+          fontSize: 8.95,
           indent: INDENT_ITEM,
-          spaceAfter: 1.5,
+          spaceAfter: 1.6,
         });
       });
     }
 
     if (ds.conditionalDeadlines.length > 0) {
-      addSubHeading(labels.conditionalDeadlinesHeading);
+      addSubHeading(strings.sec5ConditionalHeading);
       ds.conditionalDeadlines.forEach((d) => {
-        addBulletItem(
-          `${d.item} — ${d.conditionOrRegulation} (${d.legalBasis})`,
-          {
-            fontSize: 8.9,
-            indent: INDENT_ITEM,
-            spaceAfter: 1.5,
-          }
-        );
+        addBulletItem(`${d.item} — ${d.conditionOrRegulation} (${d.legalBasis})`, {
+          fontSize: 8.95,
+          indent: INDENT_ITEM,
+          spaceAfter: 1.6,
+        });
       });
     }
 
     if (ds.systemsAndPlatforms.length > 0) {
-      addSubHeading(labels.systemsHeading);
+      addSubHeading(strings.sec5InstrumentsHeading);
       ds.systemsAndPlatforms.forEach((s) => {
         addBulletItem(`${s.name}: ${s.usage} (${s.legalBasis})`, {
-          fontSize: 8.9,
+          fontSize: 8.95,
           indent: INDENT_ITEM,
-          spaceAfter: 1.5,
+          spaceAfter: 1.6,
         });
       });
     }
 
     if (ds.requiredRecords.length > 0) {
-      addSubHeading(labels.recordsHeading);
+      addSubHeading(strings.sec5EvidenceHeading);
       ds.requiredRecords.forEach((r) => {
-        addBulletItem(
-          `${r.document} — ${labels.responsibleLabel}: ${r.responsible} (${r.legalBasis})`,
-          {
-            fontSize: 8.9,
-            indent: INDENT_ITEM,
-            spaceAfter: 1.5,
-          }
-        );
+        const ownerPart = r.responsible
+          ? ` — ${strings.sec5OwnerLabel}: ${r.responsible}`
+          : '';
+        addBulletItem(`${r.document}${ownerPart} (${r.legalBasis})`, {
+          fontSize: 8.95,
+          indent: INDENT_ITEM,
+          spaceAfter: 1.6,
+        });
       });
     }
-  } else {
-    addWrappedText(labels.defaultNoDeadline, {
-      fontSize: 8.9,
-      color: COLOR_MUTED,
-      indent: INDENT_ITEM,
-      spaceAfter: 2.5,
-    });
   }
 
   // =========================================================================
-  // SECTION 6: Pontos Críticos, Riscos e Referências Relacionadas
+  // SECTION 6: Limitações / Riscos Críticos, Referências Citadas e Lacunas
   // =========================================================================
-  addSectionHeading('6.', labels.sec6);
+  const hasSec6 =
+    vm.criticalRisks.length > 0 ||
+    vm.relatedReferences.length > 0 ||
+    vm.attentionAndGaps.length > 0;
 
-  if (analysis.criticalRisks && analysis.criticalRisks.length > 0) {
-    addSubHeading(labels.criticalRisksSub);
-    analysis.criticalRisks.forEach((risk, idx) => {
-      if (idx > 0) addItemSeparator(INDENT_ITEM);
-      ensureSpace(19);
+  if (hasSec6) {
+    addSectionHeading(strings.sec6Title);
 
-      addWrappedText(`${idx + 1}. ${labels.referenceLabel}: ${risk.provision}`, {
-        fontSize: 9.0,
-        bold: true,
-        color: COLOR_AMBER,
-        indent: INDENT_ITEM,
-        spaceAfter: 1.0,
-      });
+    if (vm.criticalRisks.length > 0) {
+      addSubHeading(strings.sec6RisksSub);
+      vm.criticalRisks.forEach((risk, idx) => {
+        if (idx > 0) addItemSeparator(INDENT_ITEM);
+        ensureSpace(19);
 
-      addLabeledField(labels.riskIdentifiedLabel, risk.riskIdentified, {
-        fontSize: 8.8,
-        indent: INDENT_NESTED,
-        labelColor: COLOR_INK,
-        valueColor: COLOR_BODY,
-        spaceAfter: 1.0,
-      });
-
-      addLabeledField(
-        labels.safestInterpretationLabel,
-        risk.safestInterpretation,
-        {
-          fontSize: 8.8,
-          indent: INDENT_NESTED,
-          labelColor: COLOR_NAVY,
-          valueColor: COLOR_NAVY,
-          spaceAfter: 1.0,
-        }
-      );
-
-      addLabeledField(labels.recommendedActionLabel, risk.recommendedAction, {
-        fontSize: 8.8,
-        indent: INDENT_NESTED,
-        labelColor: COLOR_INK,
-        valueColor: COLOR_INK,
-        valueBold: true,
-        spaceAfter: 2.2,
-      });
-    });
-  }
-
-  if (analysis.relatedNormatives && analysis.relatedNormatives.length > 0) {
-    addSubHeading(labels.relatedRefsSub);
-    analysis.relatedNormatives.forEach((norm, idx) => {
-      if (idx > 0) addItemSeparator(INDENT_ITEM);
-      ensureSpace(13);
-
-      const badge = norm.requiresExternalVerification
-        ? labels.externalVerificationBadge
-        : labels.inPdfBadge;
-
-      addBulletItem(
-        `${norm.normMentioned} (${norm.relationship} · ${norm.legalBasis}) [${badge}]`,
-        {
-          fontSize: 8.9,
+        addWrappedText(`${idx + 1}. ${strings.referenceLabel}: ${risk.provision}`, {
+          fontSize: 9.0,
           bold: true,
-          color: COLOR_NAVY,
+          color: COLOR_AMBER,
+          indent: INDENT_ITEM,
+          spaceAfter: 1.1,
+        });
+
+        addLabeledField(strings.sec6RiskLabel, risk.riskIdentified, {
+          fontSize: 8.9,
+          indent: INDENT_NESTED,
+          labelColor: COLOR_INK,
+          valueColor: COLOR_BODY,
+          spaceAfter: 1.1,
+        });
+
+        if (risk.safestInterpretation) {
+          addLabeledField(strings.sec6ReadingLabel, risk.safestInterpretation, {
+            fontSize: 8.9,
+            indent: INDENT_NESTED,
+            labelColor: COLOR_NAVY,
+            valueColor: COLOR_NAVY,
+            spaceAfter: 1.1,
+          });
+        }
+
+        if (risk.recommendedAction) {
+          addLabeledField(strings.sec6MitigationLabel, risk.recommendedAction, {
+            fontSize: 8.9,
+            indent: INDENT_NESTED,
+            labelColor: COLOR_INK,
+            valueColor: COLOR_INK,
+            valueBold: true,
+            spaceAfter: 2.2,
+          });
+        }
+      });
+    }
+
+    if (vm.relatedReferences.length > 0) {
+      addSubHeading(strings.sec6RelatedSub);
+      vm.relatedReferences.forEach((rel, idx) => {
+        if (idx > 0) addItemSeparator(INDENT_ITEM);
+        ensureSpace(13);
+
+        const badge = rel.requiresExternalVerification
+          ? strings.externalVerificationBadge
+          : strings.inDocumentBadge;
+        const meta = [rel.relationship, rel.legalBasis].filter(Boolean).join(' · ');
+
+        addBulletItem(
+          `${rel.normMentioned}${meta ? ` (${meta})` : ''} [${badge}]`,
+          {
+            fontSize: 8.95,
+            bold: true,
+            color: COLOR_NAVY,
+            indent: INDENT_ITEM,
+            spaceAfter: 0.9,
+          }
+        );
+
+        if (rel.whatIsInPdf) {
+          addWrappedText(rel.whatIsInPdf, {
+            fontSize: 8.8,
+            color: COLOR_MUTED,
+            indent: INDENT_ITEM + BULLET_HANG,
+            spaceAfter: 1.8,
+          });
+        }
+      });
+    }
+
+    if (vm.attentionAndGaps.length > 0) {
+      addSubHeading(strings.sec6GapsSub);
+      vm.attentionAndGaps.forEach((gap, idx) => {
+        if (idx > 0) addItemSeparator(INDENT_ITEM);
+        ensureSpace(13);
+
+        const tag = gap.isOmissionOrGap
+          ? strings.omissionTag
+          : strings.attentionTag;
+
+        addWrappedText(`[${tag}] ${gap.topic} (${gap.documentReference})`, {
+          fontSize: 8.95,
+          bold: true,
+          color: gap.isOmissionOrGap ? COLOR_AMBER : COLOR_NAVY,
           indent: INDENT_ITEM,
           spaceAfter: 0.9,
-        }
-      );
+        });
 
-      addWrappedText(norm.whatIsInPdf, {
-        fontSize: 8.7,
-        color: COLOR_MUTED,
-        indent: INDENT_ITEM + BULLET_HANG,
-        spaceAfter: 1.8,
+        addWrappedText(gap.detail, {
+          fontSize: 8.9,
+          color: COLOR_BODY,
+          indent: INDENT_NESTED,
+          spaceAfter: 2.0,
+        });
       });
-    });
-  }
-
-  if (analysis.practicalGuidance.attentionAndGaps.length > 0) {
-    addSubHeading(labels.gapsSub);
-    analysis.practicalGuidance.attentionAndGaps.forEach((gap, idx) => {
-      if (idx > 0) addItemSeparator(INDENT_ITEM);
-      ensureSpace(13);
-
-      const label = gap.isOmissionOrGap
-        ? labels.omissionTag
-        : labels.attentionTag;
-
-      addWrappedText(`[${label}] ${gap.topic} (${gap.documentReference})`, {
-        fontSize: 8.9,
-        bold: true,
-        color: gap.isOmissionOrGap ? COLOR_AMBER : COLOR_NAVY,
-        indent: INDENT_ITEM,
-        spaceAfter: 0.9,
-      });
-
-      addWrappedText(gap.detail, {
-        fontSize: 8.8,
-        color: COLOR_BODY,
-        indent: INDENT_NESTED,
-        spaceAfter: 2.0,
-      });
-    });
+    }
   }
 
   // =========================================================================
-  // SECTION 7: Checklist de Implementação / Roteiro Prático
+  // SECTION 7: Roteiro Prático / Checklist + Síntese Conclusiva
   // =========================================================================
-  addSectionHeading('7.', labels.sec7);
+  const hasSec7 =
+    vm.checklist.length > 0 ||
+    vm.actionsAndDeadlines.length > 0 ||
+    Boolean(vm.applicationSynthesis);
 
-  if (
-    analysis.implementationChecklist &&
-    analysis.implementationChecklist.length > 0
-  ) {
-    analysis.implementationChecklist.forEach((item, idx) => {
-      if (idx > 0) addItemSeparator(INDENT_BASE);
-      ensureSpace(16);
+  if (hasSec7) {
+    addSectionHeading(strings.sec7Title);
 
-      const tempLabel = getLocalizedTemporality(item.temporality, lang);
-      addWrappedText(`${idx + 1}. [${tempLabel}] ${item.action}`, {
-        fontSize: 9.1,
-        bold: true,
-        color: COLOR_INK,
-        indent: INDENT_BASE,
-        spaceAfter: 1.0,
-      });
+    if (vm.checklist.length > 0) {
+      vm.checklist.forEach((item, idx) => {
+        if (idx > 0) addItemSeparator(INDENT_BASE);
+        ensureSpace(16);
 
-      addWrappedText(
-        `${labels.responsibleLabel}: ${item.responsible}  |  ${labels.referenceLabel}: ${item.legalBasis}  |  ${labels.deadlineLabel}: ${item.deadline}`,
-        {
+        const headingPrefix = isNormativeGenre
+          ? `${idx + 1}. [${getLocalizedTemporality(item.temporality, lang)}] `
+          : `${idx + 1}. `;
+
+        addWrappedText(`${headingPrefix}${item.action}`, {
+          fontSize: 9.1,
+          bold: true,
+          color: COLOR_INK,
+          indent: INDENT_BASE,
+          spaceAfter: 1.0,
+        });
+
+        const detailMeta = [
+          item.responsible
+            ? `${strings.checklistOwnerLabel}: ${item.responsible}`
+            : '',
+          item.deadline
+            ? `${strings.checklistDeadlineLabel}: ${item.deadline}`
+            : '',
+          `${strings.referenceLabel}: ${item.legalBasis}`,
+        ]
+          .filter(Boolean)
+          .join('  |  ');
+
+        addWrappedText(detailMeta, {
           fontSize: 8.6,
           color: COLOR_MUTED,
           indent: INDENT_ITEM,
-          spaceAfter: 0.9,
+          spaceAfter: item.complianceEvidence ? 0.9 : 2.0,
+        });
+
+        if (item.complianceEvidence) {
+          addLabeledField(strings.checklistEvidenceLabel, item.complianceEvidence, {
+            fontSize: 8.8,
+            indent: INDENT_ITEM,
+            labelColor: COLOR_NAVY,
+            valueColor: COLOR_NAVY,
+            spaceAfter: 2.0,
+          });
         }
-      );
-
-      addLabeledField(labels.evidenceLabel, item.complianceEvidence, {
-        fontSize: 8.7,
-        indent: INDENT_ITEM,
-        labelColor: COLOR_NAVY,
-        valueColor: COLOR_NAVY,
-        spaceAfter: 2.0,
       });
-    });
-  } else if (analysis.practicalGuidance.actionsAndDeadlines.length > 0) {
-    analysis.practicalGuidance.actionsAndDeadlines.forEach((item, idx) => {
-      if (idx > 0) addItemSeparator(INDENT_BASE);
-      ensureSpace(14);
+    } else if (vm.actionsAndDeadlines.length > 0) {
+      vm.actionsAndDeadlines.forEach((item, idx) => {
+        if (idx > 0) addItemSeparator(INDENT_BASE);
+        ensureSpace(14);
 
-      addWrappedText(`${idx + 1}. ${item.action}`, {
-        fontSize: 9.1,
-        bold: true,
-        color: COLOR_INK,
-        indent: INDENT_BASE,
-        spaceAfter: 0.9,
-      });
+        addWrappedText(`${idx + 1}. ${item.action}`, {
+          fontSize: 9.1,
+          bold: true,
+          color: COLOR_INK,
+          indent: INDENT_BASE,
+          spaceAfter: 0.9,
+        });
 
-      addWrappedText(
-        `${labels.deadlineLabel}: ${item.deadline}  |  ${labels.recordLabel}: ${item.recordRequired}  |  ${labels.referenceLabel}: ${item.documentReference}`,
-        {
+        const detailMeta = [
+          item.deadline ? `${strings.checklistDeadlineLabel}: ${item.deadline}` : '',
+          item.recordRequired
+            ? `${strings.checklistRecordLabel}: ${item.recordRequired}`
+            : '',
+          `${strings.referenceLabel}: ${item.documentReference}`,
+        ]
+          .filter(Boolean)
+          .join('  |  ');
+
+        addWrappedText(detailMeta, {
           fontSize: 8.6,
           color: COLOR_MUTED,
           indent: INDENT_ITEM,
           spaceAfter: 2.0,
-        }
-      );
-    });
-  } else {
-    addWrappedText(labels.noAdditionalActionsNote, {
-      fontSize: 8.9,
-      color: COLOR_MUTED,
-      indent: INDENT_ITEM,
-      spaceAfter: 3,
-    });
-  }
+        });
+      });
+    }
 
-  if (analysis.documentTheme?.applicationSynthesis) {
-    const appSynthLines = analysis.documentTheme.applicationSynthesis
-      .split(/\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-
-    if (appSynthLines.length > 0) {
-      y += 1.2;
-      addSubHeading(labels.applicationSynthesisHeading);
-      renderStructuredProse(analysis.documentTheme.applicationSynthesis, {
-        fontSize: 8.9,
+    if (vm.applicationSynthesis) {
+      if (vm.checklist.length > 0 || vm.actionsAndDeadlines.length > 0) {
+        y += 1.5;
+      }
+      addSubHeading(strings.applicationSynthesisHeading);
+      renderStructuredProse(vm.applicationSynthesis, {
+        fontSize: 9.0,
         indent: INDENT_ITEM,
-        spaceAfter: 1.6,
+        spaceAfter: 1.8,
       });
     }
   }
 
   // =========================================================================
-  // SECTION 8: Auditoria de Fidelidade e Interpretação
+  // SECTION 8: Auditoria de Fidelidade e Coerência
   // =========================================================================
-  if (analysis.legalAudit) {
-    addSectionHeading('8.', labels.sec8);
+  if (vm.auditItems.length > 0) {
+    addSectionHeading(strings.sec8Title);
 
-    const auditItems: Array<[string, string]> = [
-      [labels.auditLabels[0], analysis.legalAudit.jointReadingNotes],
-      [labels.auditLabels[1], analysis.legalAudit.preferencePossibilityProhibition],
-      [labels.auditLabels[2], analysis.legalAudit.instrumentPurposes],
-      [labels.auditLabels[3], analysis.legalAudit.classificationControlNotes],
-      [labels.auditLabels[4], analysis.legalAudit.fidelityValidationSummary],
-    ];
-
-    let renderedAuditCount = 0;
-    auditItems.forEach(([label, text]) => {
-      if (!text) return;
-      if (renderedAuditCount > 0) addItemSeparator(INDENT_BASE);
-      renderedAuditCount += 1;
+    vm.auditItems.forEach((audit, idx) => {
+      if (idx > 0) addItemSeparator(INDENT_BASE);
       ensureSpace(15);
 
-      addWrappedText(`${renderedAuditCount}. ${label}`, {
+      addWrappedText(`${idx + 1}. ${audit.label}`, {
         fontSize: 9.1,
         bold: true,
         color: COLOR_NAVY,
@@ -1471,8 +1284,8 @@ function renderSummaryPdfInternal(
         spaceAfter: 1.0,
       });
 
-      addWrappedText(text, {
-        fontSize: 8.9,
+      addWrappedText(audit.text, {
+        fontSize: 8.95,
         color: COLOR_BODY,
         indent: INDENT_ITEM,
         spaceAfter: 2.1,
@@ -1481,11 +1294,9 @@ function renderSummaryPdfInternal(
   }
 
   // =========================================================================
-  // RUNNING HEADER (PAGES 2+) & INSTITUTIONAL FOOTER (ALL PAGES)
-  // WhatsApp text is intentionally excluded from the exported PDF.
+  // RUNNING HEADER (PAGES 2+) & STANDARDIZED BRAND FOOTER (ALL PAGES)
   // =========================================================================
   const totalPages = doc.getNumberOfPages();
-  const shortDocTitle = analysis.identification.documentAnalyzed;
 
   for (let page = 1; page <= totalPages; page++) {
     doc.setPage(page);
@@ -1493,18 +1304,16 @@ function renderSummaryPdfInternal(
     if (page > 1) {
       applyFontStyle('helvetica', true, 7.8, COLOR_NAVY);
       doc.text(
-        truncateToWidth(
-          doc,
-          includeBrand ? EXPORT_BRAND_MARK : labels.sec1,
-          contentWidth * 0.42
+        sanitizePdfExportText(
+          includeBrand ? SUMMARY_BRAND_HEADER : strings.summaryTitle
         ),
         marginX,
         10.5
       );
 
-      applyFontStyle('helvetica', false, 7.5, COLOR_SUBTLE);
+      applyFontStyle('helvetica', false, 7.4, COLOR_SUBTLE);
       doc.text(
-        truncateToWidth(doc, shortDocTitle, contentWidth * 0.54),
+        sanitizePdfExportText(vm.runningHeaderTitle),
         pageWidth - marginX,
         10.5,
         { align: 'right' }
@@ -1519,16 +1328,16 @@ function renderSummaryPdfInternal(
     doc.setLineWidth(0.25);
     doc.line(marginX, pageHeight - 14.5, pageWidth - marginX, pageHeight - 14.5);
 
-    applyFontStyle('helvetica', false, 8, COLOR_SUBTLE);
+    applyFontStyle('helvetica', false, 8.0, COLOR_SUBTLE);
     if (includeBrand) {
       doc.text(
-        sanitizePdfExportText(EXPORT_BRAND_FOOTER),
+        sanitizePdfExportText(SUMMARY_BRAND_SIGNATURE),
         marginX,
         pageHeight - 9.2
       );
     }
     doc.text(
-      sanitizePdfExportText(labels.pageOf(page, totalPages)),
+      sanitizePdfExportText(strings.pageOf(page, totalPages)),
       pageWidth - marginX,
       pageHeight - 9.2,
       { align: 'right' }
