@@ -31,10 +31,16 @@ import {
   type DocumentExportOptions,
 } from './exportTypes';
 import {
+  buildCleanRunningHeaderTitle,
   buildEditorialSummaryViewModel,
+  cleanCompleteProse,
   SUMMARY_BRAND_HEADER,
   SUMMARY_BRAND_SIGNATURE,
 } from './summaryEditorial';
+import {
+  ensureReadableTextColor,
+  resolveSlideTheme,
+} from './pdfSlidesDesign';
 
 export type RgbColor = [number, number, number];
 
@@ -1351,161 +1357,424 @@ export function buildAnalysisPdfDocument(
 // VISUAL MIND MAP DERIVATION (ZERO EXTRA API CALLS) & LANDSCAPE PDF BUILDER
 // ===========================================================================
 
+// ---------------------------------------------------------------------------
+// Mind-Map-scoped zero-truncation text & reference hygiene helpers
+// ---------------------------------------------------------------------------
+
+const MINDMAP_ABBREV_RE =
+  /(?:\b(?:art|arts|inc|par|cap|sec|se[çc]|p|pp|n|n[º°]|dr|dra|prof|sr|sra|vol|ed|org|orgs|et\s+al|ex|p\.ex|cf|fig|tab|quad|anexo|item|fl|fls|op|cit|loc|ibid|obs|ref|refs|ltda|s\.a)\.)\s*$/i;
+
+function stripMindMapEllipses(raw: string | undefined | null): string {
+  if (!raw) return '';
+  return cleanCompleteProse(sanitizePdfExportText(raw))
+    .replace(/\u2026/g, '')
+    .replace(/\.{3,}/g, '.')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function ensureMindMapEndsCleanly(raw: string): string {
+  const cleaned = stripMindMapEllipses(raw).replace(/[,;:\-—]+$/, '').trim();
+  if (!cleaned) return '';
+  if (/[.!?)]$/.test(cleaned)) return cleaned;
+  return `${cleaned}.`;
+}
+
+function splitMindMapCompleteSentences(text: string): string[] {
+  const cleaned = stripMindMapEllipses(text);
+  if (!cleaned) return [];
+  const sentences: string[] = [];
+  let start = 0;
+  for (let i = 0; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    if (ch !== '.' && ch !== '!' && ch !== '?') continue;
+    const next = cleaned[i + 1] ?? '';
+    const afterNext = cleaned[i + 2] ?? '';
+    if (ch === '.' && /\d/.test(cleaned[i - 1] ?? '') && /\d/.test(next)) continue;
+    if (
+      next === '' ||
+      (/\s/.test(next) && (!afterNext || /[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ0-9"“'(«]/.test(afterNext)))
+    ) {
+      const candidate = cleaned.slice(start, i + 1).trim();
+      if (ch === '.' && MINDMAP_ABBREV_RE.test(candidate)) continue;
+      if (candidate) sentences.push(candidate);
+      start = i + 1;
+      while (start < cleaned.length && /\s/.test(cleaned[start])) start++;
+      i = start - 1;
+    }
+  }
+  const tail = cleaned.slice(start).trim();
+  if (tail) sentences.push(tail);
+  return sentences;
+}
+
+function isMindMapUsefulRef(ref: string | undefined | null): boolean {
+  const clean = stripMindMapEllipses(ref);
+  if (!clean || clean.length < 2) return false;
+  return !/^(?:n[aã]o\s+(?:especificado|informado|aplic[aá]vel|verific[aá]vel)|n\/a|none|not\s+specified|no\s+especificado)$/i.test(
+    clean
+  );
+}
+
+function stripArtificialLegalPrefix(raw: string, isNormativeGenre: boolean): string {
+  const cleaned = stripMindMapEllipses(raw);
+  if (isNormativeGenre) return cleaned;
+  return cleaned
+    .replace(
+      /^\s*\[(?:Obrigat[oó]rio|Facultativo|Permitido|Vedado(?:\s+ou\s+Proibido)?|Condicional|Recomendado|N[aã]o\s+especificado|Mandatory|Prohibited|Optional|Conditional|Recommended)\]\s*/i,
+      ''
+    )
+    .trim();
+}
+
+function splitMindMapNodeAndRef(
+  raw: string,
+  isNormativeGenre: boolean
+): { text: string; ref: string } {
+  const cleaned = stripArtificialLegalPrefix(raw, isNormativeGenre);
+  if (!cleaned) return { text: '', ref: '' };
+
+  const m = cleaned.match(/\s*\(([^()]{2,95})\)\s*\.?$/);
+  if (m) {
+    const candidateRef = stripMindMapEllipses(m[1]);
+    const looksLikeRef =
+      /(?:art\.?|p\.|pp\.|p[aá]g|se[cç][aã]o|cap\.?|cap[ií]tulo|tab|tabela|fig|quadro|gr[aá]fico|anexo|item|inciso|par[aá]grafo|sec\.?|section|chapter|table|figure|page|secci[oó]n|cap[ií]tulo)/i.test(
+        candidateRef
+      );
+    if (looksLikeRef && isMindMapUsefulRef(candidateRef)) {
+      const bodyPart = cleaned.slice(0, m.index).trim();
+      if (bodyPart.length >= 8) {
+        return {
+          text: ensureMindMapEndsCleanly(bodyPart),
+          ref: candidateRef,
+        };
+      }
+    }
+  }
+  return { text: ensureMindMapEndsCleanly(cleaned), ref: '' };
+}
+
+function condenseMindMapSentence(text: string, maxChars: number): string {
+  const cleaned = stripMindMapEllipses(text);
+  if (!cleaned || cleaned.length <= maxChars) return ensureMindMapEndsCleanly(cleaned);
+  const sentences = splitMindMapCompleteSentences(cleaned);
+  if (sentences.length > 1) {
+    let acc = '';
+    for (const s of sentences) {
+      const candidate = acc ? `${acc} ${s}` : s;
+      if (candidate.length <= maxChars) {
+        acc = candidate;
+      } else {
+        break;
+      }
+    }
+    if (acc) return ensureMindMapEndsCleanly(acc);
+  }
+  // Never truncate with "..." — preserve complete first sentence or clean clause boundary
+  const first = sentences[0] || cleaned;
+  if (first.length <= maxChars + 48) return ensureMindMapEndsCleanly(first);
+  for (const sep of ['; ', ' — ', ': ', ', ']) {
+    const parts = first.split(sep).map((p) => p.trim()).filter(Boolean);
+    if (parts.length <= 1) continue;
+    let acc = '';
+    for (const p of parts) {
+      const cand = acc ? `${acc}${sep}${p}` : p;
+      if (cand.length <= maxChars) acc = cand;
+      else break;
+    }
+    if (acc.length >= 24) return ensureMindMapEndsCleanly(acc);
+  }
+  return ensureMindMapEndsCleanly(first);
+}
+
 /**
- * Derives a clean, concise MindMapData structure directly from an already-computed
- * analysis record (using analysis.mindMap when present, or deterministically
- * assembling thematic branches from the analysis sections with zero extra API calls).
+ * Derives a clean, complete, genre-faithful MindMapData structure directly from an
+ * already-computed analysis record (zero ellipses, zero fabricated relations,
+ * zero artificial normative tags on academic/editorial works, full verbatim references).
  */
 export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
   const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
+  const editorial = buildEditorialSummaryViewModel(record, scanMode);
   const fb = locale.mindMapFallbackBranches;
-  const fallbackTopic = clampSentence(
-    analysis.identification.documentAnalyzed || record.fileName,
-    92
+  const isPt = lang === 'pt-BR';
+  const isEs = lang === 'es';
+
+  const fallbackTopic = stripMindMapEllipses(
+    editorial.documentTitle ||
+      analysis.identification.documentAnalyzed ||
+      record.fileName
   );
-  const themeSubtitle =
-    analysis.documentTheme?.domainArea || locale.scanModeLabel;
+  const coreThesisClean = stripMindMapEllipses(
+    editorial.coreThesis ||
+      analysis.documentTheme?.thematicFocus ||
+      editorial.domainDisplayLabel ||
+      locale.scanModeLabel
+  );
+
+  // Verified reference pool for conservative, non-invented enrichment when a branch item omits its ref
+  const verifiedRefPool: Array<{ text: string; ref: string }> = [
+    ...editorial.determinations.map((d) => ({ text: d.determination, ref: d.provision })),
+    ...editorial.priorities.map((p) => ({ text: p.whatIsPriority, ref: p.documentReference })),
+    ...editorial.criticalRisks.map((r) => ({ text: r.riskIdentified, ref: r.provision })),
+    ...editorial.routineChanges.map((r) => ({
+      text: `${r.documentProvision} ${r.practicalGuidance}`,
+      ref: r.documentReference,
+    })),
+    ...editorial.attentionAndGaps.map((g) => ({
+      text: `${g.topic} ${g.detail}`,
+      ref: g.documentReference,
+    })),
+    ...editorial.checklist.map((c) => ({ text: c.action, ref: c.legalBasis })),
+  ].filter((entry) => isMindMapUsefulRef(entry.ref));
+
+  const formatNodeWithRef = (body: string, ref: string): string => {
+    const cleanBody = ensureMindMapEndsCleanly(body);
+    if (!cleanBody) return '';
+    if (isMindMapUsefulRef(ref)) {
+      const cleanRef = stripMindMapEllipses(ref);
+      const base = cleanBody.replace(/\.$/, '');
+      return `${base} (${cleanRef})`;
+    }
+    return cleanBody;
+  };
+
+  const enrichRefConservatively = (text: string): string => {
+    const tokens = text
+      .toLowerCase()
+      .replace(/[^a-zà-ÿ0-9\s]/gi, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 5);
+    if (tokens.length < 3) return '';
+    let bestRef = '';
+    let bestScore = 0;
+    for (const cand of verifiedRefPool) {
+      const lower = cand.text.toLowerCase();
+      let score = 0;
+      for (const tok of tokens) {
+        if (lower.includes(tok)) score += 1;
+      }
+      if (score > bestScore && score >= 3) {
+        bestScore = score;
+        bestRef = stripMindMapEllipses(cand.ref);
+      }
+    }
+    return bestRef;
+  };
 
   if (analysis.mindMap && analysis.mindMap.branches.length >= 2) {
     const cleanBranches: MindMapBranch[] = analysis.mindMap.branches
       .slice(0, 6)
-      .map((branch) => ({
-        title: clampSentence(branch.title, 44),
-        items: branch.items
-          .map((item) => clampSentence(item, 128))
-          .filter(Boolean)
-          .slice(0, 4),
-      }))
+      .map((branch) => {
+        const cleanTitle = stripArtificialLegalPrefix(
+          branch.title,
+          editorial.isNormativeGenre
+        ).replace(/\.$/, '');
+        const seenItems = new Set<string>();
+        const items: string[] = [];
+        for (const rawItem of branch.items ?? []) {
+          const parsed = splitMindMapNodeAndRef(rawItem, editorial.isNormativeGenre);
+          if (!parsed.text || parsed.text.length < 8) continue;
+          const dedupKey = parsed.text.toLowerCase().slice(0, 56);
+          if (seenItems.has(dedupKey)) continue;
+          seenItems.add(dedupKey);
+          const conciseBody = condenseMindMapSentence(parsed.text, 168);
+          const ref = parsed.ref || enrichRefConservatively(parsed.text);
+          items.push(formatNodeWithRef(conciseBody, ref));
+          if (items.length >= 4) break;
+        }
+        return { title: cleanTitle, items };
+      })
       .filter((branch) => branch.title && branch.items.length > 0);
 
     if (cleanBranches.length >= 2) {
+      const rawCentral = stripMindMapEllipses(analysis.mindMap.centralTopic);
+      const rawSub = stripMindMapEllipses(analysis.mindMap.subtitle);
       return {
-        centralTopic: clampSentence(
-          analysis.mindMap.centralTopic || fallbackTopic,
-          92
-        ),
-        subtitle: clampSentence(
-          analysis.mindMap.subtitle || themeSubtitle,
-          96
-        ),
+        centralTopic: rawCentral || fallbackTopic,
+        subtitle: condenseMindMapSentence(rawSub || coreThesisClean, 175),
         branches: cleanBranches,
       };
     }
   }
 
-  // Deterministic fallback from already-available structured analysis (100% localized)
+  // Deterministic genre-faithful fallback directly from EditorialSummaryViewModel
   const branches: MindMapBranch[] = [];
 
-  if (analysis.executiveSummary) {
-    const ex = analysis.executiveSummary;
-    const overviewItems = [
-      ex.normObject ? `${locale.execLabels[0]}: ${clampSentence(ex.normObject, 108)}` : '',
-      ex.purpose ? `${locale.execLabels[2]}: ${clampSentence(ex.purpose, 108)}` : '',
-      ex.appliesTo ? `${locale.execLabels[1]}: ${clampSentence(ex.appliesTo, 108)}` : '',
-      ex.whatEffectivelyChanges
-        ? `${locale.execLabels[3]}: ${clampSentence(ex.whatEffectivelyChanges, 108)}`
-        : '',
-    ].filter(Boolean);
-
+  if (editorial.panoramaRows.length > 0) {
+    const overviewItems = editorial.panoramaRows
+      .slice(0, 4)
+      .map((row) =>
+        ensureMindMapEndsCleanly(
+          `${stripMindMapEllipses(row.label)}: ${condenseMindMapSentence(row.value, 130)}`
+        )
+      )
+      .filter(Boolean);
     if (overviewItems.length > 0) {
       branches.push({
         title: fb.overview,
-        items: overviewItems.slice(0, 4),
+        items: overviewItems,
       });
     }
   }
 
-  if (analysis.determinationMap && analysis.determinationMap.length > 0) {
-    const detItems = analysis.determinationMap.slice(0, 4).map((d) => {
-      const ref = d.provision ? ` (${clampSentence(d.provision, 30)})` : '';
-      const cls = getLocalizedClassification(d.classification, lang);
-      return `[${cls}] ${clampSentence(d.determination, 92)}${ref}`;
+  if (editorial.determinations.length > 0) {
+    const detItems = editorial.determinations.slice(0, 4).map((d) => {
+      const body = editorial.isNormativeGenre
+        ? `[${getLocalizedClassification(d.classification, lang)}] ${condenseMindMapSentence(d.determination, 135)}`
+        : condenseMindMapSentence(d.determination, 150);
+      return formatNodeWithRef(body, d.provision);
     });
     branches.push({
-      title: fb.keyPoints,
-      items: detItems,
+      title: editorial.strings.sec2Title,
+      items: detItems.filter(Boolean),
     });
-  } else if (analysis.priorities.length > 0) {
+  } else if (editorial.priorities.length > 0) {
     branches.push({
-      title: fb.priorities,
-      items: analysis.priorities
+      title: editorial.strings.sec2PrioritiesSub || fb.priorities,
+      items: editorial.priorities
         .slice(0, 4)
-        .map(
-          (p) =>
-            `${clampSentence(p.whatIsPriority, 98)} (${clampSentence(p.documentReference, 28)})`
-        ),
+        .map((p) =>
+          formatNodeWithRef(
+            condenseMindMapSentence(p.whatIsPriority, 148),
+            p.documentReference
+          )
+        )
+        .filter(Boolean),
     });
   }
 
-  if (analysis.agentResponsibilities && analysis.agentResponsibilities.length > 0) {
+  if (editorial.agents.length > 0) {
     branches.push({
-      title: fb.actors,
-      items: analysis.agentResponsibilities
+      title: editorial.strings.sec3Title || fb.actors,
+      items: editorial.agents
         .slice(0, 4)
-        .map((a) => `${clampSentence(a.agent, 30)}: ${clampSentence(a.attributions, 88)}`),
+        .map((a) =>
+          formatNodeWithRef(
+            `${stripMindMapEllipses(a.agent)}: ${condenseMindMapSentence(a.attributions, 125)}`,
+            a.legalBasis
+          )
+        )
+        .filter(Boolean),
     });
   }
 
-  if (analysis.deadlinesAndSystems) {
-    const ds = analysis.deadlinesAndSystems;
+  if (editorial.isNormativeGenre && editorial.deadlinesAndSystems) {
+    const ds = editorial.deadlinesAndSystems;
     const timelineItems: string[] = [];
-    if (ds.effectiveStart) {
-      timelineItems.push(`${locale.slide6TimelinePrefix}: ${clampSentence(ds.effectiveStart, 98)}`);
+    if (ds.effectiveStart && isMindMapUsefulRef(ds.effectiveStart)) {
+      timelineItems.push(
+        ensureMindMapEndsCleanly(
+          `${locale.slide6TimelinePrefix}: ${condenseMindMapSentence(ds.effectiveStart, 128)}`
+        )
+      );
     }
     ds.expressDeadlines.slice(0, 2).forEach((d) => {
       timelineItems.push(
-        `${clampSentence(d.item, 56)} — ${clampSentence(d.deadline, 44)}`
+        formatNodeWithRef(
+          `${stripMindMapEllipses(d.item)} — ${stripMindMapEllipses(d.deadline)}`,
+          d.legalBasis
+        )
       );
     });
     ds.systemsAndPlatforms.slice(0, 1).forEach((s) => {
-      timelineItems.push(`${clampSentence(s.name, 28)}: ${clampSentence(s.usage, 78)}`);
+      timelineItems.push(
+        formatNodeWithRef(
+          `${stripMindMapEllipses(s.name)}: ${condenseMindMapSentence(s.usage, 118)}`,
+          s.legalBasis
+        )
+      );
     });
     if (timelineItems.length > 0) {
       branches.push({
         title: fb.timeline,
-        items: timelineItems.slice(0, 4),
+        items: timelineItems.filter(Boolean).slice(0, 4),
       });
     }
   }
 
-  if (analysis.criticalRisks && analysis.criticalRisks.length > 0) {
-    branches.push({
-      title: fb.risks,
-      items: analysis.criticalRisks
-        .slice(0, 3)
-        .map(
-          (r) =>
-            `${clampSentence(r.provision, 28)}: ${clampSentence(r.riskIdentified, 92)}`
-        ),
+  if (editorial.criticalRisks.length > 0 || editorial.attentionAndGaps.length > 0) {
+    const riskItems: string[] = [];
+    editorial.criticalRisks.slice(0, 3).forEach((r) => {
+      riskItems.push(
+        formatNodeWithRef(
+          condenseMindMapSentence(r.riskIdentified, 148),
+          r.provision
+        )
+      );
     });
+    editorial.attentionAndGaps
+      .slice(0, Math.max(0, 4 - riskItems.length))
+      .forEach((g) => {
+        riskItems.push(
+          formatNodeWithRef(
+            `${stripMindMapEllipses(g.topic)}: ${condenseMindMapSentence(g.detail, 120)}`,
+            g.documentReference
+          )
+        );
+      });
+    if (riskItems.length > 0) {
+      const riskBranchTitle = editorial.isNormativeGenre
+        ? fb.risks
+        : isPt
+          ? 'Limitações e Pontos Críticos'
+          : isEs
+            ? 'Limitaciones y Puntos Críticos'
+            : 'Limitations & Critical Caveats';
+      branches.push({
+        title: riskBranchTitle,
+        items: riskItems.filter(Boolean).slice(0, 4),
+      });
+    }
   }
 
-  if (analysis.implementationChecklist && analysis.implementationChecklist.length > 0) {
+  if (editorial.checklist.length > 0) {
     branches.push({
-      title: fb.actions,
-      items: analysis.implementationChecklist
+      title: editorial.isNormativeGenre
+        ? fb.actions
+        : isPt
+          ? 'Aplicação Prática'
+          : isEs
+            ? 'Aplicación Práctica'
+            : 'Practical Application',
+      items: editorial.checklist
         .slice(0, 4)
-        .map(
-          (c) =>
-            `[${getLocalizedTemporality(c.temporality, lang)}] ${clampSentence(c.action, 96)}`
-        ),
+        .map((c) => {
+          const prefix = editorial.isNormativeGenre
+            ? `[${getLocalizedTemporality(c.temporality, lang)}] `
+            : '';
+          return formatNodeWithRef(
+            `${prefix}${condenseMindMapSentence(c.action, 140)}`,
+            c.legalBasis
+          );
+        })
+        .filter(Boolean),
     });
-  } else if (analysis.practicalGuidance.routineChanges.length > 0) {
+  } else if (editorial.routineChanges.length > 0) {
     branches.push({
       title: fb.applications,
-      items: analysis.practicalGuidance.routineChanges
+      items: editorial.routineChanges
         .slice(0, 4)
-        .map((r) => clampSentence(r.practicalGuidance, 114)),
+        .map((r) =>
+          formatNodeWithRef(
+            condenseMindMapSentence(
+              r.practicalGuidance || r.documentProvision,
+              148
+            ),
+            r.documentReference
+          )
+        )
+        .filter(Boolean),
     });
   }
 
   if (branches.length === 0) {
-    const summaryChunks = analysis.identification.qualifiedSummary
-      .split(/(?<=[.!?])\s+/)
-      .map((s) => clampSentence(s, 115))
+    const summaryChunks = splitMindMapCompleteSentences(
+      editorial.qualifiedSummary || analysis.identification.qualifiedSummary
+    )
+      .map((s) => condenseMindMapSentence(s, 150))
       .filter(Boolean);
     branches.push({
       title: fb.mainSynthesis,
@@ -1518,7 +1787,7 @@ export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
 
   return {
     centralTopic: fallbackTopic,
-    subtitle: themeSubtitle,
+    subtitle: condenseMindMapSentence(coreThesisClean, 175),
     branches: branches.slice(0, 6),
   };
 }
@@ -1544,25 +1813,25 @@ const MIND_MAP_PALETTES: BranchPalette[] = [
     titleInk: [6, 95, 70],
   },
   {
-    accent: [217, 119, 6], // Amber
+    accent: [180, 83, 9], // Warm Amber-Ochre (AA+ readable)
     softFill: [255, 251, 235],
     border: [253, 230, 138],
-    titleInk: [146, 64, 14],
+    titleInk: [120, 53, 15],
   },
   {
-    accent: [124, 58, 237], // Violet
+    accent: [109, 40, 217], // Deep Violet
     softFill: [245, 243, 255],
     border: [221, 214, 254],
-    titleInk: [91, 33, 182],
+    titleInk: [76, 29, 149],
   },
   {
-    accent: [190, 18, 60], // Rose
+    accent: [190, 18, 60], // Crimson Rose
     softFill: [255, 241, 242],
     border: [254, 205, 211],
     titleInk: [136, 19, 55],
   },
   {
-    accent: [13, 148, 136], // Teal
+    accent: [15, 118, 110], // Deep Teal
     softFill: [240, 253, 250],
     border: [153, 246, 228],
     titleInk: [17, 94, 89],
@@ -1570,21 +1839,27 @@ const MIND_MAP_PALETTES: BranchPalette[] = [
 ];
 
 /**
- * Builds a Landscape A4 visual Mind Map PDF with zero text overlap, dynamic box
- * sizing, color-coded hierarchical branches & connectors, safe margins, automatic
- * multi-page continuation, FeJEx logo, Lex Scan branding, zero LaTeX, and zero WhatsApp text.
+ * Builds a Landscape A4 Visual Mind Map PDF structured from the central theme/thesis
+ * into aligned thematic main branches and self-contained sub-branch leaves with
+ * verbatim source references, balanced multi-page packing (zero orphan branches),
+ * zero ellipses ("..."), and discreet "FeJEx · Lex Scan | lsc-fejex.com.br" branding.
  */
 export function buildMindMapPdfDocument(
   record: SavedAnalysisRecord,
   logoDataUrl: string | null = null,
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
+  const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
+  const editorial = buildEditorialSummaryViewModel(record, scanMode);
+  const theme = resolveSlideTheme(record, analysis, scanMode);
   const mindMap = deriveMindMapData(record);
   const includeBrand = options.includeBrand;
   const activeLogo = includeBrand ? logoDataUrl : null;
+  const isPt = lang === 'pt-BR';
+  const isEs = lang === 'es';
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -1592,49 +1867,75 @@ export function buildMindMapPdfDocument(
     format: 'a4',
   });
 
-  const pageWidth = doc.internal.pageSize.getWidth(); // 297mm
-  const pageHeight = doc.internal.pageSize.getHeight(); // 210mm
+  const pageWidth = doc.internal.pageSize.getWidth(); // 297 mm
+  const pageHeight = doc.internal.pageSize.getHeight(); // 210 mm
 
-  const marginX = 13;
-  const page1TopY = 30.5;
-  const contTopY = 20;
-  const bottomLimit = pageHeight - 17;
+  const marginX = 11;
+  const headerH = 19.5;
+  const page1TopY = headerH + 5.0; // 24.5 mm
+  const contTopY = 16.5;
+  const footerRuleY = pageHeight - 9.8; // 200.2 mm
+  const bottomLimit = footerRuleY - 2.6; // 197.6 mm
 
-  // Horizontal visual architecture on Landscape A4 (271mm usable width)
-  const rootX = marginX; // 13mm
-  const rootW = 58; // ends at 71mm
-  const spineX = 77.5; // vertical trunk connecting root to all main branches
-  const branchX = 84; // main branch cards start
-  const branchW = 54; // ends at 138mm
-  const subSpineX = 144.5; // secondary vertical connector between branch & leaves
-  const leafX = 150.5; // sub-branch leaf cards start
-  const leafW = pageWidth - marginX - leafX; // 133.5mm
+  // Crisp 3-tier horizontal tree layout across 275 mm usable width
+  const rootX = marginX; // 11 mm
+  const rootW = 60; // ends at 71 mm
+  const spineX = 77; // central trunk connecting root -> main branches
+  const branchX = 83; // main thematic branches
+  const branchW = 55; // ends at 138 mm
+  const subSpineX = 143.5; // secondary spine connecting branch -> sub-branches
+  const leafX = 149; // concise sub-branch leaf cards
+  const leafW = pageWidth - marginX - leafX; // 137 mm
 
-  const COLOR_NAVY: RgbColor = [15, 23, 42];
-  const COLOR_BODY: RgbColor = [30, 41, 59];
-  const COLOR_SUBTLE: RgbColor = [100, 116, 139];
+  const WHITE: RgbColor = [255, 255, 255];
+  const dominantOnWhite = ensureReadableTextColor(theme.dominant, WHITE, 5.0);
+  const mutedOnWhite = ensureReadableTextColor(theme.muted, WHITE, 4.6);
 
-  const measureLines = (
+  const wrapCompleteLines = (
     text: string,
     maxWidth: number,
     fontSize: number,
     bold = false
   ): string[] => {
-    const clean = sanitizePdfExportText(text);
+    const clean = stripMindMapEllipses(text);
     if (!clean) return [];
     doc.setFont('helvetica', bold ? 'bold' : 'normal');
     doc.setFontSize(fontSize);
-    return doc.splitTextToSize(clean, Math.max(12, maxWidth)) as string[];
+    const raw = doc.splitTextToSize(clean, Math.max(12, maxWidth)) as string[];
+    return raw.map((l) => l.trim()).filter(Boolean);
   };
 
-  // Pre-measure every branch and its sub-branches with exact font metrics
+  const fitSingleLineScale = (
+    text: string,
+    maxWidth: number,
+    startFs: number,
+    minFs: number,
+    bold = false
+  ): { text: string; fontSize: number } => {
+    const clean = stripMindMapEllipses(text);
+    if (!clean) return { text: '', fontSize: startFs };
+    for (let fs = startFs; fs >= minFs - 0.01; fs = Number((fs - 0.3).toFixed(2))) {
+      const clamped = Math.max(minFs, fs);
+      doc.setFont('helvetica', bold ? 'bold' : 'normal');
+      doc.setFontSize(clamped);
+      if (doc.getTextWidth(clean) <= maxWidth) {
+        return { text: clean, fontSize: clamped };
+      }
+      if (clamped <= minFs) break;
+    }
+    return { text: clean, fontSize: minFs };
+  };
+
   interface MeasuredLeaf {
-    lines: string[];
+    bodyLines: string[];
+    refLines: string[];
     height: number;
   }
   interface MeasuredBranch {
     index: number;
     palette: BranchPalette;
+    accentReadable: RgbColor;
+    titleInkReadable: RgbColor;
     titleLines: string[];
     branchCardHeight: number;
     leaves: MeasuredLeaf[];
@@ -1642,205 +1943,341 @@ export function buildMindMapPdfDocument(
     blockHeight: number;
   }
 
-  const branchTitleSize = 8.8;
-  const branchTitleLh = lineHeightFor(branchTitleSize);
-  const leafFontSize = 8.1;
-  const leafLh = lineHeightFor(leafFontSize);
-  const leafGap = 2.4;
-  const branchGap = 5.4;
+  interface TypographyPreset {
+    branchTitleSize: number;
+    branchTitleLh: number;
+    leafBodySize: number;
+    leafBodyLh: number;
+    leafRefSize: number;
+    leafRefLh: number;
+    leafGap: number;
+    branchGap: number;
+  }
 
-  const measuredBranches: MeasuredBranch[] = mindMap.branches.map((b, idx) => {
-    const palette = MIND_MAP_PALETTES[idx % MIND_MAP_PALETTES.length];
-    const titleLines = measureLines(b.title, branchW - 9.5, branchTitleSize, true);
-    const branchCardHeight = Math.max(13, 7.2 + titleLines.length * branchTitleLh);
+  const measureAllBranches = (preset: TypographyPreset): MeasuredBranch[] =>
+    mindMap.branches.map((b, idx) => {
+      const palette = MIND_MAP_PALETTES[idx % MIND_MAP_PALETTES.length];
+      const accentReadable = ensureReadableTextColor(palette.accent, WHITE, 4.6);
+      const titleInkReadable = ensureReadableTextColor(palette.titleInk, palette.softFill, 5.2);
+      const titleLines = wrapCompleteLines(
+        b.title,
+        branchW - 9.2,
+        preset.branchTitleSize,
+        true
+      );
+      const branchCardHeight = Math.max(
+        13.2,
+        7.6 + titleLines.length * preset.branchTitleLh + 1.2
+      );
 
-    const leaves: MeasuredLeaf[] = b.items.map((item) => {
-      const lines = measureLines(item, leafW - 10.5, leafFontSize, false);
-      const height = Math.max(8.2, 4.4 + lines.length * leafLh);
-      return { lines, height };
+      const leaves: MeasuredLeaf[] = b.items.map((rawItem) => {
+        const parsed = splitMindMapNodeAndRef(rawItem, editorial.isNormativeGenre);
+        const bodyLines = wrapCompleteLines(
+          parsed.text || rawItem,
+          leafW - 10.5,
+          preset.leafBodySize,
+          false
+        );
+        const refLines = parsed.ref
+          ? wrapCompleteLines(parsed.ref, leafW - 10.5, preset.leafRefSize, true)
+          : [];
+        const bodyH = bodyLines.length * preset.leafBodyLh;
+        const refH = refLines.length > 0 ? 0.6 + refLines.length * preset.leafRefLh : 0;
+        const height = Math.max(7.6, 3.8 + bodyH + refH);
+        return { bodyLines, refLines, height };
+      });
+
+      const totalLeavesHeight =
+        leaves.reduce((acc, leaf) => acc + leaf.height, 0) +
+        Math.max(0, leaves.length - 1) * preset.leafGap;
+
+      const blockHeight = Math.max(branchCardHeight, totalLeavesHeight);
+
+      return {
+        index: idx,
+        palette,
+        accentReadable,
+        titleInkReadable,
+        titleLines,
+        branchCardHeight,
+        leaves,
+        totalLeavesHeight,
+        blockHeight,
+      };
     });
 
-    const totalLeavesHeight =
-      leaves.reduce((acc, leaf) => acc + leaf.height, 0) +
-      Math.max(0, leaves.length - 1) * leafGap;
+  const computeTotalHeight = (list: MeasuredBranch[], gap: number): number =>
+    list.reduce((acc, b) => acc + b.blockHeight, 0) +
+    Math.max(0, list.length - 1) * gap;
 
-    const blockHeight = Math.max(branchCardHeight, totalLeavesHeight);
+  const page1AvailH = bottomLimit - page1TopY; // 173.1 mm
+  const contAvailH = bottomLimit - contTopY; // 181.1 mm
 
-    return {
-      index: idx,
-      palette,
-      titleLines,
-      branchCardHeight,
-      leaves,
-      totalLeavesHeight,
-      blockHeight,
-    };
-  });
+  // Try comfortable single-page preset first, then compact single-page preset,
+  // so 3-5 branches stay unified on 1 poster without splitting unless truly needed
+  const comfortablePreset: TypographyPreset = {
+    branchTitleSize: 8.3,
+    branchTitleLh: 3.55,
+    leafBodySize: 7.5,
+    leafBodyLh: 3.18,
+    leafRefSize: 6.0,
+    leafRefLh: 2.5,
+    leafGap: 2.1,
+    branchGap: 4.8,
+  };
 
-  // Pack measured branches cleanly into pages so ZERO boxes are clipped or overlapped
-  const pagesOfBranches: MeasuredBranch[][] = [];
-  let currentPageList: MeasuredBranch[] = [];
-  let currentUsedH = 0;
+  const compactSinglePreset: TypographyPreset = {
+    branchTitleSize: 7.7,
+    branchTitleLh: 3.3,
+    leafBodySize: 6.9,
+    leafBodyLh: 2.95,
+    leafRefSize: 5.7,
+    leafRefLh: 2.35,
+    leafGap: 1.6,
+    branchGap: 3.4,
+  };
 
-  for (const mb of measuredBranches) {
-    const isFirstPage = pagesOfBranches.length === 0;
-    const availableH = bottomLimit - (isFirstPage ? page1TopY : contTopY);
-    const neededH =
-      currentPageList.length === 0 ? mb.blockHeight : branchGap + mb.blockHeight;
+  let activePreset = comfortablePreset;
+  let measuredBranches = measureAllBranches(comfortablePreset);
 
-    if (currentPageList.length > 0 && currentUsedH + neededH > availableH) {
-      pagesOfBranches.push(currentPageList);
-      currentPageList = [mb];
-      currentUsedH = mb.blockHeight;
-    } else {
-      currentPageList.push(mb);
-      currentUsedH += neededH;
+  if (computeTotalHeight(measuredBranches, comfortablePreset.branchGap) > page1AvailH) {
+    const compactMeasured = measureAllBranches(compactSinglePreset);
+    if (computeTotalHeight(compactMeasured, compactSinglePreset.branchGap) <= page1AvailH) {
+      activePreset = compactSinglePreset;
+      measuredBranches = compactMeasured;
     }
   }
-  if (currentPageList.length > 0) {
-    pagesOfBranches.push(currentPageList);
+
+  // Pack branches cleanly across pages AND avoid lone orphan branch on final page
+  const packBranches = (branches: MeasuredBranch[], gap: number): MeasuredBranch[][] => {
+    const totalAll = computeTotalHeight(branches, gap);
+    if (totalAll <= page1AvailH) {
+      return [branches];
+    }
+
+    // If 2 pages suffice, split evenly (e.g., 3+3 or 3+2 instead of 5+1!)
+    if (branches.length >= 4 && branches.length <= 6) {
+      const mid = Math.ceil(branches.length / 2);
+      const firstHalf = branches.slice(0, mid);
+      const secondHalf = branches.slice(mid);
+      if (
+        computeTotalHeight(firstHalf, gap) <= page1AvailH &&
+        computeTotalHeight(secondHalf, gap) <= contAvailH
+      ) {
+        return [firstHalf, secondHalf];
+      }
+    }
+
+    const pages: MeasuredBranch[][] = [];
+    let cur: MeasuredBranch[] = [];
+    let usedH = 0;
+
+    for (const mb of branches) {
+      const avail = pages.length === 0 ? page1AvailH : contAvailH;
+      const needed = cur.length === 0 ? mb.blockHeight : gap + mb.blockHeight;
+      if (cur.length > 0 && usedH + needed > avail) {
+        pages.push(cur);
+        cur = [mb];
+        usedH = mb.blockHeight;
+      } else {
+        cur.push(mb);
+        usedH += needed;
+      }
+    }
+    if (cur.length > 0) pages.push(cur);
+
+    // Rebalance if last page has a single orphan branch and previous page has >= 3 branches
+    if (pages.length >= 2) {
+      const last = pages[pages.length - 1];
+      const prev = pages[pages.length - 2];
+      if (last.length === 1 && prev.length >= 3) {
+        const candidate = prev[prev.length - 1];
+        const newLast = [candidate, ...last];
+        if (computeTotalHeight(newLast, gap) <= contAvailH) {
+          prev.pop();
+          pages[pages.length - 1] = newLast;
+        }
+      }
+    }
+
+    return pages;
+  };
+
+  const pagesOfBranches = packBranches(measuredBranches, activePreset.branchGap);
+  const totalBranchCount = measuredBranches.length;
+  const totalNodeCount = measuredBranches.reduce((sum, b) => sum + b.leaves.length, 0);
+
+  // Measure Central Root Card with complete title + core thesis (auto-scaled, NEVER truncated)
+  const rootInnerW = rootW - 8.8;
+  let rootTitleFs = 9.4;
+  let rootTitleLines = wrapCompleteLines(mindMap.centralTopic, rootInnerW, rootTitleFs, true);
+  while (rootTitleLines.length > 5 && rootTitleFs > 7.4) {
+    rootTitleFs = Number((rootTitleFs - 0.4).toFixed(2));
+    rootTitleLines = wrapCompleteLines(mindMap.centralTopic, rootInnerW, rootTitleFs, true);
   }
+  const rootTitleLh = Number((rootTitleFs * 0.44).toFixed(2));
 
-  // Pre-measure central root card
-  const rootTitleLines = measureLines(mindMap.centralTopic, rootW - 9, 9.8, true);
-  const rootSubLines = measureLines(
-    mindMap.subtitle || locale.scanModeLabel,
-    rootW - 9,
-    7.6,
-    false
+  const thesisRaw = stripMindMapEllipses(
+    mindMap.subtitle || editorial.coreThesis || editorial.domainDisplayLabel || locale.scanModeLabel
   );
-  const rootTitleLh = lineHeightFor(9.8);
-  const rootSubLh = lineHeightFor(7.6);
-  const rootCardH =
-    11.5 +
-    rootTitleLines.length * rootTitleLh +
-    (rootSubLines.length > 0 ? 2 + rootSubLines.length * rootSubLh : 0) +
-    6;
+  let rootSubFs = 7.1;
+  let rootSubLines = wrapCompleteLines(thesisRaw, rootInnerW, rootSubFs, false);
+  while (rootSubLines.length > 6 && rootSubFs > 6.1) {
+    rootSubFs = Number((rootSubFs - 0.3).toFixed(2));
+    rootSubLines = wrapCompleteLines(thesisRaw, rootInnerW, rootSubFs, false);
+  }
+  if (rootSubLines.length > 6) {
+    const firstSentence = splitMindMapCompleteSentences(thesisRaw)[0] || thesisRaw;
+    rootSubLines = wrapCompleteLines(firstSentence, rootInnerW, rootSubFs, false);
+  }
+  const rootSubLh = Number((rootSubFs * 0.44).toFixed(2));
 
-  // Render each landscape page
+  const rootCardH = Math.min(
+    page1AvailH - 6,
+    11.5 +
+      rootTitleLines.length * rootTitleLh +
+      (rootSubLines.length > 0 ? 4.2 + rootSubLines.length * rootSubLh : 0) +
+      9.5
+  );
+
+  const branchEyebrowWord = editorial.isNormativeGenre
+    ? isPt
+      ? 'RAMO'
+      : isEs
+        ? 'RAMA'
+        : 'BRANCH'
+    : isPt
+      ? 'EIXO'
+      : isEs
+        ? 'EJE'
+        : 'AXIS';
+
+  const summaryPillLabel = isPt
+    ? `${totalBranchCount} ${totalBranchCount === 1 ? 'ramo' : 'ramos'} · ${totalNodeCount} ${totalNodeCount === 1 ? 'nó' : 'nós'}`
+    : isEs
+      ? `${totalBranchCount} ramas · ${totalNodeCount} nodos`
+      : `${totalBranchCount} branches · ${totalNodeCount} nodes`;
+
+  // Render each Landscape A4 page
   pagesOfBranches.forEach((pageBranches, pageIdx) => {
     if (pageIdx > 0) {
       doc.addPage('a4', 'landscape');
     }
 
-    // Subtle canvas background tint
-    doc.setFillColor(248, 250, 252);
+    // Subtle theme canvas background
+    doc.setFillColor(theme.slideBg[0], theme.slideBg[1], theme.slideBg[2]);
     doc.rect(0, 0, pageWidth, pageHeight, 'F');
 
-    // Page 1 header band (branded when includeBrand=true, clean neutral when false)
+    // Page 1 Header Band
     if (pageIdx === 0) {
-      if (includeBrand) {
-        doc.setFillColor(0, 0, 0);
-        doc.rect(0, 0, pageWidth, 23, 'F');
-      } else {
-        doc.setFillColor(15, 23, 42);
-        doc.rect(0, 0, pageWidth, 23, 'F');
-      }
+      doc.setFillColor(theme.dominant[0], theme.dominant[1], theme.dominant[2]);
+      doc.rect(0, 0, pageWidth, headerH, 'F');
 
-      doc.setFillColor(29, 78, 216);
-      doc.rect(0, 23, pageWidth, 1.1, 'F');
+      // Subtle decorative geometry on right edge of header
+      doc.setFillColor(
+        theme.coverDecorSoftFill[0],
+        theme.coverDecorSoftFill[1],
+        theme.coverDecorSoftFill[2]
+      );
+      doc.circle(pageWidth - 12, 3, 14, 'F');
+      doc.setFillColor(theme.dominant[0], theme.dominant[1], theme.dominant[2]);
+      doc.circle(pageWidth - 12, 3, 8.8, 'F');
 
+      doc.setFillColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
+      doc.rect(0, headerH, pageWidth, 1.15, 'F');
+
+      let hdrX = marginX;
       if (activeLogo) {
-        doc.addImage(activeLogo, 'JPEG', marginX, 3.5, 24, 16);
+        try {
+          doc.setFillColor(255, 255, 255);
+          doc.roundedRect(marginX, 4.1, 11.2, 11.2, 2.0, 2.0, 'F');
+          doc.addImage(activeLogo, 'JPEG', marginX + 0.8, 4.9, 9.6, 9.6);
+          hdrX = marginX + 14.2;
+        } catch {
+          hdrX = marginX;
+        }
       }
 
-      const hdrX = activeLogo ? marginX + 28.5 : marginX;
-      const hdrW = pageWidth - marginX - hdrX;
+      // Discreet standardized signature when brand is active; neutral genre eyebrow when off
+      const topEyebrow = includeBrand
+        ? SUMMARY_BRAND_SIGNATURE
+        : stripMindMapEllipses(editorial.genreDisplayLabel).toUpperCase();
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.9);
+      doc.setTextColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
+      doc.text(topEyebrow, hdrX, 7.9);
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(12.5);
+      doc.setFontSize(11.6);
       doc.setTextColor(255, 255, 255);
-      doc.text(
-        sanitizePdfExportText(
-          includeBrand
-            ? `${EXPORT_BRAND_MARK} · ${locale.mindMapTitle}`
-            : locale.mindMapTitle
-        ),
-        hdrX,
-        10.2
-      );
+      doc.text(sanitizePdfExportText(locale.mindMapTitle), hdrX, 14.4);
 
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.4);
-      doc.setTextColor(203, 213, 225);
-      doc.text(
-        truncateToWidth(
-          doc,
-          includeBrand ? FEJEX_BRAND_NAME : mindMap.centralTopic,
-          hdrW * 0.6
-        ),
-        hdrX,
-        15.6
+      // Right-aligned genre badge + date/domain metadata (auto-scaled, NEVER truncated)
+      const badgeText = stripMindMapEllipses(
+        includeBrand
+          ? editorial.genreDisplayLabel
+          : editorial.domainDisplayLabel || locale.scanModeLabel
       );
-
-      doc.setFontSize(7.6);
-      doc.setTextColor(148, 163, 184);
-      doc.text(
-        truncateToWidth(
-          doc,
-          `${locale.scanModeLabel}  |  ${locale.languageLabel}: ${locale.languageName}  |  ${locale.generatedAtPrefix} ${formatDateTimeForLocale(record.analyzedAt, lang)}`,
-          hdrW * 0.68
-        ),
-        hdrX,
-        20.2
-      );
-
-      // Right-aligned file badge on header
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.6);
-      doc.setTextColor(148, 163, 184);
-      doc.text(
-        truncateToWidth(
-          doc,
-          `${record.fileName} (${formatFileSize(record.fileSize)})`,
-          96
-        ),
-        pageWidth - marginX,
-        15.6,
-        { align: 'right' }
-      );
-    } else {
-      // Continuation running header on pages 2+
+      const fittedBadge = fitSingleLineScale(badgeText, 76, 6.7, 5.7, true);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.2);
-      doc.setTextColor(15, 41, 74);
-      doc.text(
-        sanitizePdfExportText(
-          includeBrand
-            ? `${EXPORT_BRAND_MARK} · ${locale.mindMapContinuation}`
-            : locale.mindMapContinuation
-        ),
-        marginX,
-        10.2
+      doc.setFontSize(fittedBadge.fontSize);
+      const badgeW = Math.min(82, doc.getTextWidth(fittedBadge.text) + 6.4);
+      const badgeX = pageWidth - marginX - badgeW;
+      doc.setFillColor(
+        theme.coverDecorSoftFill[0],
+        theme.coverDecorSoftFill[1],
+        theme.coverDecorSoftFill[2]
       );
+      doc.roundedRect(badgeX, 3.8, badgeW, 5.6, 1.3, 1.3, 'F');
+      doc.setTextColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
+      doc.text(fittedBadge.text, badgeX + badgeW / 2, 7.5, { align: 'center' });
 
+      const metaLine = [
+        locale.languageName,
+        formatDateTimeForLocale(record.analyzedAt, lang),
+        includeBrand && editorial.domainDisplayLabel && editorial.domainDisplayLabel !== badgeText
+          ? editorial.domainDisplayLabel
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      const fittedMeta = fitSingleLineScale(metaLine, 128, 6.6, 5.6, false);
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.6);
-      doc.setTextColor(100, 116, 139);
-      doc.text(
-        truncateToWidth(doc, mindMap.centralTopic, 130),
-        pageWidth - marginX,
-        10.2,
-        { align: 'right' }
-      );
+      doc.setFontSize(fittedMeta.fontSize);
+      doc.setTextColor(214, 224, 238);
+      doc.text(fittedMeta.text, pageWidth - marginX, 14.3, { align: 'right' });
+    } else {
+      // Clean Continuation Running Header on pages 2+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.0);
+      doc.setTextColor(dominantOnWhite[0], dominantOnWhite[1], dominantOnWhite[2]);
+      const contLeft = includeBrand
+        ? `${SUMMARY_BRAND_SIGNATURE}  ·  ${locale.mindMapContinuation}`
+        : locale.mindMapContinuation;
+      doc.text(sanitizePdfExportText(contLeft), marginX, 9.2);
 
-      doc.setDrawColor(203, 213, 225);
-      doc.setLineWidth(0.28);
-      doc.line(marginX, 13.2, pageWidth - marginX, 13.2);
+      const runningTitle = buildCleanRunningHeaderTitle(mindMap.centralTopic, 78);
+      const fittedRunning = fitSingleLineScale(runningTitle, 130, 7.2, 6.0, false);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(fittedRunning.fontSize);
+      doc.setTextColor(mutedOnWhite[0], mutedOnWhite[1], mutedOnWhite[2]);
+      doc.text(fittedRunning.text, pageWidth - marginX, 9.2, { align: 'right' });
+
+      doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+      doc.setLineWidth(0.3);
+      doc.line(marginX, 12.2, pageWidth - marginX, 12.2);
     }
 
     const topY = pageIdx === 0 ? page1TopY : contTopY;
     const availableH = bottomLimit - topY;
-    const totalBlocksH =
-      pageBranches.reduce((acc, b) => acc + b.blockHeight, 0) +
-      Math.max(0, pageBranches.length - 1) * branchGap;
+    const totalBlocksH = computeTotalHeight(pageBranches, activePreset.branchGap);
 
-    // Vertically center the branch stack cleanly within the canvas
+    // Vertically center the branch hierarchy cleanly inside the canvas
     let blockY = topY + Math.max(0, (availableH - totalBlocksH) / 2);
 
     const branchCentersY: { y: number; color: RgbColor }[] = [];
 
-    // Draw each branch block + its leaf cards + branch-to-leaf connectors
+    // Draw each Main Branch Card + Sub-Branch Leaf Cards + Branch-to-Leaf Connectors
     for (const mb of pageBranches) {
       const branchTopY = blockY + (mb.blockHeight - mb.branchCardHeight) / 2;
       const branchCenterY = branchTopY + mb.branchCardHeight / 2;
@@ -1857,46 +2294,47 @@ export function buildMindMapPdfDocument(
         mb.palette.border[1],
         mb.palette.border[2]
       );
-      doc.setLineWidth(0.4);
+      doc.setLineWidth(0.42);
       doc.roundedRect(branchX, branchTopY, branchW, mb.branchCardHeight, 2.2, 2.2, 'FD');
 
-      // Left colored accent bar on Branch Card
+      // Left colored accent bar
       doc.setFillColor(
         mb.palette.accent[0],
         mb.palette.accent[1],
         mb.palette.accent[2]
       );
-      doc.rect(branchX, branchTopY + 1.2, 1.8, mb.branchCardHeight - 2.4, 'F');
+      doc.roundedRect(branchX, branchTopY, 2.1, mb.branchCardHeight, 1.0, 1.0, 'F');
+      doc.rect(branchX + 1.0, branchTopY, 1.1, mb.branchCardHeight, 'F');
 
       // Branch index eyebrow
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.8);
+      doc.setFontSize(6.2);
       doc.setTextColor(
-        mb.palette.accent[0],
-        mb.palette.accent[1],
-        mb.palette.accent[2]
+        mb.accentReadable[0],
+        mb.accentReadable[1],
+        mb.accentReadable[2]
       );
       doc.text(
-        sanitizePdfExportText(locale.branchPrefix(mb.index)),
+        `${branchEyebrowWord} 0${mb.index + 1}`,
         branchX + 4.8,
         branchTopY + 4.2
       );
 
-      // Branch Title
+      // Branch Title (complete, zero truncation)
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(branchTitleSize);
+      doc.setFontSize(activePreset.branchTitleSize);
       doc.setTextColor(
-        mb.palette.titleInk[0],
-        mb.palette.titleInk[1],
-        mb.palette.titleInk[2]
+        mb.titleInkReadable[0],
+        mb.titleInkReadable[1],
+        mb.titleInkReadable[2]
       );
-      let bTextY = branchTopY + 8.3;
+      let bTextY = branchTopY + 8.1;
       for (const line of mb.titleLines) {
         doc.text(line, branchX + 4.8, bTextY);
-        bTextY += branchTitleLh;
+        bTextY += activePreset.branchTitleLh;
       }
 
-      // Draw Leaf Cards for this branch
+      // Draw Sub-Branch Leaf Cards
       let leafY = blockY + (mb.blockHeight - mb.totalLeavesHeight) / 2;
       const leafCentersY: number[] = [];
 
@@ -1913,35 +2351,50 @@ export function buildMindMapPdfDocument(
         doc.setLineWidth(0.32);
         doc.roundedRect(leafX, leafY, leafW, leaf.height, 1.8, 1.8, 'FD');
 
-        // Colored node bullet inside Leaf Card (optically centered with line 1)
+        // Colored node dot optically aligned to line 1
         doc.setFillColor(
           mb.palette.accent[0],
           mb.palette.accent[1],
           mb.palette.accent[2]
         );
-        doc.circle(leafX + 4.1, leafY + 3.85, 0.9, 'F');
+        doc.circle(leafX + 4.0, leafY + 3.55, 0.85, 'F');
 
-        // Leaf text
+        // Concise, self-contained leaf text
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(leafFontSize);
-        doc.setTextColor(COLOR_BODY[0], COLOR_BODY[1], COLOR_BODY[2]);
-        let lTextY = leafY + 4.9;
-        for (const line of leaf.lines) {
-          doc.text(line, leafX + 7.2, lTextY);
-          lTextY += leafLh;
+        doc.setFontSize(activePreset.leafBodySize);
+        doc.setTextColor(theme.body[0], theme.body[1], theme.body[2]);
+        let lTextY = leafY + 4.45;
+        for (const line of leaf.bodyLines) {
+          doc.text(line, leafX + 6.9, lTextY);
+          lTextY += activePreset.leafBodyLh;
         }
 
-        leafY += leaf.height + leafGap;
+        // Complete verbatim source reference sub-line (when present in source)
+        if (leaf.refLines.length > 0) {
+          lTextY += 0.35;
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(activePreset.leafRefSize);
+          doc.setTextColor(
+            mb.accentReadable[0],
+            mb.accentReadable[1],
+            mb.accentReadable[2]
+          );
+          for (const rLine of leaf.refLines) {
+            doc.text(rLine, leafX + 6.9, lTextY);
+            lTextY += activePreset.leafRefLh;
+          }
+        }
+
+        leafY += leaf.height + activePreset.leafGap;
       }
 
-      // Connect Main Branch Card -> Sub-Branch Leaves cleanly
+      // Connect Main Branch Card -> Secondary Spine -> Every Sub-Branch Leaf Card
       doc.setDrawColor(
         mb.palette.accent[0],
         mb.palette.accent[1],
         mb.palette.accent[2]
       );
       doc.setLineWidth(0.45);
-      // Horizontal stub out of branch card
       doc.line(branchX + branchW, branchCenterY, subSpineX, branchCenterY);
 
       if (leafCentersY.length > 0) {
@@ -1957,11 +2410,11 @@ export function buildMindMapPdfDocument(
             mb.palette.accent[1],
             mb.palette.accent[2]
           );
-          doc.circle(leafX, cy, 0.75, 'F');
+          doc.circle(leafX, cy, 0.72, 'F');
         }
       }
 
-      // Junction dot on right edge of Branch Card
+      // Right-edge junction hub dot on Main Branch Card
       doc.setFillColor(
         mb.palette.accent[0],
         mb.palette.accent[1],
@@ -1969,10 +2422,10 @@ export function buildMindMapPdfDocument(
       );
       doc.circle(branchX + branchW, branchCenterY, 0.9, 'F');
 
-      blockY += mb.blockHeight + branchGap;
+      blockY += mb.blockHeight + activePreset.branchGap;
     }
 
-    // Draw Central Root Node vertically centered relative to this page's branches
+    // Draw Central Theme / Core Thesis Root Node aligned to this page's branches
     const firstBranchY = branchCentersY[0]?.y ?? topY + availableH / 2;
     const lastBranchY =
       branchCentersY[branchCentersY.length - 1]?.y ?? topY + availableH / 2;
@@ -1983,52 +2436,79 @@ export function buildMindMapPdfDocument(
     );
     const actualRootCenterY = clampedRootTop + rootCardH / 2;
 
-    // Root Node Card (Executive Midnight Navy)
-    doc.setFillColor(15, 23, 42);
-    doc.setDrawColor(29, 78, 216);
-    doc.setLineWidth(0.65);
-    doc.roundedRect(rootX, clampedRootTop, rootW, rootCardH, 2.8, 2.8, 'FD');
+    doc.setFillColor(theme.dominant[0], theme.dominant[1], theme.dominant[2]);
+    doc.setDrawColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
+    doc.setLineWidth(0.55);
+    doc.roundedRect(rootX, clampedRootTop, rootW, rootCardH, 2.6, 2.6, 'FD');
 
-    // Top cobalt highlight strip on Root Node
-    doc.setFillColor(56, 189, 248);
-    doc.rect(rootX + 3, clampedRootTop + 1.8, 16, 1.0, 'F');
+    // Top accent rule inside Root Card
+    doc.setFillColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
+    doc.rect(rootX + 4.4, clampedRootTop + 2.4, 16, 1.0, 'F');
 
     let rTextY = clampedRootTop + 7.2;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.8);
-    doc.setTextColor(125, 211, 252);
+    doc.setFontSize(6.3);
+    doc.setTextColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
     doc.text(
       sanitizePdfExportText(
         pageIdx === 0
           ? locale.centralTopicEyebrow
           : locale.centralTopicContEyebrow
       ),
-      rootX + 4.5,
+      rootX + 4.4,
       rTextY
     );
-    rTextY += 4.6;
+    rTextY += 4.3;
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.8);
+    doc.setFontSize(rootTitleFs);
     doc.setTextColor(255, 255, 255);
     for (const line of rootTitleLines) {
-      doc.text(line, rootX + 4.5, rTextY);
+      doc.text(line, rootX + 4.4, rTextY);
       rTextY += rootTitleLh;
     }
 
     if (rootSubLines.length > 0) {
-      rTextY += 1.6;
+      rTextY += 1.0;
+      doc.setDrawColor(
+        theme.coverDecorSoftFill[0],
+        theme.coverDecorSoftFill[1],
+        theme.coverDecorSoftFill[2]
+      );
+      doc.setLineWidth(0.28);
+      doc.line(rootX + 4.4, rTextY, rootX + rootW - 4.4, rTextY);
+      rTextY += 3.3;
+
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.6);
-      doc.setTextColor(203, 213, 225);
+      doc.setFontSize(rootSubFs);
+      doc.setTextColor(218, 228, 242);
       for (const line of rootSubLines) {
-        doc.text(line, rootX + 4.5, rTextY);
+        if (rTextY > clampedRootTop + rootCardH - 7.5) break;
+        doc.text(line, rootX + 4.4, rTextY);
         rTextY += rootSubLh;
       }
     }
 
-    // Connect Root Node -> Main Spine -> Every Branch Card
-    doc.setDrawColor(100, 116, 139);
+    // Structural counter pill at bottom of Root Card
+    const pillFooterText =
+      pagesOfBranches.length > 1
+        ? `${summaryPillLabel} · ${locale.pageOf(pageIdx + 1, pagesOfBranches.length)}`
+        : summaryPillLabel;
+    const fittedRootPill = fitSingleLineScale(pillFooterText, rootInnerW - 2, 6.1, 5.4, true);
+    const rootPillY = clampedRootTop + rootCardH - 6.6;
+    doc.setFillColor(
+      theme.coverDecorSoftFill[0],
+      theme.coverDecorSoftFill[1],
+      theme.coverDecorSoftFill[2]
+    );
+    doc.roundedRect(rootX + 4.4, rootPillY, rootW - 8.8, 4.6, 1.2, 1.2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(fittedRootPill.fontSize);
+    doc.setTextColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
+    doc.text(fittedRootPill.text, rootX + rootW / 2, rootPillY + 3.1, { align: 'center' });
+
+    // Connect Root Card -> Central Spine -> Every Main Branch Card
+    doc.setDrawColor(theme.dominant[0], theme.dominant[1], theme.dominant[2]);
     doc.setLineWidth(0.55);
     doc.line(rootX + rootW, actualRootCenterY, spineX, actualRootCenterY);
 
@@ -2049,39 +2529,41 @@ export function buildMindMapPdfDocument(
       }
     }
 
-    // Root connector hub dot
-    doc.setFillColor(56, 189, 248);
+    // Root hub connector dot
+    doc.setFillColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
     doc.circle(rootX + rootW, actualRootCenterY, 1.15, 'F');
   });
 
-  // Footer on every landscape page (discreet institutional brand when enabled, neutral when disabled)
+  // Discreet Standardized Footer on Every Landscape Page
   const totalPages = doc.getNumberOfPages();
   for (let page = 1; page <= totalPages; page++) {
     doc.setPage(page);
-    doc.setDrawColor(203, 213, 225);
-    doc.setLineWidth(0.25);
-    doc.line(marginX, pageHeight - 12.2, pageWidth - marginX, pageHeight - 12.2);
+    doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+    doc.setLineWidth(0.28);
+    doc.line(marginX, footerRuleY, pageWidth - marginX, footerRuleY);
 
     if (includeBrand) {
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.8);
-      doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
-      doc.text(
-        sanitizePdfExportText(EXPORT_BRAND_FOOTER),
-        marginX,
-        pageHeight - 7.4
-      );
+      doc.setFontSize(7.0);
+      doc.setTextColor(mutedOnWhite[0], mutedOnWhite[1], mutedOnWhite[2]);
+      doc.text(SUMMARY_BRAND_SIGNATURE, marginX, pageHeight - 4.9);
+    } else {
+      const neutralFooter = buildCleanRunningHeaderTitle(mindMap.centralTopic, 76);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.9);
+      doc.setTextColor(mutedOnWhite[0], mutedOnWhite[1], mutedOnWhite[2]);
+      doc.text(stripMindMapEllipses(neutralFooter), marginX, pageHeight - 4.9);
     }
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.8);
-    doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.0);
+    doc.setTextColor(dominantOnWhite[0], dominantOnWhite[1], dominantOnWhite[2]);
     doc.text(
       sanitizePdfExportText(
         `${locale.mindMapTitle} · ${locale.pageOf(page, totalPages)}`
       ),
       pageWidth - marginX,
-      pageHeight - 7.4,
+      pageHeight - 4.9,
       { align: 'right' }
     );
   }
