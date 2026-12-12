@@ -339,19 +339,19 @@ export function resolveSlideTheme(
     {
       key: 'science_tech',
       score: scoreMatches(
-        /(?:^|[^\p{L}])(tecnolog|software|engenhari|algoritm|intelig[êe]ncia\s+artificial|ia\b|data\s+science|computa[çc]|cibern|arquitetura\s+de|machine\s+learning|f[íi]sica|qu[íi]mica|engineering|technology|digital|cloud|cyber|scientific|emp[íi]ric|cient[íi]fic)/gu
+        /(?:^|[^\p{L}])(tecnolog|software|engenhari|algoritm|intelig[êe]ncia\s+artificial|ia\b|data\s+science|computa[çc]|cibern|arquitetura\s+de|machine\s+learning|f[íi]sica|qu[íi]mica|engineering|technology|digital|cloud|cyber|scientific|emp[íi]ric|cient[íi]fic|estat[íi]stic|experim|inova[çc][ãa]o|autom[aá])/gu
       ),
     },
     {
       key: 'finance_business',
       score: scoreMatches(
-        /(?:^|[^\p{L}])(finan[çc]|econ[ôo]m|or[çc]ament|cont[áa]b|mercado|investim|receita|balan[çc]o|corporativ|estrat[ée]g|neg[óo]cio|faturamento|finance|econom|revenue|budget|business|corporate|strategy|market|roi\b|kpi\b)/gu
+        /(?:^|[^\p{L}])(finan[çc]|econ[ôo]m|or[çc]ament|cont[áa]b|mercado|investim|receita|balan[çc]o|corporativ|estrat[ée]g|neg[óo]cio|faturamento|finance|econom|revenue|budget|business|corporate|strategy|market|roi\b|kpi\b|gest[ãa]o\s+empresarial|organiza[çc][ãa]o)/gu
       ),
     },
     {
       key: 'education_pedagogy',
       score: scoreMatches(
-        /(?:^|[^\p{L}])(educa[çc]|escol|pedag[óo]g|ensino|docent|professor|alun|curr[íi]cul|universid|acad[êe]mic|aprendizag|bncc|seduc|mec\b|education|school|pedagog|curriculum|student|teacher|learning|universit)/gu
+        /(?:^|[^\p{L}])(educa[çc]|escol|pedag[óo]g|ensino|docent|professor|alun|curr[íi]cul|universid|acad[êe]mic|aprendizag|bncc|seduc|mec\b|tcc\b|monografi|disserta[çc]|tese\b|did[áa]tic|licenciatura|education|school|pedagog|curriculum|student|teacher|learning|universit)/gu
       ),
     },
     {
@@ -393,8 +393,8 @@ export function resolveSlideTheme(
 
 /**
  * Draws restrained, minimalist geometric/editorial artwork on the right/ambient edge
- * of Slide 1 (Cover) — NEVER overlapping the left/center typography and NEVER adding
- * a metadata sidebar.
+ * of Slide 1 (Cover) — strictly confined to x >= 204mm so it NEVER overlaps
+ * the left/center typography and NEVER adds a metadata sidebar.
  */
 export function drawCoverMinimalistArt(
   doc: jsPDF,
@@ -408,28 +408,28 @@ export function drawCoverMinimalistArt(
 
   switch (theme.motif) {
     case 'orbital': {
-      // Concentric minimalist rings gracefully cropped on the right edge
-      const cx = slideW - 22;
+      // Concentric minimalist rings gracefully cropped on the far-right edge (x >= 205mm)
+      const cx = slideW - 14;
       const cy = slideH * 0.52;
       doc.setFillColor(fr, fg, fb);
-      doc.circle(cx, cy, 62, 'F');
+      doc.circle(cx, cy, 48, 'F');
 
       doc.setDrawColor(sr, sg, sb);
       doc.setLineWidth(0.45);
-      doc.circle(cx, cy, 78, 'S');
+      doc.circle(cx, cy, 62, 'S');
       doc.setLineWidth(0.3);
-      doc.circle(cx, cy, 98, 'S');
-      doc.circle(cx, cy, 44, 'S');
+      doc.circle(cx, cy, 78, 'S');
+      doc.circle(cx, cy, 34, 'S');
 
       // Subtle single accent node on orbital ring
       doc.setFillColor(ar, ag, ab);
-      doc.circle(cx - 78 * 0.72, cy - 78 * 0.69, 2.2, 'F');
+      doc.circle(cx - 62 * 0.72, cy - 62 * 0.69, 2.1, 'F');
       break;
     }
 
     case 'grid-precision': {
-      // Minimalist right-side coordinate grid & precision geometric frame
-      const gx0 = slideW - 86;
+      // Minimalist right-side coordinate grid & precision geometric frame (x >= 211mm)
+      const gx0 = slideW - 84;
       const gy0 = 24;
       const step = 12;
       doc.setFillColor(sr, sg, sb);
@@ -440,11 +440,11 @@ export function drawCoverMinimalistArt(
       }
       doc.setDrawColor(sr, sg, sb);
       doc.setLineWidth(0.35);
-      doc.rect(slideW - 74, 36, 48, 72, 'S');
+      doc.rect(slideW - 72, 36, 46, 72, 'S');
       doc.setDrawColor(ar, ag, ab);
       doc.setLineWidth(0.65);
-      doc.line(slideW - 74, 36, slideW - 52, 36);
-      doc.line(slideW - 74, 36, slideW - 74, 58);
+      doc.line(slideW - 72, 36, slideW - 50, 36);
+      doc.line(slideW - 72, 36, slideW - 72, 58);
       break;
     }
 
@@ -464,35 +464,35 @@ export function drawCoverMinimalistArt(
     }
 
     case 'botanical-curves': {
-      // Organic minimalist nested quarter-circles anchored in bottom-right corner
-      const bx = slideW - 12;
-      const by = slideH - 12;
+      // Organic minimalist nested arcs anchored cleanly in bottom-right corner (x >= 209mm)
+      const bx = slideW - 10;
+      const by = slideH - 10;
       doc.setFillColor(fr, fg, fb);
-      doc.circle(bx, by, 72, 'F');
+      doc.circle(bx, by, 54, 'F');
       doc.setDrawColor(sr, sg, sb);
       doc.setLineWidth(0.45);
-      doc.circle(bx, by, 92, 'S');
+      doc.circle(bx, by, 76, 'S');
       doc.setLineWidth(0.3);
-      doc.circle(bx, by, 50, 'S');
+      doc.circle(bx, by, 38, 'S');
       doc.setDrawColor(ar, ag, ab);
       doc.setLineWidth(0.55);
-      doc.line(slideW - 72, 28, slideW - 24, 28);
+      doc.line(slideW - 70, 28, slideW - 24, 28);
       break;
     }
 
     case 'editorial-lines': {
-      // Book-plate curatorial framing: open hairline margin frame + floating top-right accent rule
+      // Book-plate curatorial framing: open hairline margin frame + floating top-right accent block
       doc.setDrawColor(sr, sg, sb);
       doc.setLineWidth(0.32);
       doc.rect(14, 12, slideW - 28, slideH - 24, 'S');
 
       doc.setFillColor(fr, fg, fb);
-      doc.rect(slideW - 64, 24, 38, 38, 'F');
+      doc.rect(slideW - 62, 24, 36, 36, 'F');
       doc.setDrawColor(sr, sg, sb);
       doc.setLineWidth(0.35);
-      doc.rect(slideW - 72, 32, 38, 38, 'S');
+      doc.rect(slideW - 70, 32, 36, 36, 'S');
       doc.setFillColor(ar, ag, ab);
-      doc.rect(slideW - 64, 24, 38, 1.4, 'F');
+      doc.rect(slideW - 62, 24, 36, 1.4, 'F');
       break;
     }
 
@@ -500,14 +500,14 @@ export function drawCoverMinimalistArt(
     default: {
       // Open geometric corner proportions (floating nested frames in upper-right, zero sidebar)
       doc.setFillColor(fr, fg, fb);
-      doc.rect(slideW - 68, 22, 46, 46, 'F');
+      doc.rect(slideW - 66, 22, 44, 44, 'F');
       doc.setDrawColor(sr, sg, sb);
       doc.setLineWidth(0.38);
-      doc.rect(slideW - 80, 34, 46, 46, 'S');
+      doc.rect(slideW - 78, 34, 44, 44, 'S');
       doc.setLineWidth(0.3);
-      doc.line(slideW - 80, 96, slideW - 22, 96);
+      doc.line(slideW - 78, 94, slideW - 22, 94);
       doc.setFillColor(ar, ag, ab);
-      doc.rect(slideW - 68, 22, 18, 1.5, 'F');
+      doc.rect(slideW - 66, 22, 18, 1.5, 'F');
       break;
     }
   }
@@ -515,7 +515,7 @@ export function drawCoverMinimalistArt(
 
 /**
  * Draws a subtle, non-intrusive motif flourish inside dark anchor panels on internal slides
- * so the governing visual motif propagates cohesively across the deck.
+ * so the governing visual motif propagates cohesively across the deck without touching text.
  */
 export function drawPanelMotifFlourish(
   doc: jsPDF,
@@ -528,20 +528,20 @@ export function drawPanelMotifFlourish(
   const [sr, sg, sb] = theme.coverDecorStroke;
   const [ar, ag, ab] = theme.accentOnDark;
   doc.setDrawColor(sr, sg, sb);
-  doc.setLineWidth(0.3);
+  doc.setLineWidth(0.28);
 
   if (theme.motif === 'orbital' || theme.motif === 'botanical-curves') {
-    doc.circle(x + w - 12, y + h - 12, 16, 'S');
-    doc.circle(x + w - 12, y + h - 12, 9, 'S');
+    doc.circle(x + w - 9, y + h - 9, 11, 'S');
+    doc.circle(x + w - 9, y + h - 9, 6.5, 'S');
   } else if (theme.motif === 'grid-precision') {
     for (let c = 0; c < 4; c++) {
-      for (let r = 0; r < 3; r++) {
+      for (let r = 0; r < 2; r++) {
         doc.setFillColor(sr, sg, sb);
-        doc.circle(x + w - 24 + c * 5.5, y + h - 18 + r * 5.5, 0.45, 'F');
+        doc.circle(x + w - 22 + c * 5, y + h - 11 + r * 4.5, 0.42, 'F');
       }
     }
   } else {
-    doc.line(x + 8, y + h - 10, x + w - 8, y + h - 10);
+    doc.line(x + 8, y + h - 6.5, x + w - 8, y + h - 6.5);
   }
 
   doc.setFillColor(ar, ag, ab);

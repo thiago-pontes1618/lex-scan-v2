@@ -45,6 +45,12 @@ import {
   EXPORT_BRAND_URL,
   type DocumentExportOptions,
 } from './exportTypes';
+import {
+  SUMMARY_BRAND_SIGNATURE,
+  buildCleanRunningHeaderTitle,
+  buildEditorialSummaryViewModel,
+  cleanCompleteProse,
+} from './summaryEditorial';
 
 const COLOR_DARK_BG: RgbColor = [6, 9, 17];
 const COLOR_NAVY: RgbColor = [15, 41, 74];
@@ -1247,6 +1253,68 @@ export function buildInfographicPdfDocument(
 // 3. PRESENTATION SLIDES PDF (16:9 Editorial Art-Directed Widescreen Deck)
 // ===========================================================================
 
+const SLIDE_ABBREV_RE =
+  /(?:\b(?:art|arts|inc|par|cap|sec|se[çc]|p|pp|n|n[º°]|dr|dra|prof|sr|sra|srta|vol|ed|org|orgs|et\s+al|ex|p\.ex|cf|fig|tab|quad|anexo|item|al[íi]nea|inciso|par[áa]grafo|fl|fls|op|cit|loc|ibid|v|vs|obs|ref|refs|tel|av|r|ltda|s\.a)\.)\s*$/i;
+
+function splitCompleteSentencesForSlide(text: string): string[] {
+  const cleaned = cleanCompleteProse(sanitizePdfExportText(text))
+    .replace(/\u2026/g, '')
+    .replace(/\.{3,}/g, '.')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return [];
+
+  const sentences: string[] = [];
+  let start = 0;
+  for (let i = 0; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    if (ch !== '.' && ch !== '!' && ch !== '?') continue;
+    const next = cleaned[i + 1] ?? '';
+    const afterNext = cleaned[i + 2] ?? '';
+    // Keep decimal numbers intact (e.g., 14.3 or 2.1)
+    if (ch === '.' && /\d/.test(cleaned[i - 1] ?? '') && /\d/.test(next)) {
+      continue;
+    }
+    // End of string or whitespace before a new sentence / bullet / quote / digit
+    if (next === '' || (/\s/.test(next) && (!afterNext || /[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ0-9"“'(«]/.test(afterNext)))) {
+      const candidate = cleaned.slice(start, i + 1).trim();
+      if (ch === '.' && SLIDE_ABBREV_RE.test(candidate)) {
+        continue;
+      }
+      if (candidate) {
+        sentences.push(candidate);
+      }
+      start = i + 1;
+      while (start < cleaned.length && /\s/.test(cleaned[start])) {
+        start++;
+      }
+      i = start - 1;
+    }
+  }
+
+  const tail = cleaned.slice(start).trim();
+  if (tail) {
+    sentences.push(tail);
+  }
+  return sentences;
+}
+
+function stripEllipsisArtifacts(text: string): string {
+  return cleanCompleteProse(sanitizePdfExportText(text))
+    .replace(/\u2026/g, '')
+    .replace(/\.{3,}/g, '.')
+    .replace(/\s+\./g, '.')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function ensureEndsCleanly(text: string): string {
+  const t = text.replace(/[,;:\-–—\s]+$/, '').trim();
+  if (!t) return '';
+  if (/[.!?)]$/.test(t)) return t;
+  return `${t}.`;
+}
+
 export function buildSlidesPdfDocument(
   record: SavedAnalysisRecord,
   _logoDataUrl: string | null = null,
@@ -1256,15 +1324,108 @@ export function buildSlidesPdfDocument(
   const scanMode = resolveScanMode(record);
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
+  const editorial = buildEditorialSummaryViewModel(record, scanMode);
   const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
   const theme = resolveSlideTheme(record, analysis, scanMode);
   const includeBrand = options.includeBrand;
+  const isPt = lang === 'pt-BR';
+  const isEs = lang === 'es';
+
+  // Genre-adapted slide headers (avoid artificial legal framing on academic/scientific/book/report decks)
+  const slideHeaders = editorial.isNormativeGenre
+    ? {
+        s2Eyebrow: locale.slide2Eyebrow,
+        s2Title: locale.slide2Title,
+        s3Eyebrow: locale.slide3Eyebrow,
+        s3Title: locale.slide3Title,
+        s4Eyebrow: locale.slide4Eyebrow,
+        s4Title: locale.slide4Title,
+        s4LeftCol: `${locale.provisionLabel} · ${locale.determinationLabel}`,
+        s4RightCol: locale.practicalApplicationLabel,
+        s5Eyebrow: locale.slide5Eyebrow,
+        s5Title: locale.slide5Title,
+        s6Eyebrow: locale.slide6Eyebrow,
+        s6Title: locale.slide6Title,
+        s6LeftTitle: locale.slide6LeftTitle,
+        s6RightTitle: locale.slide6RightTitle,
+        s7Eyebrow: locale.slide7Eyebrow,
+        s7Title: locale.slide7Title,
+      }
+    : {
+        s2Eyebrow: isPt
+          ? '01 · SÍNTESE EXECUTIVA'
+          : isEs
+            ? '01 · SÍNTESIS EJECUTIVA'
+            : '01 · EXECUTIVE SYNTHESIS',
+        s2Title: isPt
+          ? 'Tese central e enquadramento do documento'
+          : isEs
+            ? 'Tesis central y encuadre del documento'
+            : 'Core thesis and document framing',
+        s3Eyebrow: isPt
+          ? '02 · DADOS E PRIORIDADES'
+          : isEs
+            ? '02 · DATOS Y PRIORIDADES'
+            : '02 · EVIDENCE & PRIORITIES',
+        s3Title: isPt
+          ? 'Indicadores verificados e pontos prioritários'
+          : isEs
+            ? 'Indicadores verificados y puntos prioritarios'
+            : 'Verified indicators and key priorities',
+        s4Eyebrow: isPt
+          ? '03 · ACHADOS E IMPLICAÇÕES'
+          : isEs
+            ? '03 · HALLAZGOS E IMPLICACIONES'
+            : '03 · FINDINGS & IMPLICATIONS',
+        s4Title: isPt
+          ? 'Matriz comparativa: evidências da fonte e desdobramentos'
+          : isEs
+            ? 'Matriz comparativa: evidencias de la fuente y alcances'
+            : 'Comparative matrix: source findings and implications',
+        s4LeftCol: `${editorial.strings.itemLocationLabel} · ${editorial.strings.itemCoreLabel}`,
+        s4RightCol: `${editorial.strings.itemImpactLabel} · ${editorial.strings.itemApplicationLabel}`,
+        s5Eyebrow: isPt
+          ? '04 · ARQUITETURA TEMÁTICA'
+          : isEs
+            ? '04 · ARQUITECTURA TEMÁTICA'
+            : '04 · THEMATIC ARCHITECTURE',
+        s5Title: isPt
+          ? 'Estrutura conceitual e eixos do conteúdo'
+          : isEs
+            ? 'Estructura conceptual y ejes del contenido'
+            : 'Conceptual structure and thematic pillars',
+        s6Eyebrow: isPt
+          ? '05 · MÉTODO E PONTOS DE ATENÇÃO'
+          : isEs
+            ? '05 · MÉTODO Y PUNTOS DE ATENCIÓN'
+            : '05 · METHODS & CRITICAL CAUTIONS',
+        s6Title: isPt
+          ? 'Procedimentos, registros e limitações identificadas'
+          : isEs
+            ? 'Procedimientos, registros y limitaciones identificadas'
+            : 'Procedures, records, and identified limitations',
+        s6LeftTitle: editorial.strings.sec5Title,
+        s6RightTitle: editorial.strings.sec6RisksSub,
+        s7Eyebrow: isPt
+          ? '06 · RECOMENDAÇÕES E SÍNTESE FINAL'
+          : isEs
+            ? '06 · RECOMENDACIONES Y SÍNTESIS FINAL'
+            : '06 · RECOMMENDATIONS & CLOSING',
+        s7Title: isPt
+          ? 'Encaminhamentos práticos e síntese de aplicação'
+          : isEs
+            ? 'Acciones recomendadas y síntesis de aplicación'
+            : 'Recommended actions and application synthesis',
+      };
 
   // 16:9 Widescreen Slide Geometry (297mm × 167mm)
   const slideW = 297;
   const slideH = 167;
   const marginX = 18;
   const contentW = slideW - marginX * 2; // 261mm
+  const contentTopY = 33.5;
+  const contentBottomY = 148.5; // Clear air above footer hairline at 154.5mm
+  const panelH = contentBottomY - contentTopY; // 115mm
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -1272,31 +1433,167 @@ export function buildSlidesPdfDocument(
     format: [slideW, slideH],
   });
 
-  const splitThemedLines = (
+  interface FittedTextBlock {
+    lines: string[];
+    fontSize: number;
+    lineHeight: number;
+    totalHeight: number;
+  }
+
+  /**
+   * Wraps full text cleanly across as many lines as needed — NEVER truncates with "...".
+   */
+  const wrapFullLines = (
     text: string,
     maxWidth: number,
     fontSize: number,
     fontFamily: 'helvetica' | 'times',
-    bold = false,
-    maxLines?: number
+    bold = false
   ): string[] => {
-    const clean = sanitizePdfExportText(text);
+    const clean = stripEllipsisArtifacts(text);
     if (!clean) return [];
     doc.setFont(fontFamily, bold ? 'bold' : 'normal');
     doc.setFontSize(fontSize);
-    const raw = doc.splitTextToSize(clean, Math.max(16, maxWidth)) as string[];
-    const lines = raw.map((l) => l.trim()).filter(Boolean);
-    if (maxLines && lines.length > maxLines) {
-      const sliced = lines.slice(0, maxLines);
-      const last = sliced[maxLines - 1] ?? '';
-      sliced[maxLines - 1] = truncateToWidth(
-        doc,
-        `${last.replace(/\.+$/, '')}...`,
-        maxWidth
-      );
-      return sliced;
+    const raw = doc.splitTextToSize(clean, Math.max(14, maxWidth)) as string[];
+    return raw.map((l) => l.trim()).filter(Boolean);
+  };
+
+  /**
+   * Measures a single-line element, scaling down gently if needed to stay on 1 line,
+   * or wrapping cleanly across lines if still wider — NEVER appends "...".
+   */
+  const fitScaledLineOrWrap = (
+    text: string,
+    maxWidth: number,
+    startFontSize: number,
+    minFontSize: number,
+    fontFamily: 'helvetica' | 'times',
+    bold = false,
+    lhFactor = 0.45
+  ): FittedTextBlock => {
+    const clean = stripEllipsisArtifacts(text);
+    if (!clean) {
+      return { lines: [], fontSize: startFontSize, lineHeight: 0, totalHeight: 0 };
     }
-    return lines;
+    for (let fs = startFontSize; fs >= minFontSize - 0.01; fs = Number((fs - 0.4).toFixed(2))) {
+      const clampedFs = Math.max(minFontSize, fs);
+      const lines = wrapFullLines(clean, maxWidth, clampedFs, fontFamily, bold);
+      if (lines.length <= 1) {
+        const lh = Number((clampedFs * lhFactor).toFixed(2));
+        return { lines, fontSize: clampedFs, lineHeight: lh, totalHeight: lines.length * lh };
+      }
+      if (clampedFs <= minFontSize) break;
+    }
+    const lines = wrapFullLines(clean, maxWidth, minFontSize, fontFamily, bold);
+    const lh = Number((minFontSize * lhFactor).toFixed(2));
+    return { lines, fontSize: minFontSize, lineHeight: lh, totalHeight: lines.length * lh };
+  };
+
+  /**
+   * Fits text into a strict bounding box (maxWidth × maxHeight) with ZERO mid-sentence cuts
+   * and ZERO "..." truncation:
+   * 1. Tries full text from startFontSize down to minFontSize.
+   * 2. If still taller than maxHeight, selects the maximum number of COMPLETE sentences
+   *    that fit comfortably inside maxHeight.
+   * 3. If even the first sentence exceeds maxHeight, tries clean clause boundaries ("; ", " — ")
+   *    or scales down gently so every displayed thought finishes coherently.
+   */
+  const fitCompleteBox = (
+    text: string,
+    maxWidth: number,
+    maxHeight: number,
+    startFontSize: number,
+    minFontSize: number,
+    fontFamily: 'helvetica' | 'times',
+    bold = false,
+    lhFactor = 0.46
+  ): FittedTextBlock => {
+    const clean = stripEllipsisArtifacts(text);
+    const safeMaxH = Math.max(5, maxHeight);
+    if (!clean) {
+      return { lines: [], fontSize: startFontSize, lineHeight: 0, totalHeight: 0 };
+    }
+
+    const measure = (candidate: string, fs: number): FittedTextBlock => {
+      const lines = wrapFullLines(candidate, maxWidth, fs, fontFamily, bold);
+      const lh = Number((fs * lhFactor).toFixed(2));
+      return {
+        lines,
+        fontSize: fs,
+        lineHeight: lh,
+        totalHeight: lines.length * lh,
+      };
+    };
+
+    // Pass 1: Try full text stepping gently from startFontSize down to minFontSize
+    for (let fs = startFontSize; fs >= minFontSize - 0.01; fs = Number((fs - 0.4).toFixed(2))) {
+      const clampedFs = Math.max(minFontSize, fs);
+      const block = measure(clean, clampedFs);
+      if (block.totalHeight <= safeMaxH + 0.4) {
+        return block;
+      }
+      if (clampedFs <= minFontSize) break;
+    }
+
+    // Pass 2: Select maximum complete sentences that fit cleanly (prefer readable font size)
+    const sentences = splitCompleteSentencesForSlide(clean);
+    if (sentences.length > 1) {
+      for (const tryFs of [startFontSize, Number(((startFontSize + minFontSize) / 2).toFixed(2)), minFontSize]) {
+        let bestBlock: FittedTextBlock | null = null;
+        for (let count = sentences.length - 1; count >= 1; count--) {
+          const prefix = sentences.slice(0, count).join(' ');
+          const block = measure(prefix, tryFs);
+          if (block.totalHeight <= safeMaxH + 0.4) {
+            bestBlock = block;
+            break;
+          }
+        }
+        if (bestBlock) {
+          return bestBlock;
+        }
+      }
+    }
+
+    // Pass 3: Single long sentence — split on natural clause boundaries (; or — or :) cleanly
+    const firstSentence = sentences[0] || clean;
+    const clauses = firstSentence
+      .split(/(?:;\s+|\s+—\s+|\s+–\s+)/)
+      .map((c) => c.trim())
+      .filter(Boolean);
+    if (clauses.length > 1) {
+      for (let count = clauses.length - 1; count >= 1; count--) {
+        const clauseCandidate = ensureEndsCleanly(clauses.slice(0, count).join('; '));
+        const block = measure(clauseCandidate, minFontSize);
+        if (block.totalHeight <= safeMaxH + 0.4) {
+          return block;
+        }
+      }
+    }
+
+    // Pass 4: Last resort — scale down gracefully to preserve complete text without "..."
+    const floorFs = Math.max(6.4, Number((minFontSize - 1.2).toFixed(2)));
+    for (let fs = minFontSize - 0.3; fs >= floorFs - 0.01; fs = Number((fs - 0.3).toFixed(2))) {
+      const clampedFs = Math.max(floorFs, fs);
+      const block = measure(firstSentence, clampedFs);
+      if (block.totalHeight <= safeMaxH + 0.4) {
+        return block;
+      }
+      if (clampedFs <= floorFs) break;
+    }
+
+    // If still slightly taller than box at floorFs, trim at natural comma/conjunction boundary cleanly
+    const commaParts = firstSentence.split(/,\s+/).filter(Boolean);
+    if (commaParts.length > 1) {
+      for (let count = commaParts.length - 1; count >= 1; count--) {
+        const candidate = ensureEndsCleanly(commaParts.slice(0, count).join(', '));
+        const block = measure(candidate, floorFs);
+        if (block.totalHeight <= safeMaxH + 0.4) {
+          return block;
+        }
+      }
+    }
+
+    return measure(firstSentence, floorFs);
   };
 
   const drawThemedLines = (
@@ -1308,7 +1605,8 @@ export function buildSlidesPdfDocument(
     background: RgbColor,
     fontFamily: 'helvetica' | 'times',
     bold = false,
-    lhFactor = 0.46
+    lhFactor = 0.46,
+    align: 'left' | 'center' | 'right' = 'left'
   ): number => {
     if (lines.length === 0) return startY;
     const safeColor = ensureReadableTextColor(color, background, 4.5);
@@ -1318,13 +1616,41 @@ export function buildSlidesPdfDocument(
     const lh = Number((fontSize * lhFactor).toFixed(2));
     let y = startY;
     for (const line of lines) {
-      doc.text(line, x, y);
+      doc.text(line, x, y, { align });
       y += lh;
     }
     return y;
   };
 
-  const drawSingleText = (
+  const drawFittedBlock = (
+    block: FittedTextBlock,
+    x: number,
+    startY: number,
+    color: RgbColor,
+    background: RgbColor,
+    fontFamily: 'helvetica' | 'times',
+    bold = false,
+    lhFactor = 0.46,
+    align: 'left' | 'center' | 'right' = 'left'
+  ): number => {
+    return drawThemedLines(
+      block.lines,
+      x,
+      startY,
+      block.fontSize,
+      color,
+      background,
+      fontFamily,
+      bold,
+      lhFactor,
+      align
+    );
+  };
+
+  /**
+   * Draws a single clean text label — auto-scales down to stay on 1 line, NEVER appends "...".
+   */
+  const drawCleanSingleText = (
     text: string,
     x: number,
     y: number,
@@ -1334,17 +1660,40 @@ export function buildSlidesPdfDocument(
     fontFamily: 'helvetica' | 'times',
     bold = false,
     maxWidth?: number,
-    align: 'left' | 'center' | 'right' = 'left'
+    align: 'left' | 'center' | 'right' = 'left',
+    minFontSize?: number
   ) => {
+    const clean = stripEllipsisArtifacts(text);
+    if (!clean) return;
     const safeColor = ensureReadableTextColor(color, background, 4.5);
+    let chosenFs = fontSize;
+    if (maxWidth) {
+      const floor = minFontSize ?? Math.max(6.2, fontSize - 2.6);
+      doc.setFont(fontFamily, bold ? 'bold' : 'normal');
+      while (chosenFs > floor) {
+        doc.setFontSize(chosenFs);
+        if (doc.getTextWidth(clean) <= maxWidth) break;
+        chosenFs = Number(Math.max(floor, chosenFs - 0.35).toFixed(2));
+      }
+    }
     doc.setFont(fontFamily, bold ? 'bold' : 'normal');
-    doc.setFontSize(fontSize);
+    doc.setFontSize(chosenFs);
     doc.setTextColor(safeColor[0], safeColor[1], safeColor[2]);
-    const formatted = maxWidth
-      ? truncateToWidth(doc, text, maxWidth)
-      : sanitizePdfExportText(text);
-    doc.text(formatted, x, y, { align });
+    doc.text(clean, x, y, { align });
   };
+
+  const cleanRunningSlideHeader = (raw: string, maxChars = 64): string => {
+    const base = buildCleanRunningHeaderTitle(raw, maxChars);
+    const trailingStopWord =
+      /\s+(?:da|de|do|das|dos|e|ou|em|no|na|nos|nas|para|por|com|sem|sobre|entre|ao|aos|à|às|a|o|as|os|um|uma|of|in|on|at|to|for|with|and|or|the|en|del|el|la|los|las|y)$/i;
+    let trimmed = base;
+    for (let i = 0; i < 3 && trailingStopWord.test(trimmed); i++) {
+      trimmed = trimmed.replace(trailingStopWord, '').trim();
+    }
+    return trimmed || base;
+  };
+
+  const runningDocTitle = cleanRunningSlideHeader(editorial.documentTitle, 64);
 
   const startContentSlide = (eyebrow: string, title: string) => {
     doc.addPage([slideW, slideH], 'landscape');
@@ -1357,45 +1706,50 @@ export function buildSlidesPdfDocument(
     doc.setFillColor(theme.dominant[0], theme.dominant[1], theme.dominant[2]);
     doc.rect(0, 0, slideW, 2.2, 'F');
     doc.setFillColor(theme.accentOnLight[0], theme.accentOnLight[1], theme.accentOnLight[2]);
-    doc.rect(marginX, 0, 32, 2.2, 'F');
+    doc.rect(marginX, 0, 34, 2.2, 'F');
 
-    // Quiet top-right running document reference (no heavy banner)
-    drawSingleText(
-      analysis.identification.documentAnalyzed || record.fileName,
+    // Quiet top-right running document reference (complete clean phrase, never "...")
+    drawCleanSingleText(
+      runningDocTitle,
       slideW - marginX,
-      11.5,
+      11.6,
       7.4,
       theme.muted,
       theme.slideBg,
       theme.bodyFont,
       false,
-      118,
-      'right'
+      116,
+      'right',
+      6.4
     );
 
     // Slide section eyebrow & editorial title
-    drawSingleText(
+    drawCleanSingleText(
       eyebrow,
       marginX,
-      13.8,
+      13.6,
       8.0,
       theme.accentOnLight,
       theme.slideBg,
       theme.bodyFont,
       true,
-      135
+      136,
+      'left',
+      6.8
     );
 
-    drawSingleText(
+    drawCleanSingleText(
       title,
       marginX,
-      23.2,
-      16.8,
+      23.0,
+      16.2,
       theme.ink,
       theme.slideBg,
       theme.headingFont,
       true,
-      contentW
+      contentW,
+      'left',
+      11.8
     );
 
     // Crisp hairline rule separating header from content zone
@@ -1405,86 +1759,90 @@ export function buildSlidesPdfDocument(
   };
 
   // =========================================================================
-  // SLIDE 1: CLEAN EDITORIAL COVER (NO RIGHT METADATA SIDEBAR)
+  // SLIDE 1: CLEAN EDITORIAL COVER (ZERO RIGHT SIDEBAR, ZERO BRAND CLUTTER)
   // =========================================================================
   doc.setFillColor(theme.dominant[0], theme.dominant[1], theme.dominant[2]);
   doc.rect(0, 0, slideW, slideH, 'F');
 
-  // Minimalist theme-matched geometric/editorial artwork (ambient, zero clutter)
+  // Minimalist theme-matched geometric/editorial artwork (strictly x >= 205mm)
   drawCoverMinimalistArt(doc, theme, slideW, slideH);
 
-  // Clean editorial Cover (no right metadata sidebar, no top logo clutter)
+  // Clean typography zone strictly x = 24 .. 198mm (generous breathing room before artwork)
   const coverX = 24;
+  const coverMaxW = 174;
 
-  // Vertically balanced center-left focal anchor (Title + Concise Subtitle ONLY)
-  const titleMaxW = 186;
-  const coverTitleText =
-    analysis.identification.documentAnalyzed || record.fileName;
-  const coverSubtitleRaw =
-    analysis.documentTheme?.coreThesis ||
+  const coverTitleText = stripEllipsisArtifacts(editorial.documentTitle || record.fileName);
+  const coverKickerText = stripEllipsisArtifacts(
+    editorial.domainDisplayLabel && editorial.genreDisplayLabel
+      ? `${editorial.genreDisplayLabel} · ${editorial.domainDisplayLabel}`
+      : editorial.domainDisplayLabel || editorial.genreDisplayLabel || locale.scanModeLabel
+  );
+  const coverSubtitleSource =
+    editorial.coreThesis ||
     analysis.documentTheme?.thematicFocus ||
     analysis.executiveSummary?.purpose ||
-    analysis.identification.qualifiedSummary;
+    editorial.qualifiedSummary;
 
-  const coverTitleLines = splitThemedLines(
+  const coverKickerLines = wrapFullLines(coverKickerText, coverMaxW, 8.4, theme.bodyFont, true);
+  const kickerLh = Number((8.4 * 0.46).toFixed(2));
+  const kickerH = Math.max(4, coverKickerLines.length * kickerLh);
+
+  // Complete main title — auto-scales cleanly so long titles NEVER get cut
+  const coverTitleBlock = fitCompleteBox(
     coverTitleText,
-    titleMaxW,
-    24,
+    coverMaxW,
+    50,
+    23.5,
+    15.5,
     theme.headingFont,
     true,
-    3
+    0.45
   );
-  const coverSubLines = splitThemedLines(
-    coverSubtitleRaw,
-    titleMaxW - 8,
-    10.6,
+
+  // Concise objective subtitle — complete sentence(s), ZERO "..."
+  const coverSubBlock = fitCompleteBox(
+    coverSubtitleSource,
+    coverMaxW - 4,
+    28,
+    10.4,
+    8.6,
     theme.bodyFont,
     false,
-    3
+    0.5
   );
 
-  const titleLh = Number((24 * 0.45).toFixed(2));
-  const subLh = Number((10.6 * 0.5).toFixed(2));
-  const totalHeroBlockH =
-    11 + // accent bar + kicker
-    coverTitleLines.length * titleLh +
-    6 +
-    coverSubLines.length * subLh;
+  const totalHeroH =
+    6.5 + // accent bar + gap
+    kickerH +
+    7.5 +
+    coverTitleBlock.totalHeight +
+    5.5 +
+    coverSubBlock.totalHeight;
 
-  // Center the hero composition cleanly between top brand mark (y=36) and footer (y=148)
-  const heroStartY = Math.max(48, Math.round(92 - totalHeroBlockH / 2));
+  const heroStartY = Math.max(30, Math.min(54, Math.round((slideH - totalHeroH) / 2)));
 
-  // Minimalist horizontal accent bar
-  doc.setFillColor(
-    theme.accentOnDark[0],
-    theme.accentOnDark[1],
-    theme.accentOnDark[2]
-  );
-  doc.rect(coverX, heroStartY, 24, 1.2, 'F');
+  // Minimalist horizontal accent rule
+  doc.setFillColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
+  doc.rect(coverX, heroStartY, 24, 1.3, 'F');
 
-  // Quiet thematic domain kicker
-  const coverKicker =
-    analysis.documentTheme?.domainArea ||
-    analysis.documentTheme?.documentNature ||
-    locale.scanModeLabel;
-  drawSingleText(
-    coverKicker,
+  // Quiet thematic domain/genre kicker
+  const afterKickerY = drawThemedLines(
+    coverKickerLines,
     coverX,
-    heroStartY + 8.5,
-    8.6,
+    heroStartY + 8.0,
+    8.4,
     theme.accentOnDark,
     theme.dominant,
     theme.bodyFont,
     true,
-    titleMaxW
+    0.46
   );
 
-  // Main Presentation Title
-  const afterCoverTitleY = drawThemedLines(
-    coverTitleLines,
+  // Main Presentation Title (complete, bold, high contrast)
+  const afterCoverTitleY = drawFittedBlock(
+    coverTitleBlock,
     coverX,
-    heroStartY + 20.5,
-    24,
+    afterKickerY + 6.5,
     theme.coverTitle,
     theme.dominant,
     theme.headingFont,
@@ -1492,12 +1850,11 @@ export function buildSlidesPdfDocument(
     0.45
   );
 
-  // Concise Contextual Subtitle
-  drawThemedLines(
-    coverSubLines,
+  // Concise Contextual Subtitle (complete sentences, zero truncation)
+  drawFittedBlock(
+    coverSubBlock,
     coverX,
     afterCoverTitleY + 4.5,
-    10.6,
     theme.coverSubtitle,
     theme.dominant,
     theme.bodyFont,
@@ -1508,22 +1865,18 @@ export function buildSlidesPdfDocument(
   // =========================================================================
   // SLIDE 2: ASYMMETRIC EXECUTIVE SPLIT (CORE THESIS ANCHOR + 3 OPEN ROWS)
   // =========================================================================
-  startContentSlide(locale.slide2Eyebrow, locale.slide2Title);
-  const ex = analysis.executiveSummary;
+  startContentSlide(slideHeaders.s2Eyebrow, slideHeaders.s2Title);
 
   const leftPanelW = 104;
-  const leftPanelH = 113;
-  const contentTopY = 34;
-
   // Left Dominant Editorial Anchor Panel
   doc.setFillColor(theme.dominant[0], theme.dominant[1], theme.dominant[2]);
-  doc.roundedRect(marginX, contentTopY, leftPanelW, leftPanelH, 2.4, 2.4, 'F');
-  drawPanelMotifFlourish(doc, theme, marginX, contentTopY, leftPanelW, leftPanelH);
+  doc.roundedRect(marginX, contentTopY, leftPanelW, panelH, 2.4, 2.4, 'F');
+  drawPanelMotifFlourish(doc, theme, marginX, contentTopY, leftPanelW, panelH);
 
-  drawSingleText(
-    locale.coreThesisEyebrow,
+  drawCleanSingleText(
+    editorial.strings.coreThesisEyebrow,
     marginX + 8,
-    contentTopY + 15.5,
+    contentTopY + 15.0,
     7.8,
     theme.accentOnDark,
     theme.dominant,
@@ -1532,101 +1885,120 @@ export function buildSlidesPdfDocument(
     leftPanelW - 16
   );
 
-  const thesisBody =
-    analysis.documentTheme?.coreThesis ||
-    ex?.normObject ||
-    analysis.identification.qualifiedSummary;
-  const thesisLines = splitThemedLines(
-    thesisBody,
+  // Determine whether we have a non-redundant contextual highlight for the bottom of the dark anchor
+  const firstContextRow = editorial.panoramaRows[0];
+  const hasLeftSecondary = Boolean(
+    firstContextRow &&
+      firstContextRow.value &&
+      firstContextRow.value.toLowerCase() !== editorial.coreThesis.toLowerCase()
+  );
+
+  const thesisBudgetH = hasLeftSecondary ? 56 : 86;
+  const thesisBlock = fitCompleteBox(
+    editorial.coreThesis || editorial.qualifiedSummary,
     leftPanelW - 16,
-    11.4,
+    thesisBudgetH,
+    11.2,
+    8.6,
     theme.headingFont,
     true,
-    7
+    0.47
   );
-  const afterThesisY = drawThemedLines(
-    thesisLines,
+
+  const afterThesisY = drawFittedBlock(
+    thesisBlock,
     marginX + 8,
-    contentTopY + 25.5,
-    11.4,
+    contentTopY + 24.5,
     theme.coverTitle,
     theme.dominant,
     theme.headingFont,
     true,
-    0.48
+    0.47
   );
 
-  if (
-    ex?.normObject &&
-    analysis.documentTheme?.coreThesis &&
-    afterThesisY < contentTopY + leftPanelH - 26
-  ) {
-    const subTop = Math.max(afterThesisY + 5, contentTopY + leftPanelH - 36);
-    doc.setDrawColor(
-      theme.coverDecorStroke[0],
-      theme.coverDecorStroke[1],
-      theme.coverDecorStroke[2]
-    );
-    doc.setLineWidth(0.28);
-    doc.line(marginX + 8, subTop - 4, marginX + leftPanelW - 8, subTop - 4);
+  let usedPanoramaStartIdx = 0;
+  const panelSafeBottomY = contentTopY + panelH - 11.5; // Clear of motif flourish
+  if (hasLeftSecondary && firstContextRow && afterThesisY + 16 < panelSafeBottomY) {
+    const subTop = Math.max(afterThesisY + 5.5, contentTopY + panelH - 41);
+    const remainingSubH = panelSafeBottomY - (subTop + 6.5);
+    if (remainingSubH >= 10) {
+      doc.setDrawColor(
+        theme.coverDecorStroke[0],
+        theme.coverDecorStroke[1],
+        theme.coverDecorStroke[2]
+      );
+      doc.setLineWidth(0.28);
+      doc.line(marginX + 8, subTop - 3.8, marginX + leftPanelW - 8, subTop - 3.8);
 
-    drawSingleText(
-      locale.slide2CardTitles[0],
-      marginX + 8,
-      subTop + 1.5,
-      7.4,
-      theme.accentOnDark,
-      theme.dominant,
-      theme.bodyFont,
-      true,
-      leftPanelW - 16
-    );
-    const objLines = splitThemedLines(
-      ex.normObject,
-      leftPanelW - 16,
-      8.2,
-      theme.bodyFont,
-      false,
-      3
-    );
-    drawThemedLines(
-      objLines,
-      marginX + 8,
-      subTop + 6.5,
-      8.2,
-      theme.coverSubtitle,
-      theme.dominant,
-      theme.bodyFont,
-      false,
-      0.46
-    );
+      drawCleanSingleText(
+        firstContextRow.label,
+        marginX + 8,
+        subTop + 1.2,
+        7.4,
+        theme.accentOnDark,
+        theme.dominant,
+        theme.bodyFont,
+        true,
+        leftPanelW - 16
+      );
+      const secBlock = fitCompleteBox(
+        firstContextRow.value,
+        leftPanelW - 16,
+        remainingSubH,
+        8.2,
+        7.3,
+        theme.bodyFont,
+        false,
+        0.46
+      );
+      drawFittedBlock(
+        secBlock,
+        marginX + 8,
+        subTop + 6.4,
+        theme.coverSubtitle,
+        theme.dominant,
+        theme.bodyFont,
+        false,
+        0.46
+      );
+      usedPanoramaStartIdx = 1;
+    }
   }
 
   // Right Column: 3 Open Editorial Rows separated by fine hairlines
   const rightColX = marginX + leftPanelW + 12;
   const rightColW = contentW - leftPanelW - 12;
-  const overviewRows: Array<{ num: string; title: string; body: string }> = [
-    {
-      num: '01',
-      title: locale.slide2CardTitles[1],
-      body: ex?.appliesTo || locale.defaultAsIndicated,
-    },
-    {
-      num: '02',
-      title: locale.slide2CardTitles[2],
-      body: ex?.purpose || locale.defaultAsIndicated,
-    },
-    {
-      num: '03',
-      title: locale.slide2CardTitles[3],
-      body:
-        ex?.whatEffectivelyChanges ||
-        ex?.mainDeterminations ||
-        locale.defaultAsIndicated,
-    },
-  ];
 
-  const rowSlotH = leftPanelH / 3; // ~37.6mm each
+  const candidateRows = editorial.panoramaRows.slice(usedPanoramaStartIdx, usedPanoramaStartIdx + 3);
+  const overviewRows: Array<{ num: string; title: string; body: string }> =
+    candidateRows.length > 0
+      ? candidateRows.map((r, i) => ({
+          num: String(i + 1).padStart(2, '0'),
+          title: r.label,
+          body: r.value,
+        }))
+      : [
+          {
+            num: '01',
+            title: locale.slide2CardTitles[1],
+            body: analysis.executiveSummary?.appliesTo || locale.defaultAsIndicated,
+          },
+          {
+            num: '02',
+            title: locale.slide2CardTitles[2],
+            body: analysis.executiveSummary?.purpose || locale.defaultAsIndicated,
+          },
+          {
+            num: '03',
+            title: locale.slide2CardTitles[3],
+            body:
+              analysis.executiveSummary?.whatEffectivelyChanges ||
+              analysis.executiveSummary?.mainDeterminations ||
+              locale.defaultAsIndicated,
+          },
+        ];
+
+  const rowSlotH = panelH / Math.max(1, overviewRows.length);
   overviewRows.forEach((row, idx) => {
     const ry = contentTopY + idx * rowSlotH;
     if (idx > 0) {
@@ -1635,117 +2007,178 @@ export function buildSlidesPdfDocument(
       doc.line(rightColX, ry, rightColX + rightColW, ry);
     }
 
-    const rowInnerTop = ry + (idx === 0 ? 4.5 : 7.5);
-    drawSingleText(
+    const rowInnerTop = ry + (idx === 0 ? 4.2 : 6.4);
+    drawCleanSingleText(
       row.num,
       rightColX,
       rowInnerTop + 2.5,
-      13,
+      12.8,
       theme.accentOnLight,
       theme.slideBg,
       theme.headingFont,
       true
     );
 
-    drawSingleText(
+    drawCleanSingleText(
       row.title,
       rightColX + 13,
-      rowInnerTop + 2,
-      10,
+      rowInnerTop + 2.2,
+      9.8,
       theme.ink,
       theme.slideBg,
       theme.headingFont,
       true,
-      rightColW - 13
+      rightColW - 13,
+      'left',
+      8.0
     );
 
-    const bodyLines = splitThemedLines(
+    const rowBodyBudgetH = Math.max(12, ry + rowSlotH - (rowInnerTop + 8.2) - 3.0);
+    const bodyBlock = fitCompleteBox(
       row.body,
       rightColW - 13,
-      8.9,
+      rowBodyBudgetH,
+      8.8,
+      7.6,
       theme.bodyFont,
       false,
-      4
+      0.46
     );
-    drawThemedLines(
-      bodyLines,
+    drawFittedBlock(
+      bodyBlock,
       rightColX + 13,
-      rowInnerTop + 8.5,
-      8.9,
+      rowInnerTop + 8.2,
       theme.body,
       theme.slideBg,
       theme.bodyFont,
       false,
-      0.47
+      0.46
     );
   });
 
   // =========================================================================
-  // SLIDE 3: METRICS RIBBON (IF PRESENT) + 3 RANKED EDITORIAL PRIORITY COLUMNS
+  // SLIDE 3: VERIFIED METRICS RIBBON + 3 RANKED EDITORIAL PRIORITY COLUMNS
   // =========================================================================
-  startContentSlide(locale.slide3Eyebrow, locale.slide3Title);
-  const verifiedMetrics = (analysis.documentTheme?.verifiedMetrics ?? []).slice(
-    0,
-    4
-  );
-  let prioritiesTopY = 36;
+  startContentSlide(slideHeaders.s3Eyebrow, slideHeaders.s3Title);
+  const verifiedMetrics = editorial.verifiedMetrics.slice(0, 4);
+  let prioritiesTopY = 35.5;
 
   if (verifiedMetrics.length > 0) {
-    const mGap = 6;
+    const mGap = 5.5;
     const mW = (contentW - mGap * (verifiedMetrics.length - 1)) / verifiedMetrics.length;
-    const mH = 26;
-    verifiedMetrics.forEach((metric, idx) => {
+    const mInnerW = mW - 8;
+
+    // Pre-measure every metric card so label & full reference NEVER truncate with "..."
+    const measuredMetrics = verifiedMetrics.map((metric) => {
+      const valueBlock = fitScaledLineOrWrap(
+        metric.value,
+        mInnerW,
+        13.8,
+        9.4,
+        theme.headingFont,
+        true,
+        0.44
+      );
+      const labelBlock = fitCompleteBox(
+        metric.label,
+        mInnerW,
+        9.2,
+        7.6,
+        6.8,
+        theme.bodyFont,
+        true,
+        0.44
+      );
+      const refLines = wrapFullLines(
+        metric.reference,
+        mInnerW,
+        6.7,
+        theme.bodyFont,
+        false
+      );
+      const refLh = Number((6.7 * 0.44).toFixed(2));
+      const totalH =
+        5.5 +
+        valueBlock.totalHeight +
+        2.4 +
+        labelBlock.totalHeight +
+        1.8 +
+        refLines.length * refLh +
+        4.0;
+      return { valueBlock, labelBlock, refLines, refLh, totalH };
+    });
+
+    const mH = Math.min(39, Math.max(26, ...measuredMetrics.map((m) => m.totalH)));
+
+    measuredMetrics.forEach((m, idx) => {
       const mx = marginX + idx * (mW + mGap);
       doc.setFillColor(theme.surface[0], theme.surface[1], theme.surface[2]);
       doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
       doc.setLineWidth(0.3);
-      doc.roundedRect(mx, 34, mW, mH, 2, 2, 'FD');
+      doc.roundedRect(mx, 33.5, mW, mH, 2.0, 2.0, 'FD');
 
-      drawSingleText(
-        metric.value,
-        mx + 4.5,
-        44.5,
-        14.5,
-        theme.supportOnLight,
-        theme.surface,
-        theme.headingFont,
-        true,
-        mW - 9
-      );
-      drawSingleText(
-        metric.label,
-        mx + 4.5,
-        51.2,
-        7.8,
-        theme.ink,
-        theme.surface,
-        theme.bodyFont,
-        true,
-        mW - 9
-      );
-      drawSingleText(
-        metric.reference,
-        mx + 4.5,
-        56.6,
-        6.9,
+      // Subtle top accent tick on metric card
+      doc.setFillColor(theme.supportOnLight[0], theme.supportOnLight[1], theme.supportOnLight[2]);
+      doc.rect(mx + 4, 33.5, 16, 1.1, 'F');
+
+      let cy = 33.5 + 8.5;
+      cy =
+        drawFittedBlock(
+          m.valueBlock,
+          mx + 4,
+          cy,
+          theme.supportOnLight,
+          theme.surface,
+          theme.headingFont,
+          true,
+          0.44
+        ) + 1.4;
+
+      cy =
+        drawFittedBlock(
+          m.labelBlock,
+          mx + 4,
+          cy,
+          theme.ink,
+          theme.surface,
+          theme.bodyFont,
+          true,
+          0.44
+        ) + 0.8;
+
+      drawThemedLines(
+        m.refLines,
+        mx + 4,
+        cy,
+        6.7,
         theme.muted,
         theme.surface,
         theme.bodyFont,
         false,
-        mW - 9
+        0.44
       );
     });
-    prioritiesTopY = 67;
+
+    prioritiesTopY = 33.5 + mH + 6.5;
   }
 
-  const slidePriorities = analysis.priorities.slice(0, 3);
-  const prioritiesBottomY = 147;
-  const availablePriorityH = prioritiesBottomY - prioritiesTopY;
+  const slidePriorities = editorial.priorities.slice(0, 3);
+  const availablePriorityH = contentBottomY - prioritiesTopY;
 
   if (slidePriorities.length > 0) {
     const pGap = 10;
     const pW =
       (contentW - pGap * (slidePriorities.length - 1)) / slidePriorities.length;
+
+    // Pre-measure bottom references across all columns so bottom hairlines align cleanly
+    const priorityRefData = slidePriorities.map((p) => {
+      const fullRef = `${locale.refShort} ${p.documentReference}`;
+      const lines = wrapFullLines(fullRef, pW, 7.0, theme.bodyFont, true);
+      const lh = Number((7.0 * 0.45).toFixed(2));
+      return { lines, lh, height: Math.max(4.5, lines.length * lh) };
+    });
+    const sharedRefBlockH = Math.max(...priorityRefData.map((r) => r.height));
+    const refDividerY = contentBottomY - sharedRefBlockH - 4.2;
 
     slidePriorities.forEach((p, idx) => {
       const px = marginX + idx * (pW + pGap);
@@ -1755,11 +2188,7 @@ export function buildSlidesPdfDocument(
           : p.urgency === 'Média'
             ? COLOR_AMBER
             : theme.supportOnLight;
-      const badgeColor = ensureReadableTextColor(
-        rawSemanticColor,
-        theme.slideBg,
-        4.5
-      );
+      const badgeColor = ensureReadableTextColor(rawSemanticColor, theme.slideBg, 4.5);
       const urgencyLabel = getLocalizedUrgency(p.urgency, lang);
 
       // Crisp top bar rule (open editorial column, no heavy box)
@@ -1767,111 +2196,114 @@ export function buildSlidesPdfDocument(
       doc.rect(px, prioritiesTopY, pW, 1.3, 'F');
 
       // Oversized numeral + explicit urgency text label
-      drawSingleText(
+      drawCleanSingleText(
         `0${idx + 1}`,
         px,
-        prioritiesTopY + 11.5,
-        18,
+        prioritiesTopY + 10.8,
+        16.8,
         theme.accentOnLight,
         theme.slideBg,
         theme.headingFont,
         true
       );
 
-      drawSingleText(
+      drawCleanSingleText(
         `${locale.priorityPrefix}: ${urgencyLabel}`,
-        px + 14.5,
-        prioritiesTopY + 9.8,
+        px + 14.2,
+        prioritiesTopY + 9.4,
         7.8,
         badgeColor,
         theme.slideBg,
         theme.bodyFont,
         true,
-        pW - 14.5
+        pW - 14.2,
+        'left',
+        6.8
       );
 
-      const maxTitleLines = verifiedMetrics.length > 0 ? 3 : 4;
-      const titleLines = splitThemedLines(
+      const textStartY = prioritiesTopY + 18.2;
+      const totalColTextBudget = Math.max(20, refDividerY - 3.2 - textStartY);
+      const titleBudget = Math.min(26, totalColTextBudget * 0.44);
+
+      const titleBlock = fitCompleteBox(
         p.whatIsPriority,
-        pW - 2,
-        10.2,
+        pW - 1,
+        titleBudget,
+        9.6,
+        8.2,
         theme.headingFont,
         true,
-        maxTitleLines
+        0.46
       );
-      const afterTitleY = drawThemedLines(
-        titleLines,
+      const afterTitleY = drawFittedBlock(
+        titleBlock,
         px,
-        prioritiesTopY + 19.5,
-        10.2,
+        textStartY,
         theme.ink,
         theme.slideBg,
         theme.headingFont,
         true,
-        0.47
+        0.46
       );
 
-      const remainingForWhy = Math.max(
-        10,
-        prioritiesBottomY - 12 - (afterTitleY + 2.5)
-      );
-      const whyMaxLines = Math.max(
-        2,
-        Math.min(
-          verifiedMetrics.length > 0 ? 4 : 7,
-          Math.floor(remainingForWhy / (8.6 * 0.48))
-        )
-      );
-      const whyLines = splitThemedLines(
-        p.whyForProfile,
-        pW - 2,
-        8.6,
-        theme.bodyFont,
-        false,
-        whyMaxLines
-      );
-      drawThemedLines(
-        whyLines,
-        px,
-        afterTitleY + 3,
-        8.6,
-        theme.body,
-        theme.slideBg,
-        theme.bodyFont,
-        false,
-        0.48
-      );
+      const whyStartY = afterTitleY + 2.4;
+      const remainingWhyH = refDividerY - 3.0 - whyStartY;
+      if (p.whyForProfile && remainingWhyH >= 7.5) {
+        const whyBlock = fitCompleteBox(
+          p.whyForProfile,
+          pW - 1,
+          remainingWhyH,
+          8.3,
+          7.3,
+          theme.bodyFont,
+          false,
+          0.46
+        );
+        drawFittedBlock(
+          whyBlock,
+          px,
+          whyStartY,
+          theme.body,
+          theme.slideBg,
+          theme.bodyFont,
+          false,
+          0.46
+        );
+      }
 
-      // Bottom hairline & reference
+      // Aligned bottom hairline & COMPLETE wrapped reference (NEVER truncated with "...")
       doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
       doc.setLineWidth(0.25);
-      doc.line(px, prioritiesBottomY - 6.5, px + pW, prioritiesBottomY - 6.5);
-      drawSingleText(
-        `${locale.refShort} ${p.documentReference}`,
+      doc.line(px, refDividerY, px + pW, refDividerY);
+
+      const refInfo = priorityRefData[idx];
+      drawThemedLines(
+        refInfo.lines,
         px,
-        prioritiesBottomY - 1.5,
-        7.4,
+        refDividerY + 4.2,
+        7.0,
         theme.muted,
         theme.slideBg,
         theme.bodyFont,
         true,
-        pW
+        0.45
       );
     });
   } else {
-    const fallbackLines = splitThemedLines(
-      analysis.identification.qualifiedSummary,
+    const fallbackBlock = fitCompleteBox(
+      editorial.qualifiedSummary,
       contentW,
+      availablePriorityH - 8,
       10,
+      8.4,
       theme.bodyFont,
       false,
-      Math.max(4, Math.floor(availablePriorityH / 5.2))
+      0.5
     );
-    drawThemedLines(
-      fallbackLines,
+    drawFittedBlock(
+      fallbackBlock,
       marginX,
       prioritiesTopY + 6,
-      10,
       theme.body,
       theme.slideBg,
       theme.bodyFont,
@@ -1881,189 +2313,379 @@ export function buildSlidesPdfDocument(
   }
 
   // =========================================================================
-  // SLIDE 4: COMPARATIVE TWO-COLUMN EDITORIAL MATRIX (PROVISION VS. PRACTICE)
+  // SLIDE 4 (+ CONTINUATION IF NEEDED): COMPARATIVE TWO-COLUMN MATRIX
+  // Dynamic row heights, aligned baselines, full wrapped references, zero overlap
   // =========================================================================
-  startContentSlide(locale.slide4Eyebrow, locale.slide4Title);
-  const topDets = (analysis.determinationMap ?? []).slice(0, 4);
+  const allDets = editorial.determinations.slice(0, 6);
 
-  if (topDets.length > 0) {
-    const leftColW = 144;
-    const rightColOffset = leftColW + 10;
-    const rightColW4 = contentW - rightColOffset;
+  if (allDets.length > 0) {
+    const leftColW = 132;
+    const colGutter = 10;
+    const rightColOffset = leftColW + colGutter;
+    const rightColW4 = contentW - rightColOffset; // 119mm
+    const dividerX = marginX + leftColW + colGutter / 2;
+    const matrixHeaderTopY = 33;
+    const matrixHeaderH = 8.5;
+    const matrixStartY = matrixHeaderTopY + matrixHeaderH + 1.5; // 43mm
+    const matrixMaxBottomY = contentBottomY; // 148.5mm
 
-    // Matrix column header bar
-    doc.setFillColor(theme.surface[0], theme.surface[1], theme.surface[2]);
-    doc.rect(marginX, 33, contentW, 8.5, 'F');
-    doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
-    doc.setLineWidth(0.3);
-    doc.line(marginX, 41.5, marginX + contentW, 41.5);
+    interface MeasuredMatrixRow {
+      refLines: string[];
+      refColor: RgbColor;
+      refLh: number;
+      detBlock: FittedTextBlock;
+      pracBlock: FittedTextBlock;
+      ownerLines: string[];
+      ownerLh: number;
+      rowH: number;
+    }
 
-    drawSingleText(
-      `${locale.provisionLabel} · ${locale.determinationLabel}`,
-      marginX + 4,
-      38.5,
-      7.8,
-      theme.supportOnLight,
-      theme.surface,
-      theme.bodyFont,
-      true,
-      leftColW - 8
-    );
-    drawSingleText(
-      locale.practicalApplicationLabel,
-      marginX + rightColOffset + 2,
-      38.5,
-      7.8,
-      theme.supportOnLight,
-      theme.surface,
-      theme.bodyFont,
-      true,
-      rightColW4 - 4
-    );
-
-    const rowH = 26.2;
-    topDets.forEach((d, idx) => {
-      const ry = 42.5 + idx * rowH;
-      if (idx > 0) {
-        doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
-        doc.setLineWidth(0.26);
-        doc.line(marginX, ry, marginX + contentW, ry);
-      }
-
-      // Vertical column divider inside row
-      doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
-      doc.setLineWidth(0.24);
-      doc.line(
-        marginX + leftColW + 4,
-        ry + 2.5,
-        marginX + leftColW + 4,
-        ry + rowH - 2.5
-      );
-
-      const clsColor = ensureReadableTextColor(
-        getClassificationRgb(d.classification),
-        theme.slideBg,
-        4.5
-      );
+    const measuredRows: MeasuredMatrixRow[] = allDets.map((d) => {
+      const clsColor = editorial.isNormativeGenre
+        ? ensureReadableTextColor(getClassificationRgb(d.classification), theme.slideBg, 4.5)
+        : theme.supportOnLight;
       const clsLabel = getLocalizedClassification(d.classification, lang);
+      const refHeaderText = editorial.isNormativeGenre
+        ? `${clsLabel} · ${d.provision}`
+        : d.provision;
 
-      drawSingleText(
-        `${clsLabel}  ·  ${d.provision}`,
-        marginX + 4,
-        ry + 6.4,
-        7.8,
-        clsColor,
-        theme.slideBg,
-        theme.bodyFont,
-        true,
-        leftColW - 6
-      );
+      // Full wrapped reference — NEVER truncated with "..."
+      const refLines = wrapFullLines(refHeaderText, leftColW - 6, 7.6, theme.bodyFont, true);
+      const refLh = Number((7.6 * 0.44).toFixed(2));
 
-      const detLines = splitThemedLines(
+      // Complete finding/determination synthesis
+      const detBlock = fitCompleteBox(
         d.determination,
         leftColW - 6,
-        8.8,
-        theme.bodyFont,
-        true,
-        3
-      );
-      drawThemedLines(
-        detLines,
-        marginX + 4,
-        ry + 11.8,
-        8.8,
-        theme.ink,
-        theme.slideBg,
+        24,
+        8.6,
+        7.6,
         theme.bodyFont,
         true,
         0.46
       );
 
+      // Complete practical implication / application synthesis
       const practiceText = d.whatToDo || d.practicalImpact || locale.defaultAsIndicated;
-      const pracLines = splitThemedLines(
+      const pracBlock = fitCompleteBox(
         practiceText,
         rightColW4 - 4,
-        8.4,
-        theme.bodyFont,
-        false,
-        3
-      );
-      const afterPracY = drawThemedLines(
-        pracLines,
-        marginX + rightColOffset + 2,
-        ry + 7.2,
-        8.4,
-        theme.body,
-        theme.slideBg,
+        24,
+        8.3,
+        7.4,
         theme.bodyFont,
         false,
         0.46
       );
 
-      if (d.responsible && afterPracY < ry + rowH - 3.5) {
-        drawSingleText(
-          `${locale.responsibleLabel}: ${d.responsible}`,
+      const ownerLines = d.responsible
+        ? wrapFullLines(
+            `${editorial.strings.sec5OwnerLabel}: ${d.responsible}`,
+            rightColW4 - 4,
+            7.1,
+            theme.bodyFont,
+            false
+          )
+        : [];
+      const ownerLh = Number((7.1 * 0.44).toFixed(2));
+
+      const leftH = refLines.length * refLh + 1.8 + detBlock.totalHeight;
+      const rightH =
+        pracBlock.totalHeight + (ownerLines.length > 0 ? 2.0 + ownerLines.length * ownerLh : 0);
+      const rowH = Math.max(19, Math.max(leftH, rightH) + 7.2);
+
+      return {
+        refLines,
+        refColor: clsColor,
+        refLh,
+        detBlock,
+        pracBlock,
+        ownerLines,
+        ownerLh,
+        rowH,
+      };
+    });
+
+    // Pack measured rows cleanly into 1 or 2 slides (max 4 rows per slide for generous breathing room)
+    const slideRowPages: MeasuredMatrixRow[][] = [];
+    let currentPageRows: MeasuredMatrixRow[] = [];
+    let usedH = 0;
+    const maxPageH = matrixMaxBottomY - matrixStartY;
+    const maxRowsPerSlide = 4;
+
+    for (const row of measuredRows) {
+      if (
+        currentPageRows.length > 0 &&
+        (usedH + row.rowH > maxPageH || currentPageRows.length >= maxRowsPerSlide)
+      ) {
+        slideRowPages.push(currentPageRows);
+        currentPageRows = [row];
+        usedH = row.rowH;
+      } else {
+        currentPageRows.push(row);
+        usedH += row.rowH;
+      }
+    }
+    if (currentPageRows.length > 0) {
+      slideRowPages.push(currentPageRows);
+    }
+
+    slideRowPages.forEach((pageRows, pageIdx) => {
+      const pageTitle =
+        pageIdx === 0
+          ? slideHeaders.s4Title
+          : `${slideHeaders.s4Title} (${isPt ? 'cont.' : isEs ? 'cont.' : 'cont.'})`;
+      startContentSlide(slideHeaders.s4Eyebrow, pageTitle);
+
+      // Matrix column header bar
+      doc.setFillColor(theme.surface[0], theme.surface[1], theme.surface[2]);
+      doc.rect(marginX, matrixHeaderTopY, contentW, matrixHeaderH, 'F');
+      doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+      doc.setLineWidth(0.32);
+      doc.line(marginX, matrixHeaderTopY + matrixHeaderH, marginX + contentW, matrixHeaderTopY + matrixHeaderH);
+
+      drawCleanSingleText(
+        slideHeaders.s4LeftCol,
+        marginX + 3.5,
+        matrixHeaderTopY + 5.7,
+        7.8,
+        theme.supportOnLight,
+        theme.surface,
+        theme.bodyFont,
+        true,
+        leftColW - 7,
+        'left',
+        6.8
+      );
+      drawCleanSingleText(
+        slideHeaders.s4RightCol,
+        marginX + rightColOffset + 2,
+        matrixHeaderTopY + 5.7,
+        7.8,
+        theme.supportOnLight,
+        theme.surface,
+        theme.bodyFont,
+        true,
+        rightColW4 - 4,
+        'left',
+        6.8
+      );
+
+      let ry = matrixStartY;
+      pageRows.forEach((row, rIdx) => {
+        if (rIdx > 0) {
+          doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+          doc.setLineWidth(0.26);
+          doc.line(marginX, ry, marginX + contentW, ry);
+        }
+
+        // Perfectly aligned vertical column divider inside row
+        doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+        doc.setLineWidth(0.24);
+        doc.line(dividerX, ry + 2.6, dividerX, ry + row.rowH - 2.6);
+
+        // Aligned baseline top for both columns
+        const rowContentTopY = ry + 5.6;
+
+        // Left Column: Full wrapped reference + complete core finding
+        const afterRefY = drawThemedLines(
+          row.refLines,
+          marginX + 3.5,
+          rowContentTopY,
+          7.6,
+          row.refColor,
+          theme.slideBg,
+          theme.bodyFont,
+          true,
+          0.44
+        );
+        drawFittedBlock(
+          row.detBlock,
+          marginX + 3.5,
+          afterRefY + 1.8,
+          theme.ink,
+          theme.slideBg,
+          theme.bodyFont,
+          true,
+          0.46
+        );
+
+        // Right Column: Complete practical implication + optional wrapped owner
+        const afterPracY = drawFittedBlock(
+          row.pracBlock,
           marginX + rightColOffset + 2,
-          Math.min(ry + rowH - 2.6, afterPracY + 1.8),
-          7.3,
-          theme.muted,
+          rowContentTopY,
+          theme.body,
           theme.slideBg,
           theme.bodyFont,
           false,
-          rightColW4 - 4
+          0.46
         );
-      }
+
+        if (row.ownerLines.length > 0) {
+          drawThemedLines(
+            row.ownerLines,
+            marginX + rightColOffset + 2,
+            afterPracY + 1.8,
+            7.1,
+            theme.muted,
+            theme.slideBg,
+            theme.bodyFont,
+            false,
+            0.44
+          );
+        }
+
+        ry += row.rowH;
+      });
     });
   } else {
-    // Graceful 2×2 open editorial fallback when determinationMap is empty
+    // Graceful 2×2 open editorial fallback when determinations are empty
+    startContentSlide(slideHeaders.s4Eyebrow, slideHeaders.s4Title);
     const bGap = 10;
     const bW = (contentW - bGap) / 2;
-    const bH = 52;
+    const bH = 53;
     mindMap.branches.slice(0, 4).forEach((b, idx) => {
       const cx = marginX + (idx % 2) * (bW + bGap);
-      const cy = 36 + Math.floor(idx / 2) * (bH + 8);
+      const cy = 35 + Math.floor(idx / 2) * (bH + 8);
       doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
       doc.setLineWidth(0.3);
       doc.line(cx, cy, cx + bW, cy);
-      drawSingleText(
-        `${String(idx + 1).padStart(2, '0')}. ${b.title}`,
-        cx,
-        cy + 7.5,
-        10,
-        theme.supportOnLight,
-        theme.slideBg,
-        theme.headingFont,
-        true,
-        bW
-      );
-      let iy = cy + 14;
-      b.items.slice(0, 3).forEach((it) => {
-        if (iy > cy + bH - 4) return;
-        const ls = splitThemedLines(it, bW - 5, 8.4, theme.bodyFont, false, 2);
-        drawSingleText('•', cx, iy, 8.4, theme.accentOnLight, theme.slideBg, theme.bodyFont, true);
-        iy =
-          drawThemedLines(ls, cx + 4, iy, 8.4, theme.body, theme.slideBg, theme.bodyFont, false, 0.46) +
-          2;
-      });
+      const hLines = wrapFullLines(`${String(idx + 1).padStart(2, '0')}. ${b.title}`, bW, 9.6, theme.headingFont, true);
+      let iy =
+        drawThemedLines(hLines, cx, cy + 6.5, 9.6, theme.supportOnLight, theme.slideBg, theme.headingFont, true, 0.45) +
+        2.5;
+      for (const it of b.items.slice(0, 3)) {
+        const remH = cy + bH - iy - 2;
+        if (remH < 7) break;
+        const itemBlock = fitCompleteBox(it, bW - 5, Math.min(13, remH), 8.2, 7.2, theme.bodyFont, false, 0.45);
+        if (iy + itemBlock.totalHeight > cy + bH - 1.5) break;
+        drawCleanSingleText('•', cx, iy, 8.2, theme.accentOnLight, theme.slideBg, theme.bodyFont, true);
+        iy = drawFittedBlock(itemBlock, cx + 4, iy, theme.body, theme.slideBg, theme.bodyFont, false, 0.45) + 1.8;
+      }
     });
   }
 
   // =========================================================================
   // SLIDE 5: THEMATIC ARCHITECTURE BAND (SUPPORT SPINE + MODULAR BRANCH GRID)
+  // Built cleanly from complete editorial items (zero pre-clamped ellipses or
+  // artificial legal badges on non-normative documents)
   // =========================================================================
-  startContentSlide(locale.slide5Eyebrow, locale.slide5Title);
+  startContentSlide(slideHeaders.s5Eyebrow, slideHeaders.s5Title);
   const spineW = 66;
-  const spineH = 113;
+
+  // Build clean thematic branches (prefer AI-authored mindMap.branches if present, else clean editorial view model)
+  const stripArtificialLegalTag = (txt: string): string => {
+    const cleaned = stripEllipsisArtifacts(txt);
+    if (editorial.isNormativeGenre) return cleaned;
+    return cleaned.replace(
+      /^\s*\[(?:Obrigat[óo]rio|Recomendado|Informativo|Facultativo|Proibido|Condicional|N[ãa]o especificado|Mandatory|Recommended|Informative|Prohibited|Conditional)\]\s*/i,
+      ''
+    );
+  };
+
+  const slideCentralTopic =
+    stripEllipsisArtifacts(analysis.mindMap?.centralTopic || '') ||
+    stripEllipsisArtifacts(editorial.documentTitle || mindMap.centralTopic);
+  const slideCentralSubtitle =
+    stripEllipsisArtifacts(analysis.mindMap?.subtitle || '') ||
+    stripEllipsisArtifacts(editorial.domainDisplayLabel || editorial.genreDisplayLabel);
+
+  let slideBranches: Array<{ title: string; items: string[] }> = [];
+  if (analysis.mindMap?.branches && analysis.mindMap.branches.length > 0) {
+    slideBranches = analysis.mindMap.branches
+      .map((b) => ({
+        title: stripEllipsisArtifacts(b.title),
+        items: (b.items ?? []).map(stripArtificialLegalTag).filter(Boolean),
+      }))
+      .filter((b) => b.title && b.items.length > 0);
+  } else {
+    const derivedBranches: Array<{ title: string; items: string[] }> = [];
+    if (editorial.panoramaRows.length > 0) {
+      derivedBranches.push({
+        title: isPt
+          ? 'Enquadramento e Escopo'
+          : isEs
+            ? 'Encuadre y Alcance'
+            : 'Framing & Scope',
+        items: editorial.panoramaRows.slice(0, 3).map((r) => `${r.label}: ${r.value}`),
+      });
+    }
+    if (editorial.priorities.length > 0) {
+      derivedBranches.push({
+        title: editorial.strings.sec2PrioritiesSub,
+        items: editorial.priorities
+          .slice(0, 3)
+          .map((p) => `${p.whatIsPriority} (${p.documentReference})`),
+      });
+    }
+    if (editorial.determinations.length > 0) {
+      derivedBranches.push({
+        title: editorial.strings.sec2Title,
+        items: editorial.determinations.slice(0, 3).map((d) => {
+          const prefix = editorial.isNormativeGenre
+            ? `[${getLocalizedClassification(d.classification, lang)}] `
+            : '';
+          return `${prefix}${d.determination} (${d.provision})`;
+        }),
+      });
+    }
+    if (editorial.deadlinesAndSystems) {
+      const dsItems: string[] = [];
+      if (editorial.deadlinesAndSystems.effectiveStart) {
+        dsItems.push(editorial.deadlinesAndSystems.effectiveStart);
+      }
+      editorial.deadlinesAndSystems.expressDeadlines.slice(0, 2).forEach((d) => {
+        dsItems.push(`${d.deadline}: ${d.item}`);
+      });
+      editorial.deadlinesAndSystems.systemsAndPlatforms.slice(0, 1).forEach((s) => {
+        dsItems.push(`${s.name}: ${s.usage}`);
+      });
+      if (dsItems.length > 0) {
+        derivedBranches.push({
+          title: editorial.strings.sec5Title,
+          items: dsItems.slice(0, 3),
+        });
+      }
+    }
+    if (editorial.criticalRisks.length > 0 || editorial.attentionAndGaps.length > 0) {
+      const riskItems = [
+        ...editorial.criticalRisks.slice(0, 2).map((r) => `${r.riskIdentified} (${r.provision})`),
+        ...editorial.attentionAndGaps.slice(0, 1).map((g) => g.detail),
+      ].filter(Boolean);
+      if (riskItems.length > 0) {
+        derivedBranches.push({
+          title: editorial.strings.sec6RisksSub,
+          items: riskItems.slice(0, 3),
+        });
+      }
+    }
+    if (editorial.checklist.length > 0) {
+      derivedBranches.push({
+        title: editorial.strings.sec7Title,
+        items: editorial.checklist
+          .slice(0, 3)
+          .map((c) => (c.legalBasis ? `${c.action} (${c.legalBasis})` : c.action)),
+      });
+    }
+    slideBranches =
+      derivedBranches.length > 0
+        ? derivedBranches
+        : mindMap.branches.map((b) => ({
+            title: stripEllipsisArtifacts(b.title),
+            items: b.items.map(stripArtificialLegalTag).filter(Boolean),
+          }));
+  }
 
   // Left Support-Tinted Thematic Anchor Spine
   doc.setFillColor(theme.support[0], theme.support[1], theme.support[2]);
-  doc.roundedRect(marginX, 34, spineW, spineH, 2.4, 2.4, 'F');
-  drawPanelMotifFlourish(doc, theme, marginX, 34, spineW, spineH);
+  doc.roundedRect(marginX, contentTopY, spineW, panelH, 2.4, 2.4, 'F');
+  drawPanelMotifFlourish(doc, theme, marginX, contentTopY, spineW, panelH);
 
-  drawSingleText(
+  drawCleanSingleText(
     locale.centralTopicEyebrow,
     marginX + 7,
-    49,
+    contentTopY + 15.0,
     7.4,
     theme.accentOnDark,
     theme.support,
@@ -2072,389 +2694,525 @@ export function buildSlidesPdfDocument(
     spineW - 14
   );
 
-  const spineTitleLines = splitThemedLines(
-    mindMap.centralTopic,
+  const spineTitleBlock = fitCompleteBox(
+    slideCentralTopic,
     spineW - 14,
-    12.5,
+    48,
+    11.6,
+    8.8,
     theme.headingFont,
     true,
-    4
+    0.46
   );
-  const afterSpineTitleY = drawThemedLines(
-    spineTitleLines,
+  const afterSpineTitleY = drawFittedBlock(
+    spineTitleBlock,
     marginX + 7,
-    58,
-    12.5,
+    contentTopY + 23.5,
     theme.coverTitle,
     theme.support,
     theme.headingFont,
     true,
-    0.47
+    0.46
   );
 
-  if (mindMap.subtitle) {
-    const spineSubLines = splitThemedLines(
-      mindMap.subtitle,
+  const spineSafeBottomY = contentTopY + panelH - 12;
+  if (slideCentralSubtitle && afterSpineTitleY + 10 < spineSafeBottomY) {
+    const spineSubBlock = fitCompleteBox(
+      slideCentralSubtitle,
       spineW - 14,
-      8.5,
+      spineSafeBottomY - (afterSpineTitleY + 4),
+      8.4,
+      7.3,
       theme.bodyFont,
       false,
-      4
+      0.46
     );
-    drawThemedLines(
-      spineSubLines,
+    drawFittedBlock(
+      spineSubBlock,
       marginX + 7,
       afterSpineTitleY + 4,
-      8.5,
       theme.coverSubtitle,
       theme.support,
       theme.bodyFont,
       false,
-      0.47
+      0.46
     );
   }
 
-  // Right Modular Thematic Branches Grid
+  // Right Modular Thematic Branches Grid (zero overflow, zero "...")
   const gridX = marginX + spineW + 8;
   const gridW = contentW - spineW - 8; // 187mm
-  const mapBranches = mindMap.branches.slice(0, 6);
+  const mapBranches = slideBranches.slice(0, 6);
   const bCols = 2;
   const bRows = Math.max(1, Math.ceil(mapBranches.length / bCols));
   const mGapX = 6;
   const mGapY = 5.5;
   const mW = (gridW - mGapX * (bCols - 1)) / bCols;
-  const mH = (spineH - mGapY * (bRows - 1)) / bRows;
+  const mH = (panelH - mGapY * (bRows - 1)) / bRows;
 
   mapBranches.forEach((b, idx) => {
     const col = idx % bCols;
     const row = Math.floor(idx / bCols);
     const bx = gridX + col * (mW + mGapX);
-    const by = 34 + row * (mH + mGapY);
+    const by = contentTopY + row * (mH + mGapY);
+    const cardBottomY = by + mH - 3.2;
 
     doc.setFillColor(theme.surface[0], theme.surface[1], theme.surface[2]);
     doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
     doc.setLineWidth(0.3);
     doc.roundedRect(bx, by, mW, mH, 2.0, 2.0, 'FD');
 
-    drawSingleText(
+    drawCleanSingleText(
       String(idx + 1).padStart(2, '0'),
       bx + 4.5,
-      by + 7.6,
+      by + 7.4,
       8.2,
       theme.accentOnLight,
       theme.surface,
       theme.headingFont,
       true
     );
-    drawSingleText(
+
+    const branchTitleBlock = fitScaledLineOrWrap(
       b.title,
-      bx + 11.5,
-      by + 7.6,
-      8.8,
+      mW - 15.5,
+      8.6,
+      7.4,
+      theme.headingFont,
+      true,
+      0.44
+    );
+    const afterBranchTitleY = drawFittedBlock(
+      branchTitleBlock,
+      bx + 11.2,
+      by + 7.4,
       theme.ink,
       theme.surface,
       theme.headingFont,
       true,
-      mW - 15.5
+      0.44
     );
 
-    let iy = by + 13.4;
+    let iy = afterBranchTitleY + 2.2;
     const maxItems = bRows >= 3 ? 2 : 3;
-    b.items.slice(0, maxItems).forEach((item) => {
-      if (iy > by + mH - 4.5) return;
-      const maxL = bRows >= 3 ? 2 : 2;
-      const lines = splitThemedLines(
+    const perItemCapH = bRows >= 3 ? 10.5 : 13.5;
+
+    for (const item of b.items.slice(0, maxItems)) {
+      const remainingCardH = cardBottomY - iy;
+      if (remainingCardH < 6.2) break;
+      const itemBlock = fitCompleteBox(
         item,
         mW - 12,
-        7.7,
+        Math.min(perItemCapH, remainingCardH),
+        7.6,
+        6.8,
         theme.bodyFont,
         false,
-        maxL
+        0.44
       );
-      drawSingleText(
+      if (itemBlock.lines.length === 0 || iy + itemBlock.totalHeight > cardBottomY + 0.4) {
+        break;
+      }
+      drawCleanSingleText(
         '•',
         bx + 4.5,
         iy,
-        7.7,
+        itemBlock.fontSize,
         theme.supportOnLight,
         theme.surface,
         theme.bodyFont,
         true
       );
       iy =
-        drawThemedLines(
-          lines,
-          bx + 8.2,
+        drawFittedBlock(
+          itemBlock,
+          bx + 8.0,
           iy,
-          7.7,
           theme.body,
           theme.surface,
           theme.bodyFont,
           false,
           0.44
         ) + 1.5;
-    });
+    }
   });
 
   // =========================================================================
-  // SLIDE 6: COMPARATIVE SPLIT (TIMELINE RAIL VS. CRITICAL CAUTIONS)
+  // SLIDE 6: COMPARATIVE SPLIT (PRE-MEASURED TIMELINE RAIL VS. CRITICAL CAUTIONS)
   // =========================================================================
-  startContentSlide(locale.slide6Eyebrow, locale.slide6Title);
+  startContentSlide(slideHeaders.s6Eyebrow, slideHeaders.s6Title);
   const s6Gap = 9;
   const s6W = (contentW - s6Gap) / 2;
-  const s6H = 113;
 
-  // Left Panel: Structured Timeline & Systems Rail
+  // Left Panel: Structured Timeline / Methodology & Systems Rail
   doc.setFillColor(theme.surface[0], theme.surface[1], theme.surface[2]);
   doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
   doc.setLineWidth(0.32);
-  doc.roundedRect(marginX, 34, s6W, s6H, 2.4, 2.4, 'FD');
+  doc.roundedRect(marginX, contentTopY, s6W, panelH, 2.4, 2.4, 'FD');
 
-  doc.setFillColor(
-    theme.supportOnLight[0],
-    theme.supportOnLight[1],
-    theme.supportOnLight[2]
-  );
-  doc.rect(marginX + 5, 34, 28, 1.4, 'F');
+  doc.setFillColor(theme.supportOnLight[0], theme.supportOnLight[1], theme.supportOnLight[2]);
+  doc.rect(marginX + 5, contentTopY, 28, 1.4, 'F');
 
-  drawSingleText(
-    locale.slide6LeftTitle,
+  drawCleanSingleText(
+    slideHeaders.s6LeftTitle,
     marginX + 6,
-    43.5,
-    10.2,
+    contentTopY + 9.4,
+    10.0,
     theme.supportOnLight,
     theme.surface,
     theme.headingFont,
     true,
-    s6W - 12
+    s6W - 12,
+    'left',
+    8.2
   );
 
-  const ds = analysis.deadlinesAndSystems;
+  const ds = editorial.deadlinesAndSystems;
   const timelineEntries: Array<{ kicker: string; text: string }> = [];
   if (ds?.effectiveStart) {
     timelineEntries.push({
-      kicker: locale.slide6TimelinePrefix,
+      kicker: editorial.strings.sec5TimeframeLabel,
       text: ds.effectiveStart,
     });
   }
   (ds?.expressDeadlines ?? []).slice(0, 3).forEach((d) => {
+    const refPart = d.legalBasis ? ` (${d.legalBasis})` : '';
     timelineEntries.push({
-      kicker: `${locale.slide6DeadlinePrefix} · ${d.deadline}`,
+      kicker: `${d.deadline}${refPart}`,
       text: d.item,
     });
   });
   (ds?.systemsAndPlatforms ?? []).slice(0, 2).forEach((s) => {
+    const refPart = s.legalBasis ? ` (${s.legalBasis})` : '';
     timelineEntries.push({
-      kicker: `${locale.slide6InstrumentPrefix} · ${s.name}`,
+      kicker: `${s.name}${refPart}`,
       text: s.usage,
     });
   });
+  if (timelineEntries.length < 2) {
+    (ds?.requiredRecords ?? []).slice(0, 2).forEach((r) => {
+      timelineEntries.push({
+        kicker: r.legalBasis || editorial.strings.sec5EvidenceHeading,
+        text: r.responsible ? `${r.document} — ${r.responsible}` : r.document,
+      });
+    });
+  }
   if (timelineEntries.length === 0) {
     timelineEntries.push({
-      kicker: locale.slide6TimelinePrefix,
+      kicker: editorial.strings.sec5TimeframeLabel,
       text: locale.noDeadlinesOrSystemsNote,
     });
   }
 
+  // Pass 1: Pre-measure every timeline node to align rail dot-to-dot with zero overflow
   const railX = marginX + 9.5;
-  const visibleTimeline = timelineEntries.slice(0, 5);
-  if (visibleTimeline.length > 1) {
-    doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
-    doc.setLineWidth(0.45);
-    doc.line(railX, 53, railX, Math.min(136, 53 + (visibleTimeline.length - 1) * 18));
+  const railTextX = railX + 5.5;
+  const railTextW = s6W - 20;
+  const s6SafeBottomY = contentTopY + panelH - 4.5;
+
+  interface MeasuredTimelineNode {
+    dotY: number;
+    kickerLines: string[];
+    bodyBlock: FittedTextBlock;
+    bodyStartY: number;
   }
 
-  let tY = 52;
-  visibleTimeline.forEach((entry) => {
-    if (tY > 138) return;
-    doc.setFillColor(
-      theme.supportOnLight[0],
-      theme.supportOnLight[1],
-      theme.supportOnLight[2]
-    );
-    doc.circle(railX, tY - 0.8, 1.5, 'F');
+  const measuredNodes: MeasuredTimelineNode[] = [];
+  let cursorTY = contentTopY + 18.0;
+  for (const entry of timelineEntries.slice(0, 5)) {
+    const remainingH = s6SafeBottomY - cursorTY;
+    if (remainingH < 12) break;
 
-    drawSingleText(
-      entry.kicker,
-      railX + 5.5,
-      tY,
-      7.7,
+    const kickerLines = wrapFullLines(entry.kicker, railTextW, 7.5, theme.bodyFont, true);
+    const kickerLh = Number((7.5 * 0.44).toFixed(2));
+    const kickerH = kickerLines.length * kickerLh;
+    const bodyStartY = cursorTY + kickerH + 1.0;
+    const bodyBudget = Math.min(14.5, s6SafeBottomY - bodyStartY);
+    if (bodyBudget < 5.5) break;
+
+    const bodyBlock = fitCompleteBox(
+      entry.text,
+      railTextW,
+      bodyBudget,
+      8.2,
+      7.2,
+      theme.bodyFont,
+      false,
+      0.45
+    );
+    const endY = bodyStartY + bodyBlock.totalHeight;
+    if (endY > s6SafeBottomY + 0.5) break;
+
+    measuredNodes.push({
+      dotY: cursorTY - 0.8,
+      kickerLines,
+      bodyBlock,
+      bodyStartY,
+    });
+    cursorTY = endY + 4.4;
+  }
+
+  // Pass 2: Draw vertical rail EXACTLY from first dot to last dot (0mm misalignment)
+  if (measuredNodes.length > 1) {
+    doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
+    doc.setLineWidth(0.45);
+    doc.line(
+      railX,
+      measuredNodes[0].dotY,
+      railX,
+      measuredNodes[measuredNodes.length - 1].dotY
+    );
+  }
+
+  for (const node of measuredNodes) {
+    doc.setFillColor(theme.supportOnLight[0], theme.supportOnLight[1], theme.supportOnLight[2]);
+    doc.circle(railX, node.dotY, 1.5, 'F');
+
+    drawThemedLines(
+      node.kickerLines,
+      railTextX,
+      node.dotY + 0.8,
+      7.5,
       theme.supportOnLight,
       theme.surface,
       theme.bodyFont,
       true,
-      s6W - 20
+      0.44
     );
-
-    const eLines = splitThemedLines(
-      entry.text,
-      s6W - 20,
-      8.3,
+    drawFittedBlock(
+      node.bodyBlock,
+      railTextX,
+      node.bodyStartY,
+      theme.body,
+      theme.surface,
       theme.bodyFont,
       false,
-      2
+      0.45
     );
-    tY =
-      drawThemedLines(
-        eLines,
-        railX + 5.5,
-        tY + 4.3,
-        8.3,
-        theme.body,
-        theme.surface,
-        theme.bodyFont,
-        false,
-        0.45
-      ) + 4.2;
-  });
+  }
 
-  // Right Panel: Critical Risks, Ambiguities & Interpretation Cautions
+  // Right Panel: Critical Risks, Limitations & Interpretation Cautions
   const s6RightX = marginX + s6W + s6Gap;
-  doc.setFillColor(
-    theme.alertSurface[0],
-    theme.alertSurface[1],
-    theme.alertSurface[2]
-  );
-  doc.setDrawColor(
-    theme.alertBorder[0],
-    theme.alertBorder[1],
-    theme.alertBorder[2]
-  );
+  doc.setFillColor(theme.alertSurface[0], theme.alertSurface[1], theme.alertSurface[2]);
+  doc.setDrawColor(theme.alertBorder[0], theme.alertBorder[1], theme.alertBorder[2]);
   doc.setLineWidth(0.32);
-  doc.roundedRect(s6RightX, 34, s6W, s6H, 2.4, 2.4, 'FD');
+  doc.roundedRect(s6RightX, contentTopY, s6W, panelH, 2.4, 2.4, 'FD');
 
-  doc.setFillColor(
-    theme.alertHeading[0],
-    theme.alertHeading[1],
-    theme.alertHeading[2]
-  );
-  doc.rect(s6RightX + 5, 34, 28, 1.4, 'F');
+  doc.setFillColor(theme.alertHeading[0], theme.alertHeading[1], theme.alertHeading[2]);
+  doc.rect(s6RightX + 5, contentTopY, 28, 1.4, 'F');
 
-  drawSingleText(
-    locale.slide6RightTitle,
+  drawCleanSingleText(
+    slideHeaders.s6RightTitle,
     s6RightX + 6,
-    43.5,
-    10.2,
+    contentTopY + 9.4,
+    10.0,
     theme.alertHeading,
     theme.alertSurface,
     theme.headingFont,
     true,
-    s6W - 12
+    s6W - 12,
+    'left',
+    8.2
   );
 
-  const riskEntries: Array<{ kicker: string; text: string }> = [];
-  (analysis.criticalRisks ?? []).slice(0, 3).forEach((r) => {
+  const riskEntries: Array<{ kicker: string; risk: string; action: string }> = [];
+  editorial.criticalRisks.slice(0, 3).forEach((r) => {
     riskEntries.push({
       kicker: r.provision,
-      text: `${r.riskIdentified} — ${locale.slide6ActionPrefix}: ${r.recommendedAction}`,
+      risk: r.riskIdentified,
+      action: r.recommendedAction,
     });
   });
   if (riskEntries.length < 3) {
-    (analysis.practicalGuidance?.attentionAndGaps ?? [])
-      .slice(0, 3 - riskEntries.length)
-      .forEach((g) => {
-        riskEntries.push({
-          kicker: g.topic,
-          text: g.detail,
-        });
+    editorial.attentionAndGaps.slice(0, 3 - riskEntries.length).forEach((g) => {
+      const kickerLabel =
+        g.documentReference && g.topic
+          ? `${g.topic} · ${g.documentReference}`
+          : g.topic || g.documentReference;
+      riskEntries.push({
+        kicker: kickerLabel,
+        risk: g.detail,
+        action: '',
       });
+    });
   }
   if (riskEntries.length === 0) {
     riskEntries.push({
-      kicker: locale.attentionTag,
-      text: locale.checkOriginalConditionsNote,
+      kicker: editorial.strings.attentionTag,
+      risk: locale.checkOriginalConditionsNote,
+      action: '',
     });
   }
 
-  let rkY = 52;
-  riskEntries.slice(0, 4).forEach((entry, idx) => {
-    if (rkY > 138) return;
+  let rkY = contentTopY + 18.0;
+  const riskInnerW = s6W - 12;
+  const riskCount = Math.min(3, riskEntries.length);
+  const perRiskMaxBodyH = riskCount <= 2 ? 26 : 18.5;
+
+  riskEntries.slice(0, 3).forEach((entry, idx) => {
+    const remainingH = s6SafeBottomY - rkY;
+    if (remainingH < 13) return;
+
+    // Full wrapped reference/topic kicker (NEVER truncated with "...")
+    const kickerLines = wrapFullLines(entry.kicker, riskInnerW, 7.6, theme.bodyFont, true);
+    const kickerLh = Number((7.6 * 0.44).toFixed(2));
+    const kickerH = kickerLines.length * kickerLh;
+
+    const riskStartY = rkY + kickerH + 1.0;
+    const availForText = Math.min(perRiskMaxBodyH, s6SafeBottomY - riskStartY);
+    if (availForText < 6) return;
+
+    const riskBlock = fitCompleteBox(
+      entry.risk,
+      riskInnerW,
+      entry.action ? availForText * 0.62 : availForText,
+      8.1,
+      7.2,
+      theme.bodyFont,
+      false,
+      0.45
+    );
+
+    const actionStartY = riskStartY + riskBlock.totalHeight + 1.0;
+    const actionRemH = s6SafeBottomY - actionStartY;
+    const actionBlock =
+      entry.action && actionRemH >= 6.0
+        ? fitCompleteBox(
+            `${locale.slide6ActionPrefix}: ${entry.action}`,
+            riskInnerW,
+            Math.min(10.5, actionRemH),
+            7.5,
+            6.8,
+            theme.bodyFont,
+            true,
+            0.44
+          )
+        : null;
+
+    const finalBottomY = actionBlock
+      ? actionStartY + actionBlock.totalHeight
+      : riskStartY + riskBlock.totalHeight;
+    if (finalBottomY > s6SafeBottomY + 0.5) return;
+
     if (idx > 0) {
-      doc.setDrawColor(
-        theme.alertBorder[0],
-        theme.alertBorder[1],
-        theme.alertBorder[2]
-      );
+      doc.setDrawColor(theme.alertBorder[0], theme.alertBorder[1], theme.alertBorder[2]);
       doc.setLineWidth(0.25);
       doc.line(s6RightX + 6, rkY - 3.6, s6RightX + s6W - 6, rkY - 3.6);
     }
 
-    drawSingleText(
-      entry.kicker,
+    drawThemedLines(
+      kickerLines,
       s6RightX + 6,
       rkY,
-      7.9,
+      7.6,
       theme.alertHeading,
       theme.alertSurface,
       theme.bodyFont,
       true,
-      s6W - 12
+      0.44
     );
 
-    const rLines = splitThemedLines(
-      entry.text,
-      s6W - 12,
-      8.3,
+    drawFittedBlock(
+      riskBlock,
+      s6RightX + 6,
+      riskStartY,
+      theme.ink,
+      theme.alertSurface,
       theme.bodyFont,
       false,
-      3
+      0.45
     );
-    rkY =
-      drawThemedLines(
-        rLines,
+
+    if (actionBlock) {
+      drawFittedBlock(
+        actionBlock,
         s6RightX + 6,
-        rkY + 4.4,
-        8.3,
-        theme.ink,
+        actionStartY,
+        theme.alertHeading,
         theme.alertSurface,
         theme.bodyFont,
-        false,
-        0.46
-      ) + 5.2;
+        true,
+        0.44
+      );
+    }
+
+    rkY = finalBottomY + 5.4;
   });
 
   // =========================================================================
-  // SLIDE 7: CLOSING SYNTHESIS & ACTION PLAN (SEQUENCED STEPS + DARK BOOKEND)
+  // SLIDE 7: ACTION PLAN & CLOSING SYNTHESIS BOOKEND
   // =========================================================================
-  startContentSlide(locale.slide7Eyebrow, locale.slide7Title);
+  startContentSlide(slideHeaders.s7Eyebrow, slideHeaders.s7Title);
 
-  const actions =
-    (analysis.implementationChecklist ?? []).length > 0
-      ? (analysis.implementationChecklist ?? []).slice(0, 5).map((c) => ({
-          tag: getLocalizedTemporality(c.temporality, lang),
-          action: c.action,
-          meta: `${c.responsible} · ${c.deadline}`,
-        }))
-      : (analysis.practicalGuidance?.actionsAndDeadlines ?? [])
-          .slice(0, 5)
-          .map((a) => ({
-            tag: a.deadline,
+  const actions: Array<{ action: string; meta: string }> =
+    editorial.checklist.length > 0
+      ? editorial.checklist.slice(0, 5).map((c) => {
+          const metaParts = [
+            getLocalizedTemporality(c.temporality, lang),
+            c.responsible,
+            c.deadline,
+            c.legalBasis,
+          ].filter(Boolean);
+          return {
+            action: c.action,
+            meta: metaParts.join(' · '),
+          };
+        })
+      : editorial.actionsAndDeadlines.length > 0
+        ? editorial.actionsAndDeadlines.slice(0, 5).map((a) => ({
             action: a.action,
-            meta: a.documentReference,
+            meta: [a.deadline, a.documentReference].filter(Boolean).join(' · '),
+          }))
+        : editorial.auditItems.slice(0, 4).map((au) => ({
+            action: au.text,
+            meta: au.label,
           }));
 
   const leftActW = 152;
   const rightBookendX = marginX + leftActW + 10;
   const rightBookendW = contentW - leftActW - 10; // 99mm
 
-  let aY = 36;
+  let aY = contentTopY + 2.5;
+  const actionSafeBottomY = contentBottomY - 1.5;
+
   if (actions.length > 0) {
     actions.forEach((act, idx) => {
-      if (aY > 136) return;
+      const remainingActH = actionSafeBottomY - aY;
+      if (remainingActH < 14) return;
+
+      const actBlock = fitCompleteBox(
+        act.action,
+        leftActW - 14,
+        Math.min(16, remainingActH - 6),
+        8.7,
+        7.6,
+        theme.bodyFont,
+        true,
+        0.45
+      );
+      const metaLines = act.meta
+        ? wrapFullLines(act.meta, leftActW - 14, 7.2, theme.bodyFont, false)
+        : [];
+      const metaLh = Number((7.2 * 0.44).toFixed(2));
+      const metaH = metaLines.length * metaLh;
+
+      const blockTotalH = Math.max(12, actBlock.totalHeight + (metaH > 0 ? 1.4 + metaH : 0));
+      if (aY + blockTotalH > actionSafeBottomY + 0.5) return;
+
       if (idx > 0) {
         doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
         doc.setLineWidth(0.26);
-        doc.line(marginX, aY - 2.4, marginX + leftActW, aY - 2.4);
+        doc.line(marginX, aY - 2.6, marginX + leftActW, aY - 2.6);
       }
 
-      // Circular themed step index
+      // Circular themed step index aligned with first text line
       doc.setFillColor(theme.support[0], theme.support[1], theme.support[2]);
-      doc.circle(marginX + 4.8, aY + 5.2, 3.6, 'F');
-      drawSingleText(
+      doc.circle(marginX + 4.8, aY + 3.4, 3.4, 'F');
+      drawCleanSingleText(
         String(idx + 1),
         marginX + 4.8,
-        aY + 6.4,
-        7.8,
+        aY + 4.5,
+        7.6,
         theme.coverTitle,
         theme.support,
         theme.bodyFont,
@@ -2463,19 +3221,10 @@ export function buildSlidesPdfDocument(
         'center'
       );
 
-      const actLines = splitThemedLines(
-        act.action,
-        leftActW - 14,
-        8.9,
-        theme.bodyFont,
-        true,
-        2
-      );
-      const afterActY = drawThemedLines(
-        actLines,
-        marginX + 12.5,
-        aY + 4.6,
-        8.9,
+      const afterActY = drawFittedBlock(
+        actBlock,
+        marginX + 12.2,
+        aY + 3.2,
         theme.ink,
         theme.slideBg,
         theme.bodyFont,
@@ -2483,35 +3232,37 @@ export function buildSlidesPdfDocument(
         0.45
       );
 
-      drawSingleText(
-        `${act.tag}  ·  ${act.meta}`,
-        marginX + 12.5,
-        afterActY + 1.2,
-        7.5,
-        theme.muted,
-        theme.slideBg,
-        theme.bodyFont,
-        false,
-        leftActW - 14
-      );
+      if (metaLines.length > 0) {
+        drawThemedLines(
+          metaLines,
+          marginX + 12.2,
+          afterActY + 1.0,
+          7.2,
+          theme.muted,
+          theme.slideBg,
+          theme.bodyFont,
+          false,
+          0.44
+        );
+      }
 
-      aY = Math.max(aY + 21.2, afterActY + 6.4);
+      aY += blockTotalH + 5.6;
     });
   } else {
-    const emptyActLines = splitThemedLines(
-      analysis.legalAudit?.fidelityValidationSummary ||
-        locale.checkOriginalConditionsNote,
+    const emptyActBlock = fitCompleteBox(
+      analysis.legalAudit?.fidelityValidationSummary || locale.checkOriginalConditionsNote,
       leftActW,
+      78,
       9.4,
+      8.2,
       theme.bodyFont,
       false,
-      8
+      0.5
     );
-    drawThemedLines(
-      emptyActLines,
+    drawFittedBlock(
+      emptyActBlock,
       marginX,
       44,
-      9.4,
       theme.body,
       theme.slideBg,
       theme.bodyFont,
@@ -2522,31 +3273,27 @@ export function buildSlidesPdfDocument(
 
   // Right Dark Dominant Closing Synthesis Bookend Panel (mirrors Cover identity)
   doc.setFillColor(theme.dominant[0], theme.dominant[1], theme.dominant[2]);
-  doc.roundedRect(rightBookendX, 34, rightBookendW, 113, 2.4, 2.4, 'F');
-  drawPanelMotifFlourish(
-    doc,
-    theme,
-    rightBookendX,
-    34,
-    rightBookendW,
-    113
-  );
+  doc.roundedRect(rightBookendX, contentTopY, rightBookendW, panelH, 2.4, 2.4, 'F');
+  drawPanelMotifFlourish(doc, theme, rightBookendX, contentTopY, rightBookendW, panelH);
 
-  drawSingleText(
-    locale.applicationSynthesisHeading,
+  drawCleanSingleText(
+    editorial.strings.applicationSynthesisHeading,
     rightBookendX + 8,
-    49.5,
-    8.2,
+    contentTopY + 15.0,
+    8.0,
     theme.accentOnDark,
     theme.dominant,
     theme.bodyFont,
     true,
-    rightBookendW - 16
+    rightBookendW - 16,
+    'left',
+    7.0
   );
 
   const closingSynthesisRaw =
-    analysis.documentTheme?.applicationSynthesis ||
+    editorial.applicationSynthesis ||
     analysis.legalAudit?.fidelityValidationSummary ||
+    editorial.coreThesis ||
     locale.slide7ClosingTagline;
 
   const synthesisBlocks = closingSynthesisRaw
@@ -2554,26 +3301,30 @@ export function buildSlidesPdfDocument(
     .map((line) => line.trim())
     .filter(Boolean);
 
-  let synY = 58;
+  const bookendDividerY = contentTopY + panelH - 23.5; // ~125mm
+  let synY = contentTopY + 23.8;
   for (const block of synthesisBlocks) {
-    if (synY > 118) break;
+    const remSynH = bookendDividerY - 4.5 - synY;
+    if (remSynH < 7.5) break;
     const isBullet = /^(?:•|-|\*)\s+/.test(block);
     const cleanedBlock = block.replace(/^(?:•|-|\*)\s+/, '');
-    const maxL = Math.max(1, Math.min(4, Math.floor((120 - synY) / 4.4)));
-    const lines = splitThemedLines(
+    const fittedSyn = fitCompleteBox(
       cleanedBlock,
       rightBookendW - (isBullet ? 20 : 16),
-      8.8,
+      remSynH,
+      8.7,
+      7.4,
       theme.bodyFont,
       false,
-      maxL
+      0.47
     );
+    if (fittedSyn.lines.length === 0) continue;
     if (isBullet) {
-      drawSingleText(
+      drawCleanSingleText(
         '•',
         rightBookendX + 8,
         synY,
-        8.8,
+        fittedSyn.fontSize,
         theme.accentOnDark,
         theme.dominant,
         theme.bodyFont,
@@ -2581,53 +3332,60 @@ export function buildSlidesPdfDocument(
       );
     }
     synY =
-      drawThemedLines(
-        lines,
+      drawFittedBlock(
+        fittedSyn,
         rightBookendX + (isBullet ? 12 : 8),
         synY,
-        8.8,
         theme.coverTitle,
         theme.dominant,
         theme.bodyFont,
         false,
         0.47
-      ) + 3.2;
+      ) + 3.0;
   }
 
-  // Closing Fidelity Note & Optional Discreet Brand Signature inside Bookend Panel
+  // Closing Fidelity Note & Standardized Brand Signature inside Bookend Panel
   doc.setDrawColor(
     theme.coverDecorStroke[0],
     theme.coverDecorStroke[1],
     theme.coverDecorStroke[2]
   );
   doc.setLineWidth(0.28);
-  doc.line(rightBookendX + 8, 125.5, rightBookendX + rightBookendW - 8, 125.5);
+  doc.line(
+    rightBookendX + 8,
+    bookendDividerY,
+    rightBookendX + rightBookendW - 8,
+    bookendDividerY
+  );
 
   if (includeBrand) {
-    drawSingleText(
-      EXPORT_BRAND_MARK,
+    drawCleanSingleText(
+      SUMMARY_BRAND_SIGNATURE,
       rightBookendX + 8,
-      132,
-      8.4,
+      bookendDividerY + 6.2,
+      7.6,
       theme.coverTitle,
       theme.dominant,
       theme.bodyFont,
       true,
-      rightBookendW - 16
-    );
-    const taglineLines = splitThemedLines(
-      `${EXPORT_BRAND_URL} · ${locale.slide7ClosingTagline}`,
       rightBookendW - 16,
-      7.1,
+      'left',
+      6.4
+    );
+    const taglineBlock = fitCompleteBox(
+      locale.slide7ClosingTagline,
+      rightBookendW - 16,
+      11,
+      7.0,
+      6.4,
       theme.bodyFont,
       false,
-      2
+      0.45
     );
-    drawThemedLines(
-      taglineLines,
+    drawFittedBlock(
+      taglineBlock,
       rightBookendX + 8,
-      136.8,
-      7.1,
+      bookendDividerY + 11.0,
       theme.coverMuted,
       theme.dominant,
       theme.bodyFont,
@@ -2635,19 +3393,20 @@ export function buildSlidesPdfDocument(
       0.45
     );
   } else {
-    const taglineLines = splitThemedLines(
+    const taglineBlock = fitCompleteBox(
       locale.slide7ClosingTagline,
       rightBookendW - 16,
-      7.5,
+      15,
+      7.4,
+      6.6,
       theme.bodyFont,
       false,
-      3
+      0.46
     );
-    drawThemedLines(
-      taglineLines,
+    drawFittedBlock(
+      taglineBlock,
       rightBookendX + 8,
-      132.5,
-      7.5,
+      bookendDividerY + 6.8,
       theme.coverMuted,
       theme.dominant,
       theme.bodyFont,
@@ -2657,14 +3416,14 @@ export function buildSlidesPdfDocument(
   }
 
   // =========================================================================
-  // UNIFIED SLIDE FOOTERS (COVER STAYS CLEAN; DISCREET BRAND ON SLIDES 2..N)
+  // UNIFIED SLIDE FOOTERS (COVER CLEAN; STANDARDIZED BRAND ON SLIDES 2..N)
   // =========================================================================
   const totalSlides = doc.getNumberOfPages();
   for (let page = 1; page <= totalSlides; page++) {
     doc.setPage(page);
     const slideCounter = sanitizePdfExportText(locale.slideOf(page, totalSlides));
     if (page === 1) {
-      drawSingleText(
+      drawCleanSingleText(
         slideCounter,
         slideW - 24,
         slideH - 8.2,
@@ -2682,8 +3441,8 @@ export function buildSlidesPdfDocument(
       doc.line(marginX, slideH - 12.5, slideW - marginX, slideH - 12.5);
 
       if (includeBrand) {
-        drawSingleText(
-          EXPORT_BRAND_FOOTER,
+        drawCleanSingleText(
+          SUMMARY_BRAND_SIGNATURE,
           marginX,
           slideH - 6.8,
           7.4,
@@ -2693,7 +3452,7 @@ export function buildSlidesPdfDocument(
           false
         );
       }
-      drawSingleText(
+      drawCleanSingleText(
         slideCounter,
         slideW - marginX,
         slideH - 6.8,
