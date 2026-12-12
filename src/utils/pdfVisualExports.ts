@@ -255,7 +255,7 @@ function drawStandardFooter(
 }
 
 // ===========================================================================
-// 1. EXECUTIVE DASHBOARD PDF (A4 Landscape — Real Document Metrics & Visuals)
+// 1. EXECUTIVE DASHBOARD PDF (A4 Landscape — High-Impact Executive Cockpit)
 // ===========================================================================
 
 export function buildDashboardPdfDocument(
@@ -267,8 +267,11 @@ export function buildDashboardPdfDocument(
   const scanMode = resolveScanMode(record);
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
-  const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
+  const editorial = buildEditorialSummaryViewModel(record, scanMode);
+  const theme = resolveSlideTheme(record, analysis, scanMode);
   const includeBrand = options.includeBrand;
+  const isPt = lang === 'pt-BR';
+  const isEs = lang === 'es';
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -276,549 +279,1156 @@ export function buildDashboardPdfDocument(
     format: 'a4',
   });
 
-  const pageWidth = doc.internal.pageSize.getWidth(); // 297
-  const pageHeight = doc.internal.pageSize.getHeight(); // 210
-  const marginX = 14;
-  const contentW = pageWidth - marginX * 2; // 269
+  const pageWidth = doc.internal.pageSize.getWidth(); // 297mm
+  const pageHeight = doc.internal.pageSize.getHeight(); // 210mm
+  const marginX = 12;
+  const contentW = pageWidth - marginX * 2; // 273mm
 
-  // Clean light canvas
-  doc.setFillColor(COLOR_CANVAS[0], COLOR_CANVAS[1], COLOR_CANVAS[2]);
+  // -------------------------------------------------------------------------
+  // Dashboard-local zero-truncation typography helpers (NEVER emit "...")
+  // -------------------------------------------------------------------------
+  interface DashTextBlock {
+    lines: string[];
+    fontSize: number;
+    lineHeight: number;
+    totalHeight: number;
+  }
+
+  const wrapFull = (
+    text: string,
+    maxWidth: number,
+    fontSize: number,
+    bold = false
+  ): string[] => {
+    const clean = stripEllipsisArtifacts(text);
+    if (!clean) return [];
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(fontSize);
+    const raw = doc.splitTextToSize(clean, Math.max(14, maxWidth)) as string[];
+    return raw.map((l) => l.trim()).filter(Boolean);
+  };
+
+  const fitScaledOrWrap = (
+    text: string,
+    maxWidth: number,
+    startFs: number,
+    minFs: number,
+    bold = false,
+    lhFactor = 0.44
+  ): DashTextBlock => {
+    const clean = stripEllipsisArtifacts(text);
+    if (!clean) {
+      return { lines: [], fontSize: startFs, lineHeight: 0, totalHeight: 0 };
+    }
+    for (let fs = startFs; fs >= minFs - 0.01; fs = Number((fs - 0.35).toFixed(2))) {
+      const clamped = Math.max(minFs, fs);
+      const lines = wrapFull(clean, maxWidth, clamped, bold);
+      if (lines.length <= 1) {
+        const lh = Number((clamped * lhFactor).toFixed(2));
+        return { lines, fontSize: clamped, lineHeight: lh, totalHeight: lines.length * lh };
+      }
+      if (clamped <= minFs) break;
+    }
+    const lines = wrapFull(clean, maxWidth, minFs, bold);
+    const lh = Number((minFs * lhFactor).toFixed(2));
+    return { lines, fontSize: minFs, lineHeight: lh, totalHeight: lines.length * lh };
+  };
+
+  const fitCompleteDashBox = (
+    text: string,
+    maxWidth: number,
+    maxHeight: number,
+    startFs: number,
+    minFs: number,
+    bold = false,
+    lhFactor = 0.45
+  ): DashTextBlock => {
+    const clean = stripEllipsisArtifacts(text);
+    const safeMaxH = Math.max(4.5, maxHeight);
+    if (!clean) {
+      return { lines: [], fontSize: startFs, lineHeight: 0, totalHeight: 0 };
+    }
+
+    const measure = (candidate: string, fs: number): DashTextBlock => {
+      const lines = wrapFull(candidate, maxWidth, fs, bold);
+      const lh = Number((fs * lhFactor).toFixed(2));
+      return { lines, fontSize: fs, lineHeight: lh, totalHeight: lines.length * lh };
+    };
+
+    // Pass 1: Try full text stepping down gently from startFs to minFs
+    for (let fs = startFs; fs >= minFs - 0.01; fs = Number((fs - 0.3).toFixed(2))) {
+      const clamped = Math.max(minFs, fs);
+      const block = measure(clean, clamped);
+      if (block.totalHeight <= safeMaxH + 0.35) return block;
+      if (clamped <= minFs) break;
+    }
+
+    // Pass 2: Select maximum complete sentences that fit cleanly
+    const sentences = splitCompleteSentencesForSlide(clean);
+    if (sentences.length > 1) {
+      for (const tryFs of [startFs, Number(((startFs + minFs) / 2).toFixed(2)), minFs]) {
+        for (let count = sentences.length - 1; count >= 1; count--) {
+          const block = measure(sentences.slice(0, count).join(' '), tryFs);
+          if (block.totalHeight <= safeMaxH + 0.35) return block;
+        }
+      }
+    }
+
+    // Pass 3: Single long sentence — split on natural clause boundaries cleanly
+    const firstSentence = sentences[0] || clean;
+    const clauses = firstSentence
+      .split(/(?:;\s+|\s+—\s+|\s+–\s+)/)
+      .map((c) => c.trim())
+      .filter(Boolean);
+    if (clauses.length > 1) {
+      for (let count = clauses.length - 1; count >= 1; count--) {
+        const block = measure(ensureEndsCleanly(clauses.slice(0, count).join('; ')), minFs);
+        if (block.totalHeight <= safeMaxH + 0.35) return block;
+      }
+    }
+
+    // Pass 4: Gentle floor scaling before comma boundary fallback (ZERO "...")
+    const floorFs = Math.max(6.0, Number((minFs - 0.9).toFixed(2)));
+    for (let fs = minFs - 0.25; fs >= floorFs - 0.01; fs = Number((fs - 0.25).toFixed(2))) {
+      const clamped = Math.max(floorFs, fs);
+      const block = measure(firstSentence, clamped);
+      if (block.totalHeight <= safeMaxH + 0.35) return block;
+      if (clamped <= floorFs) break;
+    }
+
+    const commaParts = firstSentence.split(/,\s+/).filter(Boolean);
+    if (commaParts.length > 1) {
+      for (let count = commaParts.length - 1; count >= 1; count--) {
+        const block = measure(ensureEndsCleanly(commaParts.slice(0, count).join(', ')), floorFs);
+        if (block.totalHeight <= safeMaxH + 0.35) return block;
+      }
+    }
+
+    return measure(firstSentence, floorFs);
+  };
+
+  const drawDashLines = (
+    lines: string[],
+    x: number,
+    startY: number,
+    fontSize: number,
+    color: RgbColor,
+    bg: RgbColor,
+    bold = false,
+    lhFactor = 0.45,
+    align: 'left' | 'center' | 'right' = 'left'
+  ): number => {
+    if (lines.length === 0) return startY;
+    const safe = ensureReadableTextColor(color, bg, 4.5);
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(fontSize);
+    doc.setTextColor(safe[0], safe[1], safe[2]);
+    const lh = Number((fontSize * lhFactor).toFixed(2));
+    let y = startY;
+    for (const line of lines) {
+      doc.text(line, x, y, { align });
+      y += lh;
+    }
+    return y;
+  };
+
+  const drawDashBlock = (
+    block: DashTextBlock,
+    x: number,
+    startY: number,
+    color: RgbColor,
+    bg: RgbColor,
+    bold = false,
+    lhFactor = 0.45,
+    align: 'left' | 'center' | 'right' = 'left'
+  ): number => {
+    return drawDashLines(
+      block.lines,
+      x,
+      startY,
+      block.fontSize,
+      color,
+      bg,
+      bold,
+      lhFactor,
+      align
+    );
+  };
+
+  const drawDashSingle = (
+    text: string,
+    x: number,
+    y: number,
+    fontSize: number,
+    color: RgbColor,
+    bg: RgbColor,
+    bold = false,
+    maxWidth?: number,
+    align: 'left' | 'center' | 'right' = 'left',
+    minFs?: number
+  ) => {
+    const clean = stripEllipsisArtifacts(text);
+    if (!clean) return;
+    const safe = ensureReadableTextColor(color, bg, 4.5);
+    let chosenFs = fontSize;
+    if (maxWidth) {
+      const floor = minFs ?? Math.max(5.8, fontSize - 2.4);
+      doc.setFont('helvetica', bold ? 'bold' : 'normal');
+      while (chosenFs > floor) {
+        doc.setFontSize(chosenFs);
+        if (doc.getTextWidth(clean) <= maxWidth) break;
+        chosenFs = Number(Math.max(floor, chosenFs - 0.3).toFixed(2));
+      }
+    }
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(chosenFs);
+    doc.setTextColor(safe[0], safe[1], safe[2]);
+    doc.text(clean, x, y, { align });
+  };
+
+  // -------------------------------------------------------------------------
+  // Genre-adapted labels (zero normative jargon like "Vigência" on TCC/articles)
+  // -------------------------------------------------------------------------
+  const dashStrings = editorial.isNormativeGenre
+    ? {
+        overviewTitle: isPt
+          ? 'Síntese Normativa: Objeto, Finalidade e Escopo'
+          : isEs
+            ? 'Síntesis Normativa: Objeto, Finalidad y Alcance'
+            : 'Regulatory Synthesis: Subject, Purpose & Scope',
+        chartTitle: isPt
+          ? 'Distribuição por Classificação Normativa'
+          : isEs
+            ? 'Distribución por Clasificación Normativa'
+            : 'Distribution by Regulatory Classification',
+        prioritiesTitle: isPt
+          ? 'Prioridades Normativas'
+          : isEs
+            ? 'Prioridades Normativas'
+            : 'Key Regulatory Priorities',
+        risksTitle: isPt
+          ? 'Riscos Críticos e Cautelas'
+          : isEs
+            ? 'Riesgos Críticos y Cautelas'
+            : 'Critical Risks & Cautions',
+        actionsTitle: isPt
+          ? 'Ações Práticas e Conformidade'
+          : isEs
+            ? 'Acciones Prácticas y Cumplimiento'
+            : 'Practical Actions & Compliance',
+        kpiFindings: isPt ? 'Determinações' : isEs ? 'Determinaciones' : 'Provisions',
+        kpiPriorities: isPt ? 'Prioridades' : isEs ? 'Prioridades' : 'Priorities',
+        kpiRisks: isPt ? 'Riscos e Cautelas' : isEs ? 'Riesgos y Cautelas' : 'Risks & Cautions',
+        kpiActions: isPt ? 'Ações Práticas' : isEs ? 'Acciones Prácticas' : 'Action Items',
+        metricsIntegrityNote: isPt
+          ? 'Indicadores numéricos e contagens estruturais extraídos diretamente da fonte analisada.'
+          : isEs
+            ? 'Indicadores numéricos y conteos estructurales extraídos directamente de la fuente.'
+            : 'Numeric indicators and structural counts verified directly from the source document.',
+      }
+    : {
+        overviewTitle: isPt
+          ? 'Síntese do Tema, Objetivo e Enquadramento'
+          : isEs
+            ? 'Síntesis del Tema, Objetivo y Encuadre'
+            : 'Theme, Objective & Scope Synthesis',
+        chartTitle: isPt
+          ? 'Panorama Estrutural do Conteúdo Analisado'
+          : isEs
+            ? 'Panorama Estructural del Contenido Analizado'
+            : 'Structural Profile of Analyzed Content',
+        prioritiesTitle: isPt
+          ? 'Prioridades e Achados-Chave'
+          : isEs
+            ? 'Prioridades y Hallazgos Clave'
+            : 'Key Priorities & Findings',
+        risksTitle: isPt
+          ? 'Pontos Críticos e Limitações'
+          : isEs
+            ? 'Puntos Críticos y Limitaciones'
+            : 'Critical Points & Limitations',
+        actionsTitle: isPt
+          ? 'Ações Práticas e Encaminhamentos'
+          : isEs
+            ? 'Acciones Prácticas y Recomendaciones'
+            : 'Practical Actions & Next Steps',
+        kpiFindings: isPt ? 'Achados Mapeados' : isEs ? 'Hallazgos Clave' : 'Mapped Findings',
+        kpiPriorities: isPt ? 'Pontos Prioritários' : isEs ? 'Puntos Prioritarios' : 'Key Priorities',
+        kpiRisks: isPt ? 'Limitações e Alertas' : isEs ? 'Limitaciones y Alertas' : 'Limitations & Risks',
+        kpiActions: isPt ? 'Encaminhamentos' : isEs ? 'Recomendaciones' : 'Action Steps',
+        metricsIntegrityNote: isPt
+          ? 'Todos os números e referências foram verificados na fonte analisada, sem estimativas externas.'
+          : isEs
+            ? 'Todos los números y referencias fueron verificados en la fuente analizada, sin estimaciones.'
+            : 'All figures and references are verified directly in the source document without estimation.',
+      };
+
+  const CANVAS_BG: RgbColor = [245, 247, 251];
+  const CARD_WHITE: RgbColor = [255, 255, 255];
+
+  // Clean executive canvas background
+  doc.setFillColor(CANVAS_BG[0], CANVAS_BG[1], CANVAS_BG[2]);
   doc.rect(0, 0, pageWidth, pageHeight, 'F');
 
-  drawCorporateBanner(
-    doc,
-    logoDataUrl,
-    pageWidth,
-    marginX,
-    locale.dashboardTitle,
-    locale,
-    record,
-    23,
-    includeBrand
-  );
+  // -------------------------------------------------------------------------
+  // DEDICATED EXECUTIVE DASHBOARD HEADER (standardized brand when active)
+  // -------------------------------------------------------------------------
+  const bannerH = 22.5;
+  doc.setFillColor(theme.dominant[0], theme.dominant[1], theme.dominant[2]);
+  doc.rect(0, 0, pageWidth, bannerH, 'F');
+  doc.setFillColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
+  doc.rect(0, bannerH, pageWidth, 1.1, 'F');
 
-  // Document title & thematic area strip
-  let cursorY = 29.8;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11.6);
-  doc.setTextColor(COLOR_INK[0], COLOR_INK[1], COLOR_INK[2]);
-  const themeParts = [
-    analysis.documentTheme?.domainArea,
-    analysis.documentTheme?.documentNature,
-  ].filter(Boolean);
-  const titleMaxW = themeParts.length > 0 ? contentW * 0.66 : contentW;
-  doc.text(
-    truncateToWidth(
-      doc,
-      analysis.identification.documentAnalyzed || record.fileName,
-      titleMaxW
-    ),
-    marginX,
-    cursorY
-  );
-  if (themeParts.length > 0) {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.6);
-    doc.setTextColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
-    doc.text(
-      truncateToWidth(doc, themeParts.join(' · '), contentW * 0.32),
-      pageWidth - marginX,
-      cursorY,
-      { align: 'right' }
+  const activeLogo = includeBrand ? logoDataUrl : null;
+  if (activeLogo) {
+    doc.addImage(activeLogo, 'JPEG', marginX, 3.6, 21.5, 14.8);
+  }
+
+  const hdrX = activeLogo ? marginX + 25.5 : marginX;
+  const rightMetaW = 86;
+  const hdrTitleMaxW = pageWidth - marginX - hdrX - rightMetaW - 6;
+
+  // Row 1 inside banner: Standardized Brand Eyebrow (when active) or Genre/Domain Eyebrow (when neutral)
+  const genreDomainLabel = [editorial.genreDisplayLabel, editorial.domainDisplayLabel]
+    .filter(Boolean)
+    .join(' · ');
+
+  if (includeBrand) {
+    drawDashSingle(
+      `${SUMMARY_BRAND_SIGNATURE}  ·  ${locale.dashboardTitle}`,
+      hdrX,
+      7.4,
+      7.6,
+      theme.accentOnDark,
+      theme.dominant,
+      true,
+      hdrTitleMaxW,
+      'left',
+      6.4
+    );
+  } else {
+    drawDashSingle(
+      genreDomainLabel ? `${locale.dashboardTitle} · ${genreDomainLabel}` : locale.dashboardTitle,
+      hdrX,
+      7.4,
+      7.6,
+      theme.accentOnDark,
+      theme.dominant,
+      true,
+      hdrTitleMaxW,
+      'left',
+      6.4
     );
   }
-  cursorY += 5.2;
 
-  // Compute REAL counts directly from the analyzed PDF (never hallucinated scores)
-  const determinations = analysis.determinationMap ?? [];
-  const priorities = analysis.priorities ?? [];
+  // Row 2 inside banner: Document Title (complete, auto-scaled cleanly — ZERO "...")
+  const docTitleBlock = fitCompleteDashBox(
+    editorial.documentTitle || record.fileName,
+    hdrTitleMaxW,
+    11.5,
+    11.2,
+    8.2,
+    true,
+    0.44
+  );
+  drawDashBlock(
+    docTitleBlock,
+    hdrX,
+    docTitleBlock.lines.length > 1 ? 12.6 : 14.8,
+    theme.coverTitle,
+    theme.dominant,
+    true,
+    0.44
+  );
+
+  // Right metadata stack inside banner (complete, crisp, zero "...")
+  if (includeBrand && genreDomainLabel) {
+    drawDashSingle(
+      genreDomainLabel,
+      pageWidth - marginX,
+      8.0,
+      7.2,
+      theme.coverSubtitle,
+      theme.dominant,
+      true,
+      rightMetaW,
+      'right',
+      6.0
+    );
+  }
+  const dateLangLine = `${locale.languageName} · ${formatDateTimeForLocale(record.analyzedAt, locale.lang)}`;
+  drawDashSingle(
+    dateLangLine,
+    pageWidth - marginX,
+    includeBrand && genreDomainLabel ? 13.4 : 10.6,
+    7.0,
+    theme.coverMuted,
+    theme.dominant,
+    false,
+    rightMetaW,
+    'right',
+    6.0
+  );
+  const fileMetaClean = `${buildCleanRunningHeaderTitle(record.fileName.replace(/\.pdf$/i, ''), 30)} (${formatFileSize(record.fileSize)})`;
+  drawDashSingle(
+    fileMetaClean,
+    pageWidth - marginX,
+    includeBrand && genreDomainLabel ? 18.4 : 16.0,
+    6.7,
+    theme.coverMuted,
+    theme.dominant,
+    false,
+    rightMetaW,
+    'right',
+    5.8
+  );
+
+  let cursorY = bannerH + 4.8; // ~27.3mm
+
+  // -------------------------------------------------------------------------
+  // ROW 1: VERIFIED KPI / KEY FIGURES RIBBON (dynamic height, ZERO "...")
+  // -------------------------------------------------------------------------
+  const verifiedMetrics = editorial.verifiedMetrics.slice(0, 4);
+  const determinations = editorial.determinations;
+  const priorities = editorial.priorities;
   const highPriorities = priorities.filter((p) => p.urgency === 'Alta').length;
-  const deadlinesCount =
-    (analysis.deadlinesAndSystems?.expressDeadlines.length ?? 0) +
-    (analysis.deadlinesAndSystems?.conditionalDeadlines.length ?? 0);
-  const systemsCount =
-    analysis.deadlinesAndSystems?.systemsAndPlatforms.length ?? 0;
-  const risksCount =
-    (analysis.criticalRisks?.length ?? 0) +
-    (analysis.practicalGuidance?.attentionAndGaps.length ?? 0);
-  const checklistCount =
-    (analysis.implementationChecklist?.length ?? 0) ||
-    (analysis.practicalGuidance?.actionsAndDeadlines.length ?? 0);
+  const criticalCount = editorial.criticalRisks.length + editorial.attentionAndGaps.length;
+  const actionsList =
+    editorial.checklist.length > 0
+      ? editorial.checklist.map((c) => ({
+          action: c.action,
+          meta: [
+            getLocalizedTemporality(c.temporality, lang),
+            c.responsible,
+            c.deadline,
+            c.legalBasis,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        }))
+      : editorial.actionsAndDeadlines.length > 0
+        ? editorial.actionsAndDeadlines.map((a) => ({
+            action: a.action,
+            meta: [a.deadline, a.documentReference].filter(Boolean).join(' · '),
+          }))
+        : determinations
+            .filter((d) => Boolean(d.whatToDo))
+            .slice(0, 4)
+            .map((d) => ({
+              action: d.whatToDo,
+              meta: [d.responsible, d.provision].filter(Boolean).join(' · '),
+            }));
 
-  const verifiedMetrics = analysis.documentTheme?.verifiedMetrics ?? [];
-
-  // Row 1: 4 Executive KPI Tiles (use verbatim PDF metrics first if present, else real structural counts)
-  const kpiGap = 4.5;
-  const kpiW = (contentW - kpiGap * 3) / 4;
-  const kpiH = 22.5;
-
-  const structuralKpis: {
+  interface DashboardKpiTile {
     label: string;
     value: string;
-    sub: string;
+    context: string;
     accent: RgbColor;
-  }[] = [
+  }
+
+  const kpiAccents: RgbColor[] = [
+    theme.supportOnLight,
+    COLOR_EMERALD,
+    theme.accentOnLight,
+    COLOR_COBALT,
+  ];
+
+  const structuralFallbackTiles: DashboardKpiTile[] = [
     {
-      label: locale.kpiLabels.items,
-      value: String(determinations.length || mindMap.branches.length),
-      sub: locale.kpiLabels.itemsSub(mindMap.branches.length),
-      accent: COLOR_COBALT,
+      label: dashStrings.kpiFindings,
+      value: String(determinations.length),
+      context: isPt
+        ? `${editorial.panoramaRows.length} eixos de síntese no documento`
+        : isEs
+          ? `${editorial.panoramaRows.length} ejes de síntesis en el documento`
+          : `${editorial.panoramaRows.length} synthesis dimensions mapped`,
+      accent: theme.supportOnLight,
     },
     {
-      label: locale.kpiLabels.priorities,
+      label: dashStrings.kpiPriorities,
       value: String(priorities.length),
-      sub: locale.kpiLabels.prioritiesSub(highPriorities),
+      context: isPt
+        ? `${highPriorities} de alta prioridade identificadas`
+        : isEs
+          ? `${highPriorities} de alta prioridad identificadas`
+          : `${highPriorities} high-priority items identified`,
       accent: highPriorities > 0 ? COLOR_CRIMSON : COLOR_EMERALD,
     },
     {
-      label: locale.kpiLabels.deadlines,
-      value: String(deadlinesCount + systemsCount),
-      sub: locale.kpiLabels.deadlinesSub(deadlinesCount, systemsCount),
-      accent: COLOR_EMERALD,
+      label: dashStrings.kpiRisks,
+      value: String(criticalCount),
+      context: isPt
+        ? `${editorial.criticalRisks.length} críticos · ${editorial.attentionAndGaps.length} pontos de atenção`
+        : isEs
+          ? `${editorial.criticalRisks.length} críticos · ${editorial.attentionAndGaps.length} puntos de atención`
+          : `${editorial.criticalRisks.length} critical · ${editorial.attentionAndGaps.length} cautions`,
+      accent: COLOR_AMBER,
     },
     {
-      label: locale.kpiLabels.actions,
-      value: String(risksCount + checklistCount),
-      sub: locale.kpiLabels.actionsSub(risksCount, checklistCount),
-      accent: COLOR_AMBER,
+      label: dashStrings.kpiActions,
+      value: String(actionsList.length),
+      context: isPt
+        ? 'Encaminhamentos práticos derivados da fonte'
+        : isEs
+          ? 'Acciones prácticas derivadas de la fuente'
+          : 'Practical actions derived from source',
+      accent: COLOR_EMERALD,
     },
   ];
 
-  // If the PDF explicitly provides verified numeric figures, surface up to 2 on the right KPI tiles alongside document structure
-  const kpis = structuralKpis.map((tile, idx) => {
-    if (verifiedMetrics.length >= 2 && idx >= 2) {
-      const m = verifiedMetrics[idx - 2];
-      if (m) {
-        return {
-          label: m.label,
-          value: m.value,
-          sub: `${locale.refShort} ${m.reference}`,
-          accent: idx === 2 ? COLOR_EMERALD : COLOR_COBALT,
-        };
-      }
-    }
-    if (verifiedMetrics.length === 1 && idx === 3) {
-      const m = verifiedMetrics[0];
-      return {
-        label: m.label,
-        value: m.value,
-        sub: `${locale.refShort} ${m.reference}`,
-        accent: COLOR_EMERALD,
-      };
-    }
-    return tile;
+  // Prioritize ALL verified numeric figures from the source PDF first, with complete references/context
+  const kpiTiles: DashboardKpiTile[] = [];
+  verifiedMetrics.forEach((m, idx) => {
+    kpiTiles.push({
+      label: m.label,
+      value: m.value,
+      context: `${locale.refShort} ${m.reference}`,
+      accent: kpiAccents[idx % kpiAccents.length],
+    });
+  });
+  for (const fallback of structuralFallbackTiles) {
+    if (kpiTiles.length >= 4) break;
+    kpiTiles.push(fallback);
+  }
+
+  const kpiGap = 4.5;
+  const kpiW = (contentW - kpiGap * 3) / 4; // ~64.875mm
+  const kpiInnerW = kpiW - 7.6;
+
+  const measuredKpis = kpiTiles.map((tile) => {
+    const labelBlock = fitCompleteDashBox(tile.label, kpiInnerW, 8.2, 7.2, 6.4, true, 0.43);
+    const valBlock = fitScaledOrWrap(tile.value, kpiInnerW, 14.0, 9.2, true, 0.42);
+    const ctxLines = wrapFull(tile.context, kpiInnerW, 6.5, false);
+    const ctxLh = Number((6.5 * 0.43).toFixed(2));
+    const h =
+      5.2 +
+      labelBlock.totalHeight +
+      2.2 +
+      valBlock.totalHeight +
+      1.8 +
+      ctxLines.length * ctxLh +
+      3.4;
+    return { tile, labelBlock, valBlock, ctxLines, ctxLh, h };
   });
 
-  kpis.forEach((kpi, idx) => {
+  const kpiH = Math.min(34, Math.max(24.5, ...measuredKpis.map((k) => k.h)));
+
+  measuredKpis.forEach((k, idx) => {
     const x = marginX + idx * (kpiW + kpiGap);
-    doc.setFillColor(255, 255, 255);
+    doc.setFillColor(CARD_WHITE[0], CARD_WHITE[1], CARD_WHITE[2]);
     doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
-    doc.setLineWidth(0.32);
-    doc.roundedRect(x, cursorY, kpiW, kpiH, 2.2, 2.2, 'FD');
+    doc.setLineWidth(0.3);
+    doc.roundedRect(x, cursorY, kpiW, kpiH, 2.0, 2.0, 'FD');
 
-    // Clean top color indicator bar
-    doc.setFillColor(kpi.accent[0], kpi.accent[1], kpi.accent[2]);
-    doc.rect(x + 2, cursorY, kpiW - 4, 1.3, 'F');
+    // Top color accent indicator bar
+    doc.setFillColor(k.tile.accent[0], k.tile.accent[1], k.tile.accent[2]);
+    doc.rect(x + 2.5, cursorY, kpiW - 5, 1.3, 'F');
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
-    doc.setTextColor(COLOR_MUTED[0], COLOR_MUTED[1], COLOR_MUTED[2]);
-    doc.text(truncateToWidth(doc, kpi.label, kpiW - 7), x + 3.8, cursorY + 6.3);
-
-    const valSize = kpi.value.length > 10 ? 11.2 : 14.8;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(valSize);
-    doc.setTextColor(COLOR_INK[0], COLOR_INK[1], COLOR_INK[2]);
-    doc.text(
-      truncateToWidth(doc, kpi.value, kpiW - 7),
-      x + 3.8,
-      cursorY + 14.2
-    );
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.9);
-    doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
-    doc.text(truncateToWidth(doc, kpi.sub, kpiW - 7), x + 3.8, cursorY + 19.6);
+    let ty = cursorY + 5.6;
+    ty = drawDashBlock(k.labelBlock, x + 3.8, ty, COLOR_MUTED, CARD_WHITE, true, 0.43) + 2.0;
+    ty = drawDashBlock(k.valBlock, x + 3.8, ty, COLOR_INK, CARD_WHITE, true, 0.42) + 1.0;
+    drawDashLines(k.ctxLines, x + 3.8, ty, 6.5, COLOR_SUBTLE, CARD_WHITE, false, 0.43);
   });
 
-  cursorY += kpiH + 5;
+  cursorY += kpiH + 4.5;
 
-  // Row 2: Left (Distribution Bar Chart + Honesty Note) | Right (Executive Synthesis)
-  const row2H = 59;
-  const leftColW = 124;
-  const colGap = 5;
-  const rightColW = contentW - leftColW - colGap;
-  const rightColX = marginX + leftColW + colGap;
+  // -------------------------------------------------------------------------
+  // ROW 2: LEFT (Theme, Objective & Context Synthesis) | RIGHT (Visual Bar Chart)
+  // -------------------------------------------------------------------------
+  const footerTopY = pageHeight - 12.5; // 197.5mm
+  const remainingVertical = footerTopY - 3.5 - cursorY; // ~134..143mm
+  const row2H = Math.min(64, Math.max(55, Math.round(remainingVertical * 0.45)));
+  const row3Gap = 4.5;
+  const row3H = remainingVertical - row2H - row3Gap;
 
-  // Left Panel: Distribution Chart
-  doc.setFillColor(255, 255, 255);
+  const leftOverviewW = 152;
+  const row2Gap = 4.5;
+  const rightChartW = contentW - leftOverviewW - row2Gap; // 116.5mm
+  const rightChartX = marginX + leftOverviewW + row2Gap;
+
+  // --- LEFT PANEL: Theme, Objective & Genre-Adapted Framing ---
+  doc.setFillColor(CARD_WHITE[0], CARD_WHITE[1], CARD_WHITE[2]);
   doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
-  doc.setLineWidth(0.32);
-  doc.roundedRect(marginX, cursorY, leftColW, row2H, 2.2, 2.2, 'FD');
+  doc.setLineWidth(0.3);
+  doc.roundedRect(marginX, cursorY, leftOverviewW, row2H, 2.0, 2.0, 'FD');
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-  const chartTitle =
-    determinations.length > 0
-      ? locale.dashboardChartClassification
-      : locale.dashboardChartBranches;
-  doc.text(
-    truncateToWidth(doc, chartTitle, leftColW - 9),
+  doc.setFillColor(theme.supportOnLight[0], theme.supportOnLight[1], theme.supportOnLight[2]);
+  doc.rect(marginX + 3.5, cursorY, 24, 1.2, 'F');
+
+  drawDashSingle(
+    dashStrings.overviewTitle,
     marginX + 4.5,
-    cursorY + 6.8
+    cursorY + 6.4,
+    8.3,
+    theme.supportOnLight,
+    CARD_WHITE,
+    true,
+    leftOverviewW - 9
   );
-
   doc.setDrawColor(238, 242, 246);
-  doc.setLineWidth(0.25);
-  doc.line(
-    marginX + 4.5,
-    cursorY + 9.2,
-    marginX + leftColW - 4.5,
-    cursorY + 9.2
+  doc.setLineWidth(0.24);
+  doc.line(marginX + 4.5, cursorY + 8.6, marginX + leftOverviewW - 4.5, cursorY + 8.6);
+
+  // Core Thesis Highlight Band inside Left Panel
+  const thesisText = editorial.coreThesis || editorial.qualifiedSummary;
+  const thesisBoxW = leftOverviewW - 14;
+  const thesisBlock = fitCompleteDashBox(thesisText, thesisBoxW, 15.5, 7.8, 6.8, true, 0.44);
+  const thesisBandY = cursorY + 10.6;
+  const thesisBandH = Math.max(10, thesisBlock.totalHeight + 4.2);
+
+  doc.setFillColor(theme.surface[0], theme.surface[1], theme.surface[2]);
+  doc.roundedRect(marginX + 4.5, thesisBandY, leftOverviewW - 9, thesisBandH, 1.4, 1.4, 'F');
+  doc.setFillColor(theme.accentOnLight[0], theme.accentOnLight[1], theme.accentOnLight[2]);
+  doc.rect(marginX + 4.5, thesisBandY, 1.6, thesisBandH, 'F');
+
+  drawDashBlock(
+    thesisBlock,
+    marginX + 8.2,
+    thesisBandY + 4.2,
+    theme.ink,
+    theme.surface,
+    true,
+    0.44
   );
 
-  type ChartBar = { label: string; count: number; color: RgbColor };
-  const bars: ChartBar[] = [];
+  // Genre-adapted 2×2 context grid below Core Thesis (NEVER shows "Vigência" on academic/TCC!)
+  const gridTopY = thesisBandY + thesisBandH + 3.4;
+  const gridAvailH = cursorY + row2H - 3.2 - gridTopY;
+  const contextItems = editorial.panoramaRows.slice(0, 4);
 
-  if (determinations.length > 0) {
+  if (contextItems.length > 0 && gridAvailH >= 14) {
+    const cellGapX = 5;
+    const cellGapY = 2.6;
+    const cellW = (leftOverviewW - 9 - cellGapX) / 2;
+    const rowsNeeded = contextItems.length > 2 ? 2 : 1;
+    const cellH = (gridAvailH - (rowsNeeded - 1) * cellGapY) / rowsNeeded;
+
+    contextItems.forEach((item, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const cx = marginX + 4.5 + col * (cellW + cellGapX);
+      const cy = gridTopY + row * (cellH + cellGapY);
+
+      drawDashSingle(
+        item.label,
+        cx,
+        cy + 2.8,
+        7.0,
+        theme.supportOnLight,
+        CARD_WHITE,
+        true,
+        cellW,
+        'left',
+        6.2
+      );
+      const valBlock = fitCompleteDashBox(
+        item.value,
+        cellW,
+        Math.max(6, cellH - 4.4),
+        7.2,
+        6.3,
+        false,
+        0.43
+      );
+      drawDashBlock(valBlock, cx, cy + 6.0, COLOR_BODY, CARD_WHITE, false, 0.43);
+    });
+  }
+
+  // --- RIGHT PANEL: Genre-Adapted Structural Bar Chart ---
+  doc.setFillColor(CARD_WHITE[0], CARD_WHITE[1], CARD_WHITE[2]);
+  doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(rightChartX, cursorY, rightChartW, row2H, 2.0, 2.0, 'FD');
+
+  doc.setFillColor(theme.accentOnLight[0], theme.accentOnLight[1], theme.accentOnLight[2]);
+  doc.rect(rightChartX + 3.5, cursorY, 24, 1.2, 'F');
+
+  drawDashSingle(
+    dashStrings.chartTitle,
+    rightChartX + 4.5,
+    cursorY + 6.4,
+    8.3,
+    theme.supportOnLight,
+    CARD_WHITE,
+    true,
+    rightChartW - 9
+  );
+  doc.setDrawColor(238, 242, 246);
+  doc.setLineWidth(0.24);
+  doc.line(rightChartX + 4.5, cursorY + 8.6, rightChartX + rightChartW - 4.5, cursorY + 8.6);
+
+  interface DashBarItem {
+    label: string;
+    count: number;
+    displayValue: string;
+    color: RgbColor;
+  }
+
+  const chartBars: DashBarItem[] = [];
+  if (editorial.isNormativeGenre && determinations.length > 0) {
     const counts = new Map<LegalClassification, number>();
     determinations.forEach((d) => {
       counts.set(d.classification, (counts.get(d.classification) ?? 0) + 1);
     });
+    const totalDets = determinations.length;
     Array.from(counts.entries())
       .sort((a, b) => b[1] - a[1])
       .slice(0, 5)
       .forEach(([cls, count]) => {
-        bars.push({
+        const pct = Math.round((count / totalDets) * 100);
+        chartBars.push({
           label: getLocalizedClassification(cls, lang),
           count,
+          displayValue: `${count} (${pct}%)`,
           color: getClassificationRgb(cls),
         });
       });
   } else {
-    mindMap.branches.slice(0, 5).forEach((b, idx) => {
-      bars.push({
-        label: b.title,
-        count: b.items.length,
-        color: ACCENT_PALETTE[idx % ACCENT_PALETTE.length],
+    // Non-normative structural distribution (academic/scientific/book/report — zero legal jargon)
+    const rawBars: Array<{ label: string; count: number; color: RgbColor }> = [
+      { label: dashStrings.kpiFindings, count: determinations.length, color: theme.supportOnLight },
+      { label: dashStrings.kpiPriorities, count: priorities.length, color: COLOR_COBALT },
+      {
+        label: isPt ? 'Indicadores Verificados' : isEs ? 'Indicadores Verificados' : 'Verified Metrics',
+        count: editorial.verifiedMetrics.length,
+        color: COLOR_EMERALD,
+      },
+      { label: dashStrings.kpiRisks, count: criticalCount, color: COLOR_AMBER },
+      { label: dashStrings.kpiActions, count: actionsList.length, color: theme.accentOnLight },
+    ].filter((b) => b.count > 0);
+
+    const totalSum = Math.max(1, rawBars.reduce((acc, b) => acc + b.count, 0));
+    rawBars.slice(0, 5).forEach((b) => {
+      const pct = Math.round((b.count / totalSum) * 100);
+      chartBars.push({
+        label: b.label,
+        count: b.count,
+        displayValue: `${b.count} (${pct}%)`,
+        color: b.color,
       });
     });
   }
 
-  const maxCount = Math.max(1, ...bars.map((b) => b.count));
-  const barTrackX = marginX + 44;
-  const barTrackW = leftColW - 58;
-  let barY = cursorY + 13.8;
+  const maxBarVal = Math.max(1, ...chartBars.map((b) => b.count));
+  const labelColW = 42;
+  const valColW = 19;
+  const barTrackX = rightChartX + 4.5 + labelColW + 2;
+  const barTrackW = rightChartW - 9 - labelColW - valColW - 4;
+  const chartIntegrityText =
+    verifiedMetrics.length === 0 ? locale.noMetricsInPdfNote : dashStrings.metricsIntegrityNote;
+  const noteLines = wrapFull(chartIntegrityText, rightChartW - 9, 6.4, false);
+  const noteLh = Number((6.4 * 0.44).toFixed(2));
+  const noteBlockH = noteLines.length * noteLh + 2.5;
+  const barsAvailH = row2H - 13.5 - noteBlockH;
+  const barStepY = Math.min(8.4, Math.max(6.4, barsAvailH / Math.max(1, chartBars.length)));
 
-  bars.forEach((bar) => {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(COLOR_BODY[0], COLOR_BODY[1], COLOR_BODY[2]);
-    doc.text(truncateToWidth(doc, bar.label, 38), marginX + 4.5, barY + 3.1);
+  let barY = cursorY + 12.2;
+  chartBars.forEach((bar) => {
+    drawDashSingle(
+      bar.label,
+      rightChartX + 4.5,
+      barY + 3.0,
+      7.1,
+      COLOR_BODY,
+      CARD_WHITE,
+      false,
+      labelColW,
+      'left',
+      6.1
+    );
 
     doc.setFillColor(241, 245, 249);
-    doc.roundedRect(barTrackX, barY, barTrackW, 4.4, 1.2, 1.2, 'F');
+    doc.roundedRect(barTrackX, barY, barTrackW, 4.1, 1.1, 1.1, 'F');
 
-    const fillW = Math.max(4, (bar.count / maxCount) * barTrackW);
+    const fillW = Math.max(3.5, (bar.count / maxBarVal) * barTrackW);
     doc.setFillColor(bar.color[0], bar.color[1], bar.color[2]);
-    doc.roundedRect(barTrackX, barY, fillW, 4.4, 1.2, 1.2, 'F');
+    doc.roundedRect(barTrackX, barY, fillW, 4.1, 1.1, 1.1, 'F');
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.6);
-    doc.setTextColor(COLOR_INK[0], COLOR_INK[1], COLOR_INK[2]);
-    doc.text(String(bar.count), marginX + leftColW - 4.5, barY + 3.2, {
-      align: 'right',
-    });
+    drawDashSingle(
+      bar.displayValue,
+      rightChartX + rightChartW - 4.5,
+      barY + 3.0,
+      7.0,
+      COLOR_INK,
+      CARD_WHITE,
+      true,
+      valColW,
+      'right',
+      6.0
+    );
 
-    barY += 7.5;
+    barY += barStepY;
   });
 
-  // Strict anti-hallucination disclosure when PDF has zero standalone numeric metrics
-  if (verifiedMetrics.length === 0) {
-    const noteLines = splitWrappedLines(
-      doc,
-      locale.noMetricsInPdfNote,
-      leftColW - 9,
-      6.6,
-      false,
-      2
-    );
-    drawLines(
-      doc,
-      noteLines,
-      marginX + 4.5,
-      cursorY + row2H - 6.8,
-      6.6,
-      COLOR_SUBTLE,
-      false,
-      0.44
-    );
-  } else {
-    const extraMetrics = verifiedMetrics
-      .slice(0, 2)
-      .map((m) => `${m.label}: ${m.value}`)
-      .join('  ·  ');
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.6);
-    doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
-    doc.text(
-      truncateToWidth(
-        doc,
-        `${locale.dashboardVerifiedMetricsTitle}: ${extraMetrics}`,
-        leftColW - 9
-      ),
-      marginX + 4.5,
-      cursorY + row2H - 3.6
-    );
-  }
-
-  // Right Panel: Executive Overview Snapshot
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
-  doc.setLineWidth(0.32);
-  doc.roundedRect(rightColX, cursorY, rightColW, row2H, 2.2, 2.2, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-  doc.text(
-    sanitizePdfExportText(locale.dashboardOverviewTitle),
-    rightColX + 4.5,
-    cursorY + 6.8
-  );
-
+  // Complete integrity note at bottom of chart card (ZERO "...")
+  const noteTopY = cursorY + row2H - noteBlockH + 0.8;
   doc.setDrawColor(238, 242, 246);
-  doc.line(
-    rightColX + 4.5,
-    cursorY + 9.2,
-    rightColX + rightColW - 4.5,
-    cursorY + 9.2
-  );
+  doc.setLineWidth(0.22);
+  doc.line(rightChartX + 4.5, noteTopY - 2.4, rightChartX + rightChartW - 4.5, noteTopY - 2.4);
+  drawDashLines(noteLines, rightChartX + 4.5, noteTopY, 6.4, COLOR_SUBTLE, CARD_WHITE, false, 0.44);
 
-  const ex = analysis.executiveSummary;
-  const overviewFields: [string, string][] = [
-    [
-      locale.dashboardOverviewLabels[0],
-      ex?.normObject || analysis.identification.qualifiedSummary,
-    ],
-    [
-      locale.dashboardOverviewLabels[1],
-      ex?.appliesTo || locale.defaultAsIndicated,
-    ],
-    [
-      locale.dashboardOverviewLabels[2],
-      ex?.whatEffectivelyChanges || ex?.purpose || locale.defaultAsIndicated,
-    ],
-    [
-      locale.dashboardOverviewLabels[3],
-      ex?.effectiveDate ||
-        analysis.deadlinesAndSystems?.effectiveStart ||
-        locale.defaultNoDeadline,
-    ],
-  ];
+  cursorY += row2H + row3Gap;
 
-  let ovY = cursorY + 14.3;
-  overviewFields.forEach(([lbl, val]) => {
-    if (ovY > cursorY + row2H - 5) return;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.3);
-    doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-    doc.text(sanitizePdfExportText(lbl), rightColX + 4.5, ovY);
+  // -------------------------------------------------------------------------
+  // ROW 3: 3-COLUMN ACTIONABLE EXECUTIVE BAND (Priorities | Risks | Actions)
+  // Every single block pre-measured — ZERO overflow, ZERO "..." truncation!
+  // -------------------------------------------------------------------------
+  const col3Gap = 4.5;
+  const col3W = (contentW - col3Gap * 2) / 3; // 88mm each
+  const col1X = marginX;
+  const col2X = marginX + col3W + col3Gap;
+  const col3X = marginX + (col3W + col3Gap) * 2;
+  const row3SafeBottomY = cursorY + row3H - 3.2;
 
-    const valLines = splitWrappedLines(doc, val, rightColW - 9, 7.5, false, 2);
-    ovY = drawLines(
-      doc,
-      valLines,
-      rightColX + 4.5,
-      ovY + 3.4,
-      7.5,
-      COLOR_BODY,
-      false,
-      0.45
-    );
-    ovY += 2.0;
-  });
+  const drawBottomPanelShell = (x: number, title: string, accent: RgbColor, bg: RgbColor = CARD_WHITE, border: RgbColor = COLOR_BORDER) => {
+    doc.setFillColor(bg[0], bg[1], bg[2]);
+    doc.setDrawColor(border[0], border[1], border[2]);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(x, cursorY, col3W, row3H, 2.0, 2.0, 'FD');
 
-  cursorY += row2H + 5;
+    doc.setFillColor(accent[0], accent[1], accent[2]);
+    doc.rect(x + 3.5, cursorY, 22, 1.2, 'F');
 
-  // Row 3: Left (Top Priorities & Action Plan) | Right (Critical Risks & Deadlines)
-  const row3H = pageHeight - 14.5 - cursorY;
+    drawDashSingle(title, x + 4.2, cursorY + 6.4, 8.1, accent, bg, true, col3W - 8.4, 'left', 7.0);
+    doc.setDrawColor(border[0], border[1], border[2]);
+    doc.setLineWidth(0.22);
+    doc.line(x + 4.2, cursorY + 8.6, x + col3W - 4.2, cursorY + 8.6);
+  };
 
-  // Left Panel: Top Priorities
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
-  doc.setLineWidth(0.32);
-  doc.roundedRect(marginX, cursorY, leftColW, row3H, 2.2, 2.2, 'FD');
+  // --- COLUMN 1: CLEAR PRIORITIES ---
+  drawBottomPanelShell(col1X, dashStrings.prioritiesTitle, theme.supportOnLight);
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-  doc.text(
-    sanitizePdfExportText(locale.dashboardPrioritiesTitle),
-    marginX + 4.5,
-    cursorY + 6.8
-  );
-  doc.setDrawColor(238, 242, 246);
-  doc.line(
-    marginX + 4.5,
-    cursorY + 9.2,
-    marginX + leftColW - 4.5,
-    cursorY + 9.2
-  );
-
-  let pY = cursorY + 14;
-  const topPriorities = priorities.slice(0, 4);
+  let pY = cursorY + 12.2;
+  const pInnerW = col3W - 8.4;
+  const topPriorities = priorities.slice(0, 3);
   if (topPriorities.length > 0) {
-    topPriorities.forEach((item) => {
-      if (pY > cursorY + row3H - 7) return;
-      const badgeColor: RgbColor =
+    topPriorities.forEach((item, idx) => {
+      const remH = row3SafeBottomY - pY;
+      if (remH < 13) return;
+
+      const rawBadgeColor: RgbColor =
         item.urgency === 'Alta'
           ? COLOR_CRIMSON
           : item.urgency === 'Média'
             ? COLOR_AMBER
-            : COLOR_COBALT;
-      const urgencyUpper = getLocalizedUrgency(item.urgency, lang).toUpperCase();
+            : theme.supportOnLight;
+      const badgeColor = ensureReadableTextColor(rawBadgeColor, CARD_WHITE, 4.5);
+      const urgencyText = getLocalizedUrgency(item.urgency, lang).toUpperCase();
+
+      // Pre-measure title, optional rationale, and FULL wrapped reference (NEVER truncated)
+      const refLines = wrapFull(`${locale.refShort} ${item.documentReference}`, pInnerW - 3, 6.4, true);
+      const refLh = Number((6.4 * 0.43).toFixed(2));
+      const refH = refLines.length * refLh;
+
+      const titleMaxH = Math.min(10.5, remH - refH - 5.2);
+      const titleBlock = fitCompleteDashBox(
+        item.whatIsPriority,
+        pInnerW - 3,
+        Math.max(5.5, titleMaxH),
+        7.5,
+        6.7,
+        true,
+        0.43
+      );
+
+      const whyRemH = Math.min(8.5, remH - (3.6 + titleBlock.totalHeight + refH + 4.2));
+      const whyBlock =
+        item.whyForProfile && whyRemH >= 5.2 && topPriorities.length <= 3
+          ? fitCompleteDashBox(item.whyForProfile, pInnerW - 3, whyRemH, 6.8, 6.2, false, 0.43)
+          : null;
+
+      const itemH =
+        3.6 +
+        titleBlock.totalHeight +
+        (whyBlock ? whyBlock.totalHeight + 0.8 : 0) +
+        refH +
+        2.2;
+
+      if (pY + itemH > row3SafeBottomY + 0.5) return;
+
+      if (idx > 0) {
+        doc.setDrawColor(238, 242, 246);
+        doc.setLineWidth(0.22);
+        doc.line(col1X + 4.2, pY - 2.2, col1X + col3W - 4.2, pY - 2.2);
+      }
 
       doc.setFillColor(badgeColor[0], badgeColor[1], badgeColor[2]);
-      doc.circle(marginX + 6.2, pY - 1.1, 1.15, 'F');
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.3);
-      doc.setTextColor(badgeColor[0], badgeColor[1], badgeColor[2]);
-      const prefix = `[${urgencyUpper}] `;
-      doc.text(sanitizePdfExportText(prefix), marginX + 9.2, pY);
-      const prefW = doc.getTextWidth(sanitizePdfExportText(prefix));
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.setTextColor(COLOR_INK[0], COLOR_INK[1], COLOR_INK[2]);
-      const firstLine = truncateToWidth(
-        doc,
-        item.whatIsPriority,
-        leftColW - 14 - prefW
+      doc.circle(col1X + 5.6, pY - 0.8, 1.0, 'F');
+      drawDashSingle(
+        `${String(idx + 1).padStart(2, '0')} · ${urgencyText}`,
+        col1X + 8.0,
+        pY,
+        6.7,
+        badgeColor,
+        CARD_WHITE,
+        true,
+        pInnerW - 4
       );
-      doc.text(firstLine, marginX + 9.2 + prefW, pY);
 
-      doc.setFontSize(6.9);
-      doc.setTextColor(COLOR_SUBTLE[0], COLOR_SUBTLE[1], COLOR_SUBTLE[2]);
-      doc.text(
-        truncateToWidth(
-          doc,
-          `${locale.refShort} ${item.documentReference}`,
-          leftColW - 14
-        ),
-        marginX + 9.2,
-        pY + 3.6
-      );
-      pY += 9.8;
+      let curPY = drawDashBlock(titleBlock, col1X + 7.2, pY + 3.4, COLOR_INK, CARD_WHITE, true, 0.43);
+      if (whyBlock) {
+        curPY =
+          drawDashBlock(whyBlock, col1X + 7.2, curPY + 0.5, COLOR_BODY, CARD_WHITE, false, 0.43) +
+          0.4;
+      }
+      curPY = drawDashLines(refLines, col1X + 7.2, curPY + 0.7, 6.4, COLOR_SUBTLE, CARD_WHITE, true, 0.43);
+      pY = curPY + 3.0;
     });
   } else {
-    const fallbackLines = splitWrappedLines(
-      doc,
-      locale.noPrioritiesNote,
-      leftColW - 9,
-      7.6
-    );
-    drawLines(doc, fallbackLines, marginX + 4.5, pY, 7.6, COLOR_MUTED);
+    const emptyBlock = fitCompleteDashBox(locale.noPrioritiesNote, pInnerW, 30, 7.5, 6.8, false, 0.45);
+    drawDashBlock(emptyBlock, col1X + 4.2, pY, COLOR_MUTED, CARD_WHITE, false, 0.45);
   }
 
-  // Right Panel: Risks, Deadlines & Systems
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
-  doc.setLineWidth(0.32);
-  doc.roundedRect(rightColX, cursorY, rightColW, row3H, 2.2, 2.2, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-  doc.text(
-    sanitizePdfExportText(locale.dashboardRisksTitle),
-    rightColX + 4.5,
-    cursorY + 6.8
-  );
-  doc.setDrawColor(238, 242, 246);
-  doc.line(
-    rightColX + 4.5,
-    cursorY + 9.2,
-    rightColX + rightColW - 4.5,
-    cursorY + 9.2
+  // --- COLUMN 2: CRITICAL POINTS, LIMITATIONS & CAUTIONS ---
+  drawBottomPanelShell(
+    col2X,
+    dashStrings.risksTitle,
+    theme.alertHeading,
+    theme.alertSurface,
+    theme.alertBorder
   );
 
-  let rY = cursorY + 14;
-  const alertEntries: { tag: string; text: string; color: RgbColor }[] = [];
-
-  (analysis.criticalRisks ?? []).slice(0, 2).forEach((risk) => {
-    alertEntries.push({
-      tag: `${locale.tagAlert} · ${clampSentence(risk.provision, 24)}`,
-      text: clampSentence(risk.riskIdentified, 110),
-      color: COLOR_CRIMSON,
+  const riskItems: Array<{ kicker: string; body: string; mitigation: string }> = [];
+  editorial.criticalRisks.slice(0, 3).forEach((r) => {
+    riskItems.push({
+      kicker: r.provision,
+      body: r.riskIdentified,
+      mitigation: r.recommendedAction,
     });
   });
-
-  (analysis.deadlinesAndSystems?.expressDeadlines ?? []).slice(0, 2).forEach((d) => {
-    alertEntries.push({
-      tag: `${locale.tagDeadline} · ${clampSentence(d.deadline, 28)}`,
-      text: clampSentence(d.item, 110),
-      color: COLOR_AMBER,
-    });
-  });
-
-  if (alertEntries.length < 3) {
-    (analysis.implementationChecklist ?? [])
-      .slice(0, 3 - alertEntries.length)
-      .forEach((c) => {
-        alertEntries.push({
-          tag: `${locale.tagAction} · ${getLocalizedTemporality(c.temporality, lang)}`,
-          text: clampSentence(c.action, 110),
-          color: COLOR_EMERALD,
-        });
+  if (riskItems.length < 3) {
+    editorial.attentionAndGaps.slice(0, 3 - riskItems.length).forEach((g) => {
+      riskItems.push({
+        kicker: [g.topic, g.documentReference].filter(Boolean).join(' · '),
+        body: g.detail,
+        mitigation: '',
       });
-  }
-
-  if (alertEntries.length === 0) {
-    const emptyLines = splitWrappedLines(
-      doc,
-      locale.checkOriginalConditionsNote,
-      rightColW - 9,
-      7.5
-    );
-    drawLines(doc, emptyLines, rightColX + 4.5, rY, 7.5, COLOR_MUTED);
-  } else {
-    alertEntries.slice(0, 4).forEach((entry) => {
-      if (rY > cursorY + row3H - 7) return;
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.1);
-      doc.setTextColor(entry.color[0], entry.color[1], entry.color[2]);
-      doc.text(
-        truncateToWidth(doc, entry.tag, rightColW - 9),
-        rightColX + 4.5,
-        rY
-      );
-
-      const txtLines = splitWrappedLines(
-        doc,
-        entry.text,
-        rightColW - 9,
-        7.5,
-        false,
-        1
-      );
-      rY = drawLines(
-        doc,
-        txtLines,
-        rightColX + 4.5,
-        rY + 3.5,
-        7.5,
-        COLOR_BODY,
-        false,
-        0.45
-      );
-      rY += 2.6;
     });
   }
 
-  drawStandardFooter(doc, marginX, locale.dashboardTitle, locale, includeBrand);
+  let rY = cursorY + 12.2;
+  const rInnerW = col3W - 8.4;
+  if (riskItems.length > 0) {
+    const maxRiskBodyH = riskItems.length <= 2 ? 16 : 11.5;
+    riskItems.slice(0, 3).forEach((entry, idx) => {
+      const remH = row3SafeBottomY - rY;
+      if (remH < 12) return;
+
+      const kickerLines = wrapFull(entry.kicker, rInnerW, 6.8, true);
+      const kickerLh = Number((6.8 * 0.43).toFixed(2));
+      const kickerH = kickerLines.length * kickerLh;
+
+      const bodyBudget = Math.min(maxRiskBodyH, remH - kickerH - 2.5);
+      if (bodyBudget < 5.2) return;
+
+      const bodyBlock = fitCompleteDashBox(
+        entry.body,
+        rInnerW,
+        entry.mitigation ? bodyBudget * 0.65 : bodyBudget,
+        7.3,
+        6.5,
+        false,
+        0.44
+      );
+
+      const mitStartOffset = kickerH + 0.8 + bodyBlock.totalHeight + 0.8;
+      const mitRemH = Math.min(8.2, remH - mitStartOffset - 1.5);
+      const mitBlock =
+        entry.mitigation && mitRemH >= 5.0
+          ? fitCompleteDashBox(
+              `${locale.slide6ActionPrefix}: ${entry.mitigation}`,
+              rInnerW,
+              mitRemH,
+              6.7,
+              6.2,
+              true,
+              0.43
+            )
+          : null;
+
+      const totalBlockH =
+        kickerH +
+        0.8 +
+        bodyBlock.totalHeight +
+        (mitBlock ? 0.8 + mitBlock.totalHeight : 0);
+
+      if (rY + totalBlockH > row3SafeBottomY + 0.5) return;
+
+      if (idx > 0) {
+        doc.setDrawColor(theme.alertBorder[0], theme.alertBorder[1], theme.alertBorder[2]);
+        doc.setLineWidth(0.22);
+        doc.line(col2X + 4.2, rY - 2.2, col2X + col3W - 4.2, rY - 2.2);
+      }
+
+      const afterKickerY = drawDashLines(
+        kickerLines,
+        col2X + 4.2,
+        rY,
+        6.8,
+        theme.alertHeading,
+        theme.alertSurface,
+        true,
+        0.43
+      );
+      const afterBodyY = drawDashBlock(
+        bodyBlock,
+        col2X + 4.2,
+        afterKickerY + 0.8,
+        COLOR_INK,
+        theme.alertSurface,
+        false,
+        0.44
+      );
+      if (mitBlock) {
+        const afterMitY = drawDashBlock(
+          mitBlock,
+          col2X + 4.2,
+          afterBodyY + 0.8,
+          theme.alertHeading,
+          theme.alertSurface,
+          true,
+          0.43
+        );
+        rY = afterMitY + 3.4;
+      } else {
+        rY = afterBodyY + 3.4;
+      }
+    });
+  } else {
+    const emptyRiskBlock = fitCompleteDashBox(
+      locale.checkOriginalConditionsNote,
+      rInnerW,
+      30,
+      7.4,
+      6.7,
+      false,
+      0.45
+    );
+    drawDashBlock(emptyRiskBlock, col2X + 4.2, rY, COLOR_MUTED, theme.alertSurface, false, 0.45);
+  }
+
+  // --- COLUMN 3: PRACTICAL ACTIONS & NEXT STEPS ---
+  drawBottomPanelShell(col3X, dashStrings.actionsTitle, COLOR_EMERALD);
+
+  let aY = cursorY + 12.2;
+  const aInnerW = col3W - 8.4;
+  if (actionsList.length > 0) {
+    actionsList.slice(0, 4).forEach((act, idx) => {
+      const remH = row3SafeBottomY - aY;
+      if (remH < 11) return;
+
+      const metaLines = act.meta ? wrapFull(act.meta, aInnerW - 7.5, 6.4, false) : [];
+      const metaLh = Number((6.4 * 0.43).toFixed(2));
+      const metaH = metaLines.length * metaLh;
+
+      const actBudget = Math.min(11.5, remH - metaH - 2.5);
+      if (actBudget < 5.0) return;
+
+      const actBlock = fitCompleteDashBox(
+        act.action,
+        aInnerW - 7.5,
+        actBudget,
+        7.4,
+        6.6,
+        true,
+        0.44
+      );
+      const totalActH = Math.max(8, actBlock.totalHeight + (metaH > 0 ? 0.8 + metaH : 0));
+      if (aY + totalActH > row3SafeBottomY + 0.5) return;
+
+      if (idx > 0) {
+        doc.setDrawColor(238, 242, 246);
+        doc.setLineWidth(0.22);
+        doc.line(col3X + 4.2, aY - 2.2, col3X + col3W - 4.2, aY - 2.2);
+      }
+
+      doc.setFillColor(COLOR_EMERALD[0], COLOR_EMERALD[1], COLOR_EMERALD[2]);
+      doc.circle(col3X + 6.8, aY + 0.6, 2.3, 'F');
+      drawDashSingle(
+        String(idx + 1),
+        col3X + 6.8,
+        aY + 1.5,
+        6.5,
+        [255, 255, 255],
+        COLOR_EMERALD,
+        true,
+        undefined,
+        'center'
+      );
+
+      const afterActY = drawDashBlock(
+        actBlock,
+        col3X + 11.2,
+        aY + 1.2,
+        COLOR_INK,
+        CARD_WHITE,
+        true,
+        0.44
+      );
+      if (metaLines.length > 0) {
+        const afterMetaY = drawDashLines(
+          metaLines,
+          col3X + 11.2,
+          afterActY + 0.7,
+          6.4,
+          COLOR_SUBTLE,
+          CARD_WHITE,
+          false,
+          0.43
+        );
+        aY = afterMetaY + 3.0;
+      } else {
+        aY = afterActY + 3.0;
+      }
+    });
+  } else {
+    const emptyActBlock = fitCompleteDashBox(
+      editorial.applicationSynthesis || locale.checkOriginalConditionsNote,
+      aInnerW,
+      36,
+      7.4,
+      6.7,
+      false,
+      0.45
+    );
+    drawDashBlock(emptyActBlock, col3X + 4.2, aY, COLOR_MUTED, CARD_WHITE, false, 0.45);
+  }
+
+  // -------------------------------------------------------------------------
+  // STANDARDIZED EXECUTIVE DASHBOARD FOOTER
+  // -------------------------------------------------------------------------
+  const totalPages = doc.getNumberOfPages();
+  for (let page = 1; page <= totalPages; page++) {
+    doc.setPage(page);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.line(marginX, pageHeight - 11.2, pageWidth - marginX, pageHeight - 11.2);
+
+    if (includeBrand) {
+      drawDashSingle(
+        SUMMARY_BRAND_SIGNATURE,
+        marginX,
+        pageHeight - 6.4,
+        7.5,
+        COLOR_MUTED,
+        CANVAS_BG,
+        false
+      );
+    }
+
+    drawDashSingle(
+      `${locale.dashboardTitle} · ${locale.pageOf(page, totalPages)}`,
+      pageWidth - marginX,
+      pageHeight - 6.4,
+      7.5,
+      theme.supportOnLight,
+      CANVAS_BG,
+      true,
+      undefined,
+      'right'
+    );
+  }
+
   return doc;
 }
 
