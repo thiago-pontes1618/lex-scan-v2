@@ -691,14 +691,17 @@ export default function App() {
 
             setErrorInfo({
               stage: 'rede',
-              stageLabel: 'Envio do PDF e conexão com o servidor',
-              message: `Não foi possível concluir a conexão com o servidor para enviar o PDF após ${MAX_TRANSIENT_RETRIES} novas tentativas automáticas. Seu arquivo PDF, modo, idioma e foco opcional foram mantidos — tente novamente em instantes.`,
+              stageLabel: 'Oscilação temporária de conexão',
+              message: `Não foi possível concluir a comunicação com o servidor após ${MAX_TRANSIENT_RETRIES} tentativas automáticas. Seu arquivo PDF, modo de leitura, idioma, formatos e foco opcional foram preservados — aguarde alguns instantes e clique em "Tentar novamente".`,
               technicalDetail: [
                 networkErr instanceof Error
                   ? `${networkErr.name}: ${networkErr.message}`
-                  : 'Falha de rede na requisição.',
-                `Tentativas realizadas: ${totalAttempts} (1 inicial + ${MAX_TRANSIENT_RETRIES} automáticas · intervalos 2s, 4s e 6s)`,
+                  : 'Falha temporária de rede na requisição.',
+                `Tentativas: ${totalAttempts} (espera progressiva 2s, 4s e 6s)`,
               ].join(' · '),
+              retryable: true,
+              errorCategory: 'network',
+              suggestedWaitSeconds: 10,
             });
             setActiveRecordId(null);
             return;
@@ -750,19 +753,21 @@ export default function App() {
           setErrorInfo({
             stage: startingServer ? 'rede' : 'processamento_resposta',
             stageLabel: startingServer
-              ? 'Inicialização do servidor do ambiente'
-              : 'Resposta HTML temporária do servidor',
+              ? 'Servidor em inicialização temporária'
+              : 'Instabilidade temporária do servidor',
             message: startingServer
-              ? `O servidor do ambiente continuou iniciando/reiniciando mesmo após ${MAX_TRANSIENT_RETRIES} novas tentativas automáticas. Aguarde alguns instantes e clique novamente em iniciar scan.`
-              : `O servidor retornou uma página HTML temporária em vez da análise em JSON mesmo após ${MAX_TRANSIENT_RETRIES} novas tentativas automáticas. Aguarde alguns instantes e tente novamente.`,
+              ? `O servidor ainda está concluindo a inicialização após ${MAX_TRANSIENT_RETRIES} tentativas automáticas. Seu arquivo PDF e todas as configurações continuam salvos — aguarde alguns instantes e clique em "Tentar novamente".`
+              : `O servidor retornou uma resposta temporária inesperada após ${MAX_TRANSIENT_RETRIES} tentativas automáticas. Seu arquivo PDF e configurações continuam salvos — aguarde alguns instantes e tente novamente.`,
             technicalDetail: [
               `HTTP ${uploadResult.status} (${contentType})`,
               cacheControl ? `Cache-Control: ${cacheControl}` : '',
-              `Tentativas realizadas: ${totalAttempts} (1 inicial + ${MAX_TRANSIENT_RETRIES} automáticas)`,
-              `Trecho: ${bodySnippet || '(resposta HTML)'}`,
+              `Tentativas: ${totalAttempts}`,
             ]
               .filter(Boolean)
               .join(' · '),
+            retryable: true,
+            errorCategory: 'server',
+            suggestedWaitSeconds: 10,
           });
           setActiveRecordId(null);
           return;
@@ -780,6 +785,9 @@ export default function App() {
           stage?: AnalysisErrorInfo['stage'];
           stageLabel?: string;
           technicalDetail?: string;
+          retryable?: boolean;
+          errorCategory?: AnalysisErrorInfo['errorCategory'];
+          suggestedWaitSeconds?: number;
         };
         let payload: AnalyzeApiResponse | null = null;
         let jsonParseErrorDetail: string | null = null;
@@ -841,57 +849,97 @@ export default function App() {
           const combinedErrorText = `${payload?.error ?? ''} ${payload?.technicalDetail ?? ''} ${bodySnippet}`;
           const isQuotaResponse =
             uploadResult.status === 429 ||
+            payload?.errorCategory === 'rate_limit' ||
+            payload?.errorCategory === 'daily_quota' ||
             /RESOURCE_EXHAUSTED|quota/i.test(combinedErrorText);
           const isDailyQuotaResponse =
-            isQuotaResponse &&
-            /per.?day|PerDay|daily|free_tier_requests|limit:\s*0|diári/i.test(
-              combinedErrorText
-            );
+            payload?.errorCategory === 'daily_quota' ||
+            (isQuotaResponse &&
+              /per.?day|PerDay|daily|free_tier_requests|limit:\s*0|diári/i.test(
+                combinedErrorText
+              ));
+          const isHighDemandResponse =
+            uploadResult.status === 503 ||
+            payload?.errorCategory === 'high_demand' ||
+            /\bUNAVAILABLE\b|high demand|alta demanda/i.test(combinedErrorText);
 
           const fallbackStage: AnalysisErrorInfo['stage'] =
             payload?.stage ??
-            (isQuotaResponse || uploadResult.status >= 500
+            (isQuotaResponse || isHighDemandResponse || uploadResult.status >= 500
               ? 'chamada_gemini'
               : 'rede');
           const fallbackLabel = isDailyQuotaResponse
-            ? 'Limite diário de cota da API do Gemini'
+            ? 'Limite diário de uso atingido'
             : (payload?.stageLabel ??
-              (isQuotaResponse
-                ? 'Limite de cota da API do Gemini'
-                : uploadResult.status === 413
-                  ? 'Envio do arquivo PDF'
-                  : uploadResult.status === 504 || uploadResult.status === 502
-                    ? 'Tempo de resposta do servidor / Gemini'
-                    : uploadResult.status === 404
-                      ? 'Rota da API no servidor'
-                      : 'Processamento da análise'));
+              (isHighDemandResponse
+                ? 'Alta demanda temporária no serviço de IA'
+                : isQuotaResponse
+                  ? 'Pico temporário de requisições'
+                  : uploadResult.status === 413
+                    ? 'Envio do arquivo PDF'
+                    : uploadResult.status === 504 || uploadResult.status === 502
+                      ? 'Tempo de resposta do serviço de IA'
+                      : uploadResult.status === 404
+                        ? 'Rota da API no servidor'
+                        : 'Processamento da análise'));
           const fallbackMessage = isDailyQuotaResponse
             ? payload?.error && /cota|limite/i.test(payload.error)
               ? payload.error
-              : 'A cota diária de requisições da API do Gemini foi atingida no momento. Aguarde a reposição da cota ou reveja o plano e os limites do projeto no Google AI Studio.'
+              : 'A cota diária de requisições da API do Gemini foi atingida no momento. Aguarde a reposição da cota ou revise os limites do projeto no Google AI Studio. Seu arquivo e seleções foram mantidos.'
             : (payload?.error ??
-              (isQuotaResponse
-                ? 'O limite de requisições da API do Gemini foi atingido no momento. Aguarde a reposição da cota ou reveja o plano e os limites do projeto no Google AI Studio.'
-                : uploadResult.status === 413
-                  ? `O arquivo PDF ultrapassou o limite máximo de ${MAX_PDF_SIZE_LABEL} aceito pelo servidor.`
-                  : uploadResult.status === 504
-                    ? 'O tempo limite da requisição foi atingido enquanto o PDF era processado. Tente novamente em instantes.'
-                    : `Falha na comunicação com o servidor (HTTP ${uploadResult.status}) ao analisar o PDF.`));
+              (isHighDemandResponse
+                ? 'Os modelos de IA estão passando por um pico momentâneo de alta demanda. Seu arquivo PDF, modo de leitura, idioma e formatos continuam salvos — aguarde alguns instantes e clique em "Tentar novamente".'
+                : isQuotaResponse
+                  ? 'O serviço de IA atingiu momentaneamente o limite de requisições por minuto. Suas seleções e arquivo foram mantidos — aguarde cerca de 30 segundos e tente novamente.'
+                  : uploadResult.status === 413
+                    ? `O arquivo PDF ultrapassou o limite máximo de ${MAX_PDF_SIZE_LABEL} aceito pelo servidor.`
+                    : uploadResult.status === 504
+                      ? 'O tempo limite da requisição foi atingido enquanto o PDF era processado. Seu arquivo e configurações foram preservados — tente novamente em instantes.'
+                      : `Não foi possível concluir a análise neste momento (HTTP ${uploadResult.status}). Seu arquivo e configurações continuam salvos — tente novamente em instantes.`));
           const technicalDetail =
             payload?.technicalDetail ??
             [
               `HTTP ${uploadResult.status} ${uploadResult.statusText}`.trim(),
-              `Content-Type: ${contentType}`,
-              bodySnippet ? `Trecho: ${bodySnippet}` : '',
+              `Tipo: ${contentType}`,
             ]
               .filter(Boolean)
               .join(' · ');
+
+          const resolvedErrorCategory: AnalysisErrorInfo['errorCategory'] =
+            payload?.errorCategory ??
+            (isDailyQuotaResponse
+              ? 'daily_quota'
+              : isQuotaResponse
+                ? 'rate_limit'
+                : isHighDemandResponse
+                  ? 'high_demand'
+                  : uploadResult.status === 504
+                    ? 'timeout'
+                    : uploadResult.status === 401 || uploadResult.status === 403
+                      ? 'auth'
+                      : uploadResult.status === 400 || uploadResult.status === 413
+                        ? 'invalid_pdf'
+                        : 'server');
+
+          const resolvedRetryable =
+            typeof payload?.retryable === 'boolean'
+              ? payload.retryable
+              : isHighDemandResponse ||
+                (isQuotaResponse && !isDailyQuotaResponse) ||
+                uploadResult.status === 502 ||
+                uploadResult.status === 504 ||
+                uploadResult.status >= 500;
 
           setErrorInfo({
             stage: fallbackStage,
             stageLabel: fallbackLabel,
             message: fallbackMessage,
             technicalDetail,
+            retryable: resolvedRetryable,
+            errorCategory: resolvedErrorCategory,
+            suggestedWaitSeconds:
+              payload?.suggestedWaitSeconds ??
+              (isHighDemandResponse ? 15 : isQuotaResponse && !isDailyQuotaResponse ? 30 : undefined),
           });
           setActiveRecordId(null);
           return;

@@ -5,6 +5,7 @@ import {
   BookOpen,
   Check,
   ChevronDown,
+  Clock,
   FileDown,
   FileSearch,
   FileText,
@@ -15,6 +16,7 @@ import {
   MessageSquare,
   Network,
   Presentation,
+  RotateCw,
   Scale,
   X,
 } from 'lucide-react';
@@ -631,27 +633,106 @@ export function UploadWorkspace({
 
         {/* Action Row */}
         <section className="p-6 sm:px-8 sm:py-6 space-y-4">
-          {displayError && (
-            <div
-              role="alert"
-              className="lex-swap-enter flex items-start gap-3 rounded-lg border border-rose-300 bg-rose-50 px-4 py-3.5 text-xs leading-relaxed text-rose-900 dark:border-rose-500/40 dark:bg-rose-950/35 dark:text-rose-100"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
-              <div className="min-w-0 space-y-1">
-                <p className="font-semibold text-rose-950 dark:text-rose-200">
-                  Falha na etapa: {displayError.stageLabel}
-                </p>
-                <p className="text-rose-800 dark:text-rose-100/95">
-                  {displayError.message}
-                </p>
-                {displayError.technicalDetail && (
-                  <p className="font-mono text-[11px] text-rose-700 dark:text-rose-300/80 break-words">
-                    Detalhe técnico: {displayError.technicalDetail}
-                  </p>
-                )}
+          {displayError && (() => {
+            const isTemporaryNotice =
+              Boolean(displayError.retryable) ||
+              displayError.errorCategory === 'high_demand' ||
+              displayError.errorCategory === 'rate_limit' ||
+              displayError.errorCategory === 'timeout';
+            const canRetryDirectly =
+              Boolean(displayError.retryable) &&
+              Boolean(selectedFile) &&
+              !isLoading &&
+              selectedFormats.length > 0;
+
+            return (
+              <div
+                role="alert"
+                className={`lex-swap-enter rounded-lg border px-4 py-3.5 text-xs leading-relaxed ${
+                  isTemporaryNotice
+                    ? 'border-amber-300/90 bg-amber-50/90 text-amber-950 dark:border-amber-500/35 dark:bg-amber-950/30 dark:text-amber-100'
+                    : 'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-500/40 dark:bg-rose-950/35 dark:text-rose-100'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  {isTemporaryNotice ? (
+                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  ) : (
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="space-y-1">
+                      <p
+                        className={`font-semibold ${
+                          isTemporaryNotice
+                            ? 'text-amber-950 dark:text-amber-200'
+                            : 'text-rose-950 dark:text-rose-200'
+                        }`}
+                      >
+                        {isTemporaryNotice
+                          ? displayError.stageLabel
+                          : `Falha na etapa: ${displayError.stageLabel}`}
+                      </p>
+                      <p
+                        className={
+                          isTemporaryNotice
+                            ? 'text-amber-900/95 dark:text-amber-100/90'
+                            : 'text-rose-800 dark:text-rose-100/95'
+                        }
+                      >
+                        {displayError.message}
+                      </p>
+                    </div>
+
+                    {canRetryDirectly && (
+                      <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={handleStartAnalysis}
+                          className={`lex-interactive inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            isTemporaryNotice
+                              ? 'border-amber-400/80 bg-white text-amber-950 hover:bg-amber-100/80 dark:border-amber-500/45 dark:bg-amber-950/60 dark:text-amber-100 dark:hover:bg-amber-900/60'
+                              : 'border-rose-300 bg-white text-rose-900 hover:bg-rose-100/80 dark:border-rose-500/45 dark:bg-rose-950/60 dark:text-rose-100 dark:hover:bg-rose-900/60'
+                          }`}
+                        >
+                          <RotateCw className="h-3.5 w-3.5 shrink-0" />
+                          <span>Tentar novamente</span>
+                        </button>
+                        {displayError.suggestedWaitSeconds && (
+                          <span className="text-[11px] text-amber-800/85 dark:text-amber-200/75">
+                            Sugestão: aguarde cerca de {displayError.suggestedWaitSeconds}s antes de reenviar.
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {displayError.technicalDetail && (
+                      <details className="group pt-0.5">
+                        <summary
+                          className={`cursor-pointer select-none text-[11px] font-medium underline-offset-2 hover:underline ${
+                            isTemporaryNotice
+                              ? 'text-amber-800/90 dark:text-amber-300/85'
+                              : 'text-rose-700/90 dark:text-rose-300/85'
+                          }`}
+                        >
+                          Detalhes técnicos
+                        </summary>
+                        <p
+                          className={`mt-1.5 rounded border px-2.5 py-2 font-mono text-[11px] leading-relaxed break-words ${
+                            isTemporaryNotice
+                              ? 'border-amber-200/90 bg-white/75 text-amber-900 dark:border-amber-500/25 dark:bg-slate-950/50 dark:text-amber-200/90'
+                              : 'border-rose-200/90 bg-white/75 text-rose-800 dark:border-rose-500/25 dark:bg-slate-950/50 dark:text-rose-200/90'
+                          }`}
+                        >
+                          {displayError.technicalDetail}
+                        </p>
+                      </details>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-400 tabular-nums">

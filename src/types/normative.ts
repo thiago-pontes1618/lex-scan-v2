@@ -461,6 +461,16 @@ export interface SavedAnalysisRecord {
   completedActions: number[];
 }
 
+export type AnalysisErrorCategory =
+  | 'high_demand'
+  | 'rate_limit'
+  | 'daily_quota'
+  | 'timeout'
+  | 'auth'
+  | 'invalid_pdf'
+  | 'network'
+  | 'server';
+
 export interface AnalysisErrorInfo {
   stage:
     | 'leitura_pdf'
@@ -472,4 +482,7 @@ export interface AnalysisErrorInfo {
   stageLabel: string;
   message: string;
   technicalDetail?: string;
+  retryable?: boolean;
+  errorCategory?: AnalysisErrorCategory;
+  suggestedWaitSeconds?: number;
 }

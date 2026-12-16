@@ -5,10 +5,20 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import {
   GoogleGenAI,
-  ThinkingLevel,
   Type,
   type GenerateContentResponse,
 } from '@google/genai';
+import {
+  RESILIENCE_CONFIG,
+  classifyAndFormatGeminiFailure,
+  executeGeminiFailover,
+  executeWithTransientRetry,
+  isDailyQuotaError,
+  isHighDemandError,
+  isQuotaExhaustedError,
+  type AttemptSummaryRecord,
+  type ModelAttemptPlan,
+} from './serverResilience.ts';
 import {
   APP_PRODUCT_NAME,
   APP_SIGNATURE,
@@ -871,12 +881,6 @@ function extractCleanErrorMessage(error: unknown): string {
   return raw || 'Erro desconhecido na API do Gemini.';
 }
 
-const MODEL_COOLDOWN_503_MS = 15 * 1000; // Short 15s cooldown on transient 503 spikes so recovery is immediate
-const MODEL_COOLDOWN_429_MS = 45 * 1000; // Short 45s cooldown on non-daily per-minute 429 rate limits
-const MODEL_COOLDOWN_404_MS = 10 * 60 * 1000; // 10 min cooldown when model is unavailable for this key
-const GEMINI_ATTEMPT_TIMEOUT_MS = 65 * 1000; // Standard per-attempt timeout for typical PDFs
-const GEMINI_LARGE_PDF_ATTEMPT_TIMEOUT_MS = 90 * 1000; // Extended per-attempt timeout for books/articles or large PDFs
-const GEMINI_TOTAL_BUDGET_MS = 120 * 1000; // Wall-clock cap across candidates (well inside 180s Express requestTimeout)
 const LARGE_PDF_TIMEOUT_THRESHOLD_BYTES = 5 * 1024 * 1024; // 5 MB
 const modelCooldownUntil = new Map<string, number>();
 
@@ -906,32 +910,7 @@ interface GeminiFailoverResult {
   modelUsed: string;
   modeUsed: 'structured_json' | 'unconstrained_fallback';
   attemptLog: string[];
-}
-
-function isQuotaExhaustedDetail(status: number | undefined, detail: string): boolean {
-  return status === 429 || /RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(detail);
-}
-
-function isDailyQuotaDetail(detail: string): boolean {
-  return /per.?day|PerDay|requests.?per.?day|\bRPD\b|daily|free.?tier|limit:\s*0|exceeded your current quota/i.test(detail);
-}
-
-function isModelCoolingDown(model: string): boolean {
-  const until = modelCooldownUntil.get(model) ?? 0;
-  return Date.now() < until;
-}
-
-function setModelCooldown(
-  model: string,
-  status: number | undefined
-): void {
-  if (status === 404) {
-    modelCooldownUntil.set(model, Date.now() + MODEL_COOLDOWN_404_MS);
-  } else if (status === 429) {
-    modelCooldownUntil.set(model, Date.now() + MODEL_COOLDOWN_429_MS);
-  } else if (status === 503) {
-    modelCooldownUntil.set(model, Date.now() + MODEL_COOLDOWN_503_MS);
-  }
+  attemptSummaries: AttemptSummaryRecord[];
 }
 
 type PdfContentPart =
@@ -945,49 +924,6 @@ async function callGeminiWithFailover(
   promptText: string,
   options?: { isLargeOrComplexPdf?: boolean }
 ): Promise<GeminiFailoverResult> {
-  interface AttemptPlan {
-    model: string;
-    thinkingLevel?: ThinkingLevel;
-    retries: number;
-    useSchema: boolean;
-  }
-
-  const startedAt = Date.now();
-  const attemptLog: string[] = [];
-  const skipInUnconstrained = new Set<string>();
-  let lastError: unknown;
-  let quotaError: { err: unknown; detail: string; isDaily: boolean } | null = null;
-  let lastEmptyResponse: {
-    response: GenerateContentResponse;
-    modelUsed: string;
-    modeUsed: 'structured_json' | 'unconstrained_fallback';
-  } | null = null;
-
-  // Tier 1: Structured JSON schema — primary (gemini-4-hydrogen) + fallback (gemini-3.5-flash-lite)
-  const structuredCandidates: AttemptPlan[] = [
-    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.MEDIUM, retries: 1, useSchema: true },
-    { model: 'gemini-3.5-flash-lite', retries: 2, useSchema: true },
-  ];
-
-  // Prioritize non-cooling models first (transient 503/404 cooldowns only)
-  const orderedStructured: AttemptPlan[] = [
-    ...structuredCandidates.filter((c) => !isModelCoolingDown(c.model)),
-    ...structuredCandidates.filter((c) => isModelCoolingDown(c.model)),
-  ];
-
-  // Tier 2: Contingency without rigid JSON schema — only used if Tier 1 returned empty/incomplete JSON or 400 schema rejection
-  const unconstrainedCandidates: AttemptPlan[] = [
-    { model: 'gemini-3.5-flash-lite', retries: 1, useSchema: false },
-    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, retries: 1, useSchema: false },
-  ];
-
-  const orderedUnconstrained: AttemptPlan[] = [
-    ...unconstrainedCandidates.filter((c) => !isModelCoolingDown(c.model)),
-    ...unconstrainedCandidates.filter((c) => isModelCoolingDown(c.model)),
-  ];
-
-  const allPlans: AttemptPlan[] = [...orderedStructured, ...orderedUnconstrained];
-
   const unconstrainedPromptSuffix = `\n\nFORMATO DE SAÍDA (CONTINGÊNCIA): Retorne EXCLUSIVAMENTE um único objeto JSON válido (sem markdown nem texto fora do JSON e sem LaTeX), com 100% dos valores redigidos no idioma de saída escolhido, seguindo exatamente esta estrutura de chaves:
 {
   "isNormative": true,
@@ -1064,228 +1000,82 @@ async function callGeminiWithFailover(
   "whatsappMessage": "mensagem pronta com linhas em branco entre blocos, bullets e emojis objetivos (📌, ⚖️, 📚, 🎯, 🗓️, ⚠️, 📱), sem LaTeX nem markdown bruto, com Lex Scan, modo de leitura, identificação do documento, pontos essenciais com referência principal limpa, aviso de que a análise completa (Resumo e Mapa Mental em PDF) está no Lex Scan e assinatura final Lex Scan — FeJEx Technology, Innovation & Experience"
 }`;
 
-  const perAttemptCapMs = options?.isLargeOrComplexPdf
-    ? GEMINI_LARGE_PDF_ATTEMPT_TIMEOUT_MS
-    : GEMINI_ATTEMPT_TIMEOUT_MS;
+  return executeGeminiFailover<GenerateContentResponse>({
+    isLargeOrComplexPdf: options?.isLargeOrComplexPdf,
+    cooldownStore: modelCooldownUntil,
+    inspector: {
+      extractStatus: extractHttpStatus,
+      extractMessage: extractCleanErrorMessage,
+    },
+    invokeModel: (plan: ModelAttemptPlan, attemptTimeoutMs: number) =>
+      withAttemptTimeout(
+        ai.models.generateContent({
+          model: plan.model,
+          contents: {
+            parts: [
+              pdfPart,
+              {
+                text: plan.useSchema ? promptText : `${promptText}${unconstrainedPromptSuffix}`,
+              },
+            ],
+          },
+          config: plan.useSchema
+            ? {
+                systemInstruction,
+                responseMimeType: 'application/json',
+                responseSchema: RESPONSE_SCHEMA,
+                ...(plan.thinkingLevel
+                  ? { thinkingConfig: { thinkingLevel: plan.thinkingLevel } }
+                  : {}),
+              }
+            : {
+                systemInstruction,
+                ...(plan.thinkingLevel
+                  ? { thinkingConfig: { thinkingLevel: plan.thinkingLevel } }
+                  : {}),
+              },
+        }),
+        attemptTimeoutMs,
+        plan.model
+      ),
+    evaluateResponse: (response, plan, attempt) => {
+      const textContent = (response.text ?? '').trim();
+      const blockReason = response.promptFeedback?.blockReason;
+      const finishReason = response.candidates?.[0]?.finishReason;
 
-  for (const plan of allPlans) {
-    // Avoid hammering models in Tier 2 when Tier 1 already failed due to 429 quota or 503/network unavailability
-    if (!plan.useSchema && (skipInUnconstrained.has(plan.model) || quotaError?.isDaily)) {
-      continue;
-    }
-
-    const remainingBudgetMs = GEMINI_TOTAL_BUDGET_MS - (Date.now() - startedAt);
-    if (remainingBudgetMs < 8000) {
-      attemptLog.push(
-        `Orçamento máximo de tempo (${Math.round(GEMINI_TOTAL_BUDGET_MS / 1000)}s) atingido — encerrando cadeia de retentativas`
-      );
-      break;
-    }
-
-    const modeUsed: 'structured_json' | 'unconstrained_fallback' = plan.useSchema
-      ? 'structured_json'
-      : 'unconstrained_fallback';
-
-    const effectiveRetries = plan.retries;
-
-    for (let attempt = 1; attempt <= effectiveRetries; attempt++) {
-      const elapsedMs = Date.now() - startedAt;
-      const budgetLeftMs = GEMINI_TOTAL_BUDGET_MS - elapsedMs;
-      if (budgetLeftMs < 6000) {
-        break;
+      if (!textContent) {
+        return {
+          ok: false,
+          reason: 'empty',
+          note: `${plan.model} [${plan.tier}] onda ${plan.wave} tentativa ${attempt}: resposta vazia (finishReason=${String(finishReason ?? 'indefinido')}, blockReason=${String(blockReason ?? 'nenhum')})`,
+        };
       }
-      const attemptTimeoutMs = Math.min(perAttemptCapMs, budgetLeftMs);
 
-      try {
-        const response = await withAttemptTimeout(
-          ai.models.generateContent({
-            model: plan.model,
-            contents: {
-              parts: [
-                pdfPart,
-                {
-                  text: plan.useSchema ? promptText : `${promptText}${unconstrainedPromptSuffix}`,
-                },
-              ],
-            },
-            config: plan.useSchema
-              ? {
-                  systemInstruction,
-                  responseMimeType: 'application/json',
-                  responseSchema: RESPONSE_SCHEMA,
-                  ...(plan.thinkingLevel
-                    ? { thinkingConfig: { thinkingLevel: plan.thinkingLevel } }
-                    : {}),
-                }
-              : {
-                  systemInstruction,
-                  ...(plan.thinkingLevel
-                    ? { thinkingConfig: { thinkingLevel: plan.thinkingLevel } }
-                    : {}),
-                },
-          }),
-          attemptTimeoutMs,
-          plan.model
-        );
-
-        const textContent = (response.text ?? '').trim();
-        const blockReason = response.promptFeedback?.blockReason;
-        const finishReason = response.candidates?.[0]?.finishReason;
-
-        if (!textContent) {
-          const emptyNote = `${plan.model} [${modeUsed}] tentativa ${attempt}: resposta vazia (finishReason=${String(finishReason ?? 'indefinido')}, blockReason=${String(blockReason ?? 'nenhum')})`;
-          attemptLog.push(emptyNote);
-          console.error(`[Lex Scan][chamada_gemini] ${emptyNote}`);
-          lastEmptyResponse = { response, modelUsed: plan.model, modeUsed };
-          // Break inner retry loop and advance to next model / unconstrained fallback
-          break;
-        }
-
-        // Guard against degenerate skeleton JSON (e.g. {"isNormative": true} with no populated sections)
-        if (plan.useSchema) {
-          try {
-            const quickCheck = JSON.parse(textContent) as RawGeminiPayload;
-            const looksIncompleteNormative =
-              quickCheck.isNormative === true &&
-              !quickCheck.executiveSummary?.normObject &&
-              (!Array.isArray(quickCheck.determinationMap) ||
-                quickCheck.determinationMap.length === 0) &&
-              (!Array.isArray(quickCheck.priorities) ||
-                quickCheck.priorities.length === 0);
-            if (looksIncompleteNormative) {
-              const incompleteNote = `${plan.model} [${modeUsed}] tentativa ${attempt}: JSON estruturado incompleto (sem determinações/resumo); acionando contingência.`;
-              attemptLog.push(incompleteNote);
-              console.error(`[Lex Scan][chamada_gemini] ${incompleteNote}`);
-              lastEmptyResponse = { response, modelUsed: plan.model, modeUsed };
-              break;
-            }
-          } catch {
-            // Safe parser will handle non-pure JSON if needed
+      // Guard against degenerate skeleton JSON (e.g. {"isNormative": true} with no populated sections)
+      if (plan.useSchema) {
+        try {
+          const quickCheck = JSON.parse(textContent) as RawGeminiPayload;
+          const looksIncompleteNormative =
+            quickCheck.isNormative === true &&
+            !quickCheck.executiveSummary?.normObject &&
+            (!Array.isArray(quickCheck.determinationMap) ||
+              quickCheck.determinationMap.length === 0) &&
+            (!Array.isArray(quickCheck.priorities) ||
+              quickCheck.priorities.length === 0);
+          if (looksIncompleteNormative) {
+            return {
+              ok: false,
+              reason: 'incomplete_json',
+              note: `${plan.model} [${plan.tier}] onda ${plan.wave} tentativa ${attempt}: JSON estruturado incompleto (sem determinações/resumo); acionando contingência.`,
+            };
           }
-        }
-
-        // Model succeeded — clear any stale cooldown
-        modelCooldownUntil.delete(plan.model);
-        attemptLog.push(`${plan.model} [${modeUsed}]: OK`);
-        return { response, modelUsed: plan.model, modeUsed, attemptLog };
-      } catch (err: unknown) {
-        lastError = err;
-        const status = extractHttpStatus(err);
-        const detail = extractCleanErrorMessage(err);
-        const failNote = `${plan.model} [${modeUsed}] tentativa ${attempt}/${effectiveRetries}: HTTP ${status ?? 'rede'} — ${detail.slice(0, 160)}`;
-        attemptLog.push(failNote);
-        console.error(`[Lex Scan][chamada_gemini] ${failNote}`);
-
-        // Auth/permission failures apply to the API key itself — stop immediately
-        if (status === 401 || status === 403) {
-          throw Object.assign(err instanceof Error ? err : new Error(detail), {
-            status,
-            attemptLog,
-            lastModel: plan.model,
-          });
-        }
-
-        // Model not found / deprecated for this key: cool it down and move to next model immediately
-        if (status === 404) {
-          setModelCooldown(plan.model, 404);
-          skipInUnconstrained.add(plan.model);
-          break;
-        }
-
-        // HTTP 429 / RESOURCE_EXHAUSTED:
-        // If daily quota is exhausted, abort the entire retry/fallback chain IMMEDIATELY without calling other models.
-        if (isQuotaExhaustedDetail(status, detail)) {
-          const isDaily = isDailyQuotaDetail(detail);
-          skipInUnconstrained.add(plan.model);
-          if (isDaily) {
-            attemptLog.push(
-              `Limite diário atingido (${plan.model}) — interrompendo imediatamente a cadeia de tentativas`
-            );
-            throw Object.assign(err instanceof Error ? err : new Error(detail), {
-              status: 429,
-              isQuotaExhausted: true,
-              isDailyQuota: true,
-              attemptLog,
-              lastModel: plan.model,
-            });
-          }
-          setModelCooldown(plan.model, 429);
-          if (!quotaError) {
-            quotaError = { err, detail, isDaily: false };
-          }
-          break;
-        }
-
-        // HTTP 400 on structured schema may be caused by strict schema rejection on a specific PDF:
-        // advance to next model / unconstrained fallback instead of aborting on Tier 1.
-        if (status === 400) {
-          if (plan.useSchema) {
-            break;
-          }
-          // On unconstrained fallback, 400 usually means the PDF itself cannot be read (encrypted/corrupt)
-          throw Object.assign(err instanceof Error ? err : new Error(detail), {
-            status: 400,
-            attemptLog,
-            lastModel: plan.model,
-          });
-        }
-
-        // Timeout on a model attempt: move straight to the next candidate without repeating Tier 2
-        if (status === 504) {
-          setModelCooldown(plan.model, 503);
-          skipInUnconstrained.add(plan.model);
-          break;
-        }
-
-        setModelCooldown(plan.model, status);
-
-        const isTransientRetryable =
-          status === 500 ||
-          status === 502 ||
-          status === 503 ||
-          status === undefined;
-
-        if (!isTransientRetryable || quotaError?.isDaily) {
-          skipInUnconstrained.add(plan.model);
-          break;
-        }
-
-        if (attempt < effectiveRetries) {
-          // Short backoff on temporary 503 spikes (1.0s)
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-        } else {
-          // Exhausted transient retries on this model — do not repeat it in Tier 2
-          skipInUnconstrained.add(plan.model);
+        } catch {
+          // Safe parser will handle non-pure JSON if needed
         }
       }
-    }
-  }
 
-  // If we got an empty response on the last valid candidate and no harder API error, return it so Stage 3 reports finishReason/blockReason cleanly
-  if (lastEmptyResponse && !lastError) {
-    return {
-      ...lastEmptyResponse,
-      attemptLog,
-    };
-  }
-
-  if (quotaError) {
-    const qErr =
-      quotaError.err instanceof Error
-        ? quotaError.err
-        : new Error(quotaError.detail);
-    throw Object.assign(qErr, {
-      status: 429,
-      isQuotaExhausted: true,
-      isDailyQuota: quotaError.isDaily,
-      attemptLog,
-    });
-  }
-
-  const finalErr = lastError instanceof Error ? lastError : new Error(extractCleanErrorMessage(lastError));
-  throw Object.assign(finalErr, {
-    status: extractHttpStatus(lastError),
-    attemptLog,
+      return { ok: true };
+    },
   });
 }
 
@@ -1584,13 +1374,26 @@ async function createServer() {
             const pdfBlob = new Blob([new Uint8Array(normalizedPdfBuffer)], {
               type: 'application/pdf',
             });
-            const uploaded = await ai.files.upload({
-              file: pdfBlob,
-              config: {
-                mimeType: 'application/pdf',
-                displayName: file.originalname.slice(0, 120),
+            const uploaded = await executeWithTransientRetry(
+              () =>
+                ai.files.upload({
+                  file: pdfBlob,
+                  config: {
+                    mimeType: 'application/pdf',
+                    displayName: file.originalname.slice(0, 120),
+                  },
+                }),
+              {
+                extractStatus: extractHttpStatus,
+                extractMessage: extractCleanErrorMessage,
               },
-            });
+              {
+                maxAttempts: 3,
+                backoff: RESILIENCE_CONFIG.filesUploadBackoff,
+                onRetryLog: (msg) =>
+                  console.error(`[Lex Scan][leitura_pdf][files_upload] ${msg}`),
+              }
+            );
             if (!uploaded.uri) {
               throw new Error('URI do arquivo não retornada pela API de arquivos do Gemini.');
             }
@@ -1604,18 +1407,25 @@ async function createServer() {
           } catch (uploadErr: unknown) {
             const detail = extractCleanErrorMessage(uploadErr);
             const status = extractHttpStatus(uploadErr);
+            const highDemand = isHighDemandError(status, detail);
             console.error('[Lex Scan][leitura_pdf] Falha ao enviar PDF grande via Gemini Files API:', {
               fileName: file.originalname,
               fileSize: file.size,
               status,
               detail,
             });
-            res.status(status && status >= 400 && status < 600 ? status : 502).json({
+            res.status(highDemand ? 503 : status && status >= 400 && status < 600 ? status : 502).json({
               stage: 'chamada_gemini',
-              stageLabel: 'Envio do PDF de grande porte para a API do Gemini',
-              error:
-                'Não foi possível encaminhar o PDF grande para leitura na API do Gemini. Tente novamente em instantes.',
-              technicalDetail: `Files API upload falhou: ${detail}`,
+              stageLabel: highDemand
+                ? 'Alta demanda temporária no envio do PDF'
+                : 'Envio do PDF de grande porte para a API do Gemini',
+              error: highDemand
+                ? 'O serviço de envio de arquivos da IA está sob alta demanda temporária no momento. Seu PDF e configurações continuam salvos — aguarde alguns instantes e clique em "Tentar novamente".'
+                : 'Não foi possível encaminhar o PDF grande para leitura no serviço de IA neste momento. Seu arquivo e configurações foram preservados — tente novamente em instantes.',
+              technicalDetail: `HTTP ${status ?? 'rede'} (envio de arquivo grande — até 3 tentativas com espera progressiva)`,
+              retryable: status !== 400 && status !== 401 && status !== 403,
+              errorCategory: highDemand ? 'high_demand' : status === 429 ? 'rate_limit' : 'server',
+              suggestedWaitSeconds: highDemand ? 15 : 10,
             });
             return;
           }
@@ -1669,94 +1479,57 @@ async function createServer() {
             geminiErr !== null &&
             'attemptLog' in geminiErr &&
             Array.isArray((geminiErr as { attemptLog?: unknown }).attemptLog)
-              ? ((geminiErr as { attemptLog: string[] }).attemptLog)
+              ? (geminiErr as { attemptLog: string[] }).attemptLog
               : [];
-          const attemptSummary =
-            attemptLog.length > 0 ? `Tentativas: ${attemptLog.join(' | ')}` : '';
+          const attemptSummaries =
+            typeof geminiErr === 'object' &&
+            geminiErr !== null &&
+            'attemptSummaries' in geminiErr &&
+            Array.isArray((geminiErr as { attemptSummaries?: unknown }).attemptSummaries)
+              ? (geminiErr as { attemptSummaries: AttemptSummaryRecord[] }).attemptSummaries
+              : [];
+
+          // Keep full diagnostic trace strictly on server logs — never dump raw logs to the UI
           console.error('[Lex Scan][chamada_gemini] Erro definitivo na chamada ao Gemini:', {
             status,
             detail,
             attemptLog,
+            attemptSummaries,
             fileName: file.originalname,
             fileSize: file.size,
           });
 
-          const buildDetail = (prefix: string) =>
-            attemptSummary ? `${prefix} · ${attemptSummary}` : prefix;
-
-          if (status === 401 || status === 403) {
-            res.status(status).json({
-              stage: 'chamada_gemini',
-              stageLabel: 'Chamada à API do Gemini',
-              error:
-                'Acesso negado pela API do Gemini. Verifique se a chave GEMINI_API_KEY está ativa em Settings > Secrets.',
-              technicalDetail: buildDetail(`HTTP ${status} — ${detail}`),
-            });
-            return;
-          }
           const isQuotaError =
-            isQuotaExhaustedDetail(status, detail) ||
+            isQuotaExhaustedError(status, detail) ||
             (typeof geminiErr === 'object' &&
               geminiErr !== null &&
               'isQuotaExhausted' in geminiErr &&
               Boolean((geminiErr as { isQuotaExhausted?: unknown }).isQuotaExhausted));
           const isDailyQuota =
-            isDailyQuotaDetail(detail) ||
+            isDailyQuotaError(detail) ||
             (typeof geminiErr === 'object' &&
               geminiErr !== null &&
               'isDailyQuota' in geminiErr &&
               Boolean((geminiErr as { isDailyQuota?: unknown }).isDailyQuota));
 
-          if (isQuotaError) {
-            res.status(429).json({
-              stage: 'chamada_gemini',
-              stageLabel: isDailyQuota
-                ? 'Limite diário de cota da API do Gemini'
-                : 'Limite de cota da API do Gemini',
-              error: isDailyQuota
-                ? 'A cota diária de requisições da API do Gemini foi atingida no momento. Aguarde a reposição da cota ou reveja o plano e os limites do projeto no Google AI Studio.'
-                : 'O limite de requisições da API do Gemini foi atingido no momento. Aguarde a reposição da cota ou reveja o plano e os limites do projeto no Google AI Studio.',
-              technicalDetail: buildDetail(`HTTP 429 — ${detail}`),
-            });
-            return;
-          }
-          if (status === 504) {
-            res.status(504).json({
-              stage: 'chamada_gemini',
-              stageLabel: 'Tempo limite na leitura do PDF',
-              error:
-                'A leitura integral deste PDF excedeu o tempo máximo aguardado pela API do Gemini. Tente novamente em instantes ou, se for uma obra muito extensa, informe um foco específico no campo opcional.',
-              technicalDetail: buildDetail(`HTTP 504 — ${detail}`),
-            });
-            return;
-          }
-          if (status === 503 || status === 502) {
-            res.status(503).json({
-              stage: 'chamada_gemini',
-              stageLabel: 'Chamada à API do Gemini',
-              error:
-                'Os modelos do Gemini estão com alta demanda temporária no momento. Aguarde alguns segundos e tente novamente.',
-              technicalDetail: buildDetail(`HTTP ${status} — ${detail}`),
-            });
-            return;
-          }
-          if (status === 400) {
-            res.status(400).json({
-              stage: 'chamada_gemini',
-              stageLabel: 'Chamada à API do Gemini',
-              error:
-                'O PDF não pôde ser processado pelo modelo (pode estar protegido por senha, criptografado ou exceder o limite de páginas suportado).',
-              technicalDetail: buildDetail(`HTTP 400 — ${detail}`),
-            });
-            return;
-          }
+          const presentation = classifyAndFormatGeminiFailure({
+            status,
+            detail,
+            isQuotaError,
+            isDailyQuota,
+            summaries: attemptSummaries,
+          });
 
-          res.status(status && status >= 400 && status < 600 ? status : 502).json({
-            stage: 'chamada_gemini',
-            stageLabel: 'Chamada à API do Gemini',
-            error:
-              'Ocorreu uma falha na comunicação com o serviço de interpretação do Gemini.',
-            technicalDetail: buildDetail(`HTTP ${status ?? 'rede'} — ${detail}`),
+          res.status(presentation.httpStatus).json({
+            stage: presentation.stage,
+            stageLabel: presentation.stageLabel,
+            error: presentation.error,
+            technicalDetail: presentation.technicalDetail,
+            retryable: presentation.retryable,
+            errorCategory: presentation.errorCategory,
+            ...(presentation.suggestedWaitSeconds
+              ? { suggestedWaitSeconds: presentation.suggestedWaitSeconds }
+              : {}),
           });
           return;
         } finally {
