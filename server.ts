@@ -10,14 +10,18 @@ import {
 } from '@google/genai';
 import {
   RESILIENCE_CONFIG,
+  assessPdfWorkloadProfile,
   classifyAndFormatGeminiFailure,
+  estimatePdfPageCount,
   executeGeminiFailover,
   executeWithTransientRetry,
   isDailyQuotaError,
   isHighDemandError,
   isQuotaExhaustedError,
   type AttemptSummaryRecord,
+  type ExecutionModeUsed,
   type ModelAttemptPlan,
+  type PdfWorkloadProfile,
 } from './serverResilience.ts';
 import {
   APP_PRODUCT_NAME,
@@ -687,6 +691,32 @@ const RESPONSE_SCHEMA = {
   ],
 };
 
+// Lightweight core schema used by the Progressive Essential fallback pass when full 14-section
+// synthesis hits HTTP 504 on dense/multi-format PDFs — keeps all export formats usable in ~10-18s.
+const ESSENTIAL_RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    isNormative: RESPONSE_SCHEMA.properties.isNormative,
+    identification: RESPONSE_SCHEMA.properties.identification,
+    documentTheme: RESPONSE_SCHEMA.properties.documentTheme,
+    mindMap: RESPONSE_SCHEMA.properties.mindMap,
+    executiveSummary: RESPONSE_SCHEMA.properties.executiveSummary,
+    priorities: RESPONSE_SCHEMA.properties.priorities,
+    practicalGuidance: RESPONSE_SCHEMA.properties.practicalGuidance,
+    whatsappMessage: RESPONSE_SCHEMA.properties.whatsappMessage,
+  },
+  required: [
+    'isNormative',
+    'identification',
+    'documentTheme',
+    'mindMap',
+    'executiveSummary',
+    'priorities',
+    'practicalGuidance',
+    'whatsappMessage',
+  ],
+};
+
 interface RawGeminiPayload {
   isNormative?: boolean;
   identification?: {
@@ -881,7 +911,6 @@ function extractCleanErrorMessage(error: unknown): string {
   return raw || 'Erro desconhecido na API do Gemini.';
 }
 
-const LARGE_PDF_TIMEOUT_THRESHOLD_BYTES = 5 * 1024 * 1024; // 5 MB
 const modelCooldownUntil = new Map<string, number>();
 
 async function withAttemptTimeout<T>(promise: Promise<T>, timeoutMs: number, model: string): Promise<T> {
@@ -908,7 +937,8 @@ async function withAttemptTimeout<T>(promise: Promise<T>, timeoutMs: number, mod
 interface GeminiFailoverResult {
   response: GenerateContentResponse;
   modelUsed: string;
-  modeUsed: 'structured_json' | 'unconstrained_fallback';
+  modeUsed: ExecutionModeUsed;
+  isProgressivePartial: boolean;
   attemptLog: string[];
   attemptSummaries: AttemptSummaryRecord[];
 }
@@ -922,7 +952,10 @@ async function callGeminiWithFailover(
   pdfPart: PdfContentPart,
   systemInstruction: string,
   promptText: string,
-  options?: { isLargeOrComplexPdf?: boolean }
+  options?: {
+    workloadProfile?: PdfWorkloadProfile;
+    essentialPromptText?: string;
+  }
 ): Promise<GeminiFailoverResult> {
   const unconstrainedPromptSuffix = `\n\nFORMATO DE SAÍDA (CONTINGÊNCIA): Retorne EXCLUSIVAMENTE um único objeto JSON válido (sem markdown nem texto fora do JSON e sem LaTeX), com 100% dos valores redigidos no idioma de saída escolhido, seguindo exatamente esta estrutura de chaves:
 {
@@ -1001,21 +1034,28 @@ async function callGeminiWithFailover(
 }`;
 
   return executeGeminiFailover<GenerateContentResponse>({
-    isLargeOrComplexPdf: options?.isLargeOrComplexPdf,
+    workloadProfile: options?.workloadProfile ?? 'standard',
     cooldownStore: modelCooldownUntil,
     inspector: {
       extractStatus: extractHttpStatus,
       extractMessage: extractCleanErrorMessage,
     },
-    invokeModel: (plan: ModelAttemptPlan, attemptTimeoutMs: number) =>
-      withAttemptTimeout(
+    invokeModel: (plan: ModelAttemptPlan, attemptTimeoutMs: number) => {
+      const isEssential = plan.schemaVariant === 'essential';
+      const activePromptText = isEssential
+        ? (options?.essentialPromptText ?? promptText)
+        : plan.useSchema
+          ? promptText
+          : `${promptText}${unconstrainedPromptSuffix}`;
+
+      return withAttemptTimeout(
         ai.models.generateContent({
           model: plan.model,
           contents: {
             parts: [
               pdfPart,
               {
-                text: plan.useSchema ? promptText : `${promptText}${unconstrainedPromptSuffix}`,
+                text: activePromptText,
               },
             ],
           },
@@ -1023,13 +1063,15 @@ async function callGeminiWithFailover(
             ? {
                 systemInstruction,
                 responseMimeType: 'application/json',
-                responseSchema: RESPONSE_SCHEMA,
+                responseSchema: isEssential ? ESSENTIAL_RESPONSE_SCHEMA : RESPONSE_SCHEMA,
+                ...(plan.maxOutputTokens ? { maxOutputTokens: plan.maxOutputTokens } : {}),
                 ...(plan.thinkingLevel
                   ? { thinkingConfig: { thinkingLevel: plan.thinkingLevel } }
                   : {}),
               }
             : {
                 systemInstruction,
+                ...(plan.maxOutputTokens ? { maxOutputTokens: plan.maxOutputTokens } : {}),
                 ...(plan.thinkingLevel
                   ? { thinkingConfig: { thinkingLevel: plan.thinkingLevel } }
                   : {}),
@@ -1037,7 +1079,8 @@ async function callGeminiWithFailover(
         }),
         attemptTimeoutMs,
         plan.model
-      ),
+      );
+    },
     evaluateResponse: (response, plan, attempt) => {
       const textContent = (response.text ?? '').trim();
       const blockReason = response.promptFeedback?.blockReason;
@@ -1343,6 +1386,10 @@ async function createServer() {
           .trim()
           .slice(0, 1000);
 
+        const fastModeRequested =
+          req.body?.fastMode === true ||
+          String(req.body?.fastMode ?? '').trim().toLowerCase() === 'true';
+
         // Stage 2: Normalize PDF buffer from %PDF- header; use inlineData <= 15 MB or Gemini Files API up to 50 MB
         const ai = getGeminiClient();
         const normalizedPdfBuffer =
@@ -1457,10 +1504,25 @@ async function createServer() {
           `Aplique integralmente o PROMPT-MESTRE — LEXSCAN FEJEX (Modelo 360°) na leitura completa do PDF anexado do início ao fim no modo "${scanMode}". NUNCA recuse o PDF (defina isNormative: true). Redija 100% de TODO o conteúdo em "${languageDirective}" (ZERO mistura de idiomas, ZERO notação LaTeX — nunca use $...$, $$...$$, \\text{}, \\frac{}{}, ^, _, {, }, \\ e nunca confunda "§" com "3"). Execute todas as etapas obrigatórias: (1) Identificação documental e classificação automática de gênero em "documentTheme.documentNature" e "documentTheme.contentArchetype", adaptando integralmente vocabulário e estrutura ao gênero real do texto (artigo/TCC científico, livro/obra, relatório ou norma) e evitando rótulos artificiais de norma quando o material for acadêmico, científico, literário ou executivo; (2) Abertura em pirâmide invertida pela tese/essência central em "documentTheme.coreThesis" e desdobramento elegante e não redundante em "identification.qualifiedSummary", com parágrafos curtos (\\n\\n), bullets objetivos (• ) e frases sempre completas com início, meio e fim — JAMAIS corte frases, dados, percentuais, autores ou achados com reticências ("..."); (3) Rastreabilidade precisa citando seção, capítulo, tabela/figura e página real APENAS quando sustentados pelo PDF — se a localização exata não for verificável com segurança, declare explicitamente no idioma de saída em vez de estimar —, extraindo em "verifiedMetrics" APENAS dados numéricos explícitos na fonte ou [] se ausentes; (4) Separação clara entre o que consta na fonte, interpretação técnica e aplicação prática, declarando explicitamente lacunas, ambiguidades, limitações ou remissões externas sem inventar fatos nem repetir ideias entre seções; (5) Calibração de densidade conforme os entregáveis pré-selecionados (${selectedFormatNames}) mantendo prosa completa, clara e escaneável no Resumo Executivo Qualificado e concisão visual em mindMap, dashboard, infográfico, slides e whatsappMessage; (6) Auditoria silenciosa pré-entrega confrontando todo o rascunho com o PDF original e registro da Avaliação Final 0–100 (Fidelidade 20, Completude 15, Precisão técnica 15, Profundidade 10, Organização 10, Clareza 10, Rastreabilidade 10, Aplicabilidade 5, Qualidade editorial 5) em "legalAudit.fidelityValidationSummary". Preencha todas as camadas estruturadas (identification com detectedLanguage, documentTheme, mindMap com 4 a 6 ramos temáticos personalizados e 2 a 4 subtópicos objetivos cada, executiveSummary, determinationMap, agentResponsibilities, deadlinesAndSystems, criticalRisks, relatedNormatives, implementationChecklist, priorities, practicalGuidance, legalAudit e whatsappMessage 100% no idioma de saída com linhas em branco entre blocos, bullets, emojis coerentes, aviso de conferência na fonte oficial e assinatura final ${APP_SIGNATURE}).`
         );
 
-        const isLargeOrComplexPdf =
-          normalizedPdfBuffer.length >= LARGE_PDF_TIMEOUT_THRESHOLD_BYTES ||
-          scanMode === 'Scan de Livros / Obras' ||
-          scanMode === 'Scan de Artigos';
+        const estimatedPages = estimatePdfPageCount(normalizedPdfBuffer);
+        const workloadProfile = assessPdfWorkloadProfile({
+          byteLength: normalizedPdfBuffer.length,
+          estimatedPages,
+          selectedFormatCount: selectedFormats.length,
+          scanMode,
+          fastMode: fastModeRequested,
+        });
+
+        if (workloadProfile === 'dense' || workloadProfile === 'fast_requested') {
+          promptLines.push(
+            `OTIMIZAÇÃO DE DENSIDADE E LATÊNCIA (${workloadProfile === 'fast_requested' ? 'MODO RÁPIDO SOLICITADO' : 'PDF DENSO / MÚLTIPLOS FORMATOS'}): Mantenha 100% da fidelidade documental, frases sempre completas (sem reticências "...") e referências verificáveis da fonte, consolidando listas extensas sem repetições: limite "determinationMap" a 6–9 itens centrais de maior impacto, "agentResponsibilities" a 4–7 agentes/eixos principais, "criticalRisks" a 4–6 alertas essenciais, "implementationChecklist" a 5–8 ações prioritárias, "priorities" a 4–6 prioridades objetivas e "mindMap.branches" a 4–5 ramos com 2–4 subtópicos concisos cada.`
+          );
+        }
+
+        const essentialPromptLines = [
+          ...promptLines.slice(0, additionalContext ? 5 : 4),
+          `MODO PROGRESSIVO ESSENCIAL (ALTA VELOCIDADE COM FIDELIDADE INTEGRAL): O documento é extenso ou denso para o tempo limite padrão. Priorize síntese objetiva, fiel à fonte e sem cortes de frase ("...") em "${languageDirective}" preenchendo EXCLUSIVAMENTE os blocos essenciais: identification (com detectedLanguage e qualifiedSummary claro em 2 a 4 parágrafos objetivos), documentTheme (com coreThesis, applicationSynthesis e verifiedMetrics literais), mindMap (4 a 5 ramos com 2 a 3 subtópicos cada), executiveSummary, priorities (4 a 5 prioridades), practicalGuidance (3 a 5 itens por eixo) e whatsappMessage completo com assinatura ${APP_SIGNATURE}.`,
+        ];
 
         let geminiResult: GeminiFailoverResult;
         try {
@@ -1469,7 +1531,10 @@ async function createServer() {
             pdfPart,
             systemInstruction,
             promptLines.join('\n\n'),
-            { isLargeOrComplexPdf }
+            {
+              workloadProfile,
+              essentialPromptText: essentialPromptLines.join('\n\n'),
+            }
           );
         } catch (geminiErr: unknown) {
           const status = extractHttpStatus(geminiErr);
@@ -1493,6 +1558,9 @@ async function createServer() {
           console.error('[Lex Scan][chamada_gemini] Erro definitivo na chamada ao Gemini:', {
             status,
             detail,
+            workloadProfile,
+            estimatedPages,
+            selectedFormatCount: selectedFormats.length,
             attemptLog,
             attemptSummaries,
             fileName: file.originalname,
@@ -1518,6 +1586,8 @@ async function createServer() {
             isQuotaError,
             isDailyQuota,
             summaries: attemptSummaries,
+            selectedFormatCount: selectedFormats.length,
+            estimatedPages,
           });
 
           res.status(presentation.httpStatus).json({
@@ -1530,6 +1600,7 @@ async function createServer() {
             ...(presentation.suggestedWaitSeconds
               ? { suggestedWaitSeconds: presentation.suggestedWaitSeconds }
               : {}),
+            ...(presentation.suggestedFastMode ? { suggestedFastMode: true } : {}),
           });
           return;
         } finally {
@@ -1541,7 +1612,7 @@ async function createServer() {
         }
 
         // Stage 3: Inspect safety/finishReason & parse response safely
-        const { response, modelUsed, modeUsed, attemptLog } = geminiResult;
+        const { response, modelUsed, modeUsed, isProgressivePartial, attemptLog } = geminiResult;
         const blockReason = response.promptFeedback?.blockReason;
         const finishReason = response.candidates?.[0]?.finishReason;
         const rawText = (response.text ?? '').trim();
@@ -1909,6 +1980,16 @@ async function createServer() {
           sanitizedAnalysis.whatsappMessage,
           effectiveLanguage
         );
+        if (isProgressivePartial) {
+          sanitizedAnalysis.processingMeta = {
+            mode: 'progressive_essential',
+            isPartial: true,
+            reason:
+              'Para evitar tempo limite na leitura deste documento extenso/denso, concluímos a síntese em Modo Progressivo Essencial mantendo todos os entregáveis selecionados prontos para download. Se quiser aprofundar um capítulo ou artigo específico, volte e informe um foco opcional.',
+            modelUsed,
+            ...(estimatedPages > 0 ? { estimatedPages } : {}),
+          };
+        }
 
         const outcome: AnalysisOutcome = sanitizedAnalysis;
         res.json({
@@ -1916,6 +1997,9 @@ async function createServer() {
           meta: {
             modelUsed,
             modeUsed,
+            workloadProfile,
+            isProgressivePartial,
+            estimatedPages,
             outputLanguage,
             effectiveLanguage,
             selectedFormats,

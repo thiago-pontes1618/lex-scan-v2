@@ -16,6 +16,7 @@ import {
   Plus,
   Presentation,
   RotateCcw,
+  Sparkles,
 } from 'lucide-react';
 import {
   APP_PRODUCT_NAME,
@@ -57,6 +58,7 @@ import { FejexLogo } from './FejexLogo';
 interface ReportViewProps {
   record: SavedAnalysisRecord;
   onNewAnalysis: () => void;
+  onRefineWithFocus?: () => void;
 }
 
 interface DeliverableCardMeta {
@@ -69,7 +71,11 @@ interface DeliverableCardMeta {
   iconClasses: string;
 }
 
-export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
+export function ReportView({
+  record,
+  onNewAnalysis,
+  onRefineWithFocus,
+}: ReportViewProps) {
   const analysis = useMemo(
     () => sanitizeNormativeAnalysis(record.analysis),
     [record.analysis]
@@ -589,6 +595,34 @@ export function ReportView({ record, onNewAnalysis }: ReportViewProps) {
           </h1>
         </div>
       </section>
+
+      {analysis.processingMeta?.isPartial && (
+        <div
+          role="status"
+          className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-amber-300/85 bg-amber-50/90 px-4 py-3.5 text-xs leading-relaxed text-amber-950 dark:border-amber-500/35 dark:bg-amber-950/30 dark:text-amber-100"
+        >
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div className="space-y-0.5">
+              <p className="font-semibold text-amber-950 dark:text-amber-200">
+                Análise concluída em Modo Progressivo (Síntese Essencial)
+              </p>
+              <p className="text-amber-900/95 dark:text-amber-100/90">
+                {analysis.processingMeta.reason}
+              </p>
+            </div>
+          </div>
+          {onRefineWithFocus && (
+            <button
+              type="button"
+              onClick={onRefineWithFocus}
+              className="lex-interactive shrink-0 rounded-md border border-amber-400/80 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100/80 dark:border-amber-500/45 dark:bg-amber-950/60 dark:text-amber-100 dark:hover:bg-amber-900/60"
+            >
+              Voltar e refinar por foco
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Multiformat Export Controls & Brand Identification Switch */}
       <section aria-label="Exportação multiformato da análise" className="space-y-4">

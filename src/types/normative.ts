@@ -436,6 +436,13 @@ export interface NormativeAnalysis {
     attentionAndGaps: AttentionPoint[];
   };
   whatsappMessage: string;
+  processingMeta?: {
+    mode: 'complete' | 'progressive_essential';
+    isPartial: boolean;
+    reason?: string;
+    modelUsed?: string;
+    estimatedPages?: number;
+  };
 }
 
 export interface NonNormativeRejection {
@@ -485,4 +492,5 @@ export interface AnalysisErrorInfo {
   retryable?: boolean;
   errorCategory?: AnalysisErrorCategory;
   suggestedWaitSeconds?: number;
+  suggestedFastMode?: boolean;
 }

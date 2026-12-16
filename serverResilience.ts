@@ -33,19 +33,29 @@ export type AttemptOutcomeCategory =
   | 'empty'
   | 'server';
 
+export type PdfWorkloadProfile = 'standard' | 'dense' | 'fast_requested';
+
+export type ExecutionModeUsed =
+  | 'structured_json'
+  | 'progressive_essential'
+  | 'unconstrained_fallback';
+
 export interface ModelAttemptPlan {
   model: string;
   thinkingLevel?: ThinkingLevel;
   retries: number;
   useSchema: boolean;
+  schemaVariant?: 'full' | 'essential';
+  attemptTimeoutMs: number;
+  maxOutputTokens?: number;
   wave: 1 | 2;
-  tier: 'structured_json' | 'unconstrained_fallback';
+  tier: ExecutionModeUsed;
   label: string;
 }
 
 export interface AttemptSummaryRecord {
   model: string;
-  mode: 'structured_json' | 'unconstrained_fallback';
+  mode: ExecutionModeUsed;
   wave: 1 | 2;
   attempts: number;
   lastStatus?: number;
@@ -54,41 +64,48 @@ export interface AttemptSummaryRecord {
 }
 
 export const RESILIENCE_CONFIG = {
-  totalBudgetMs: 140 * 1000, // Wall-clock cap across all candidates (safely within 180s Express timeout)
+  totalBudgetMs: 152 * 1000, // Wall-clock cap across all candidates (safely inside 180s Express timeout)
   minBudgetToStartAttemptMs: 9 * 1000,
+  minBudgetForProgressivePassMs: 18 * 1000,
   minBudgetForRecoveryWaveMs: 24 * 1000,
-  standardAttemptTimeoutMs: 65 * 1000,
-  largePdfAttemptTimeoutMs: 90 * 1000,
+  standardAttemptTimeoutMs: 52 * 1000,
+  denseAttemptTimeoutMs: 50 * 1000,
+  fastAttemptTimeoutMs: 42 * 1000,
+  progressiveAttemptTimeoutMs: 36 * 1000,
+  densePdfSizeThresholdBytes: 750 * 1024, // 750 KB+ legal/technical PDFs often hold 20–80+ dense pages
+  densePdfPageThreshold: 15,
+  denseFormatCountThreshold: 4,
   cooldown503Ms: 18 * 1000, // Short cooldown on transient 503 spikes
+  cooldown504Ms: 25 * 1000, // Short cooldown on latency/timeout spikes so next request routes fast
   cooldown429Ms: 45 * 1000, // Short cooldown on transient per-minute 429 rate limits
   cooldown404Ms: 10 * 60 * 1000, // 10 min cooldown if model is unavailable for this API key
   sameModel503Backoff: {
     baseMs: 1400,
-    maxMs: 8500,
+    maxMs: 8000,
     factor: 2,
     jitterRatio: 0.3,
     minMs: 700,
   },
   sameModel429Backoff: {
     baseMs: 2000,
-    maxMs: 9500,
+    maxMs: 9000,
     factor: 2,
     jitterRatio: 0.3,
     minMs: 1100,
   },
   interModelHandoffBackoff: {
-    baseMs: 750,
-    maxMs: 2400,
-    factor: 1.45,
+    baseMs: 700,
+    maxMs: 2200,
+    factor: 1.4,
     jitterRatio: 0.35,
-    minMs: 400,
+    minMs: 350,
   },
   recoveryWaveBackoff: {
-    baseMs: 3800,
-    maxMs: 6000,
+    baseMs: 3400,
+    maxMs: 5500,
     factor: 1.3,
     jitterRatio: 0.25,
-    minMs: 2500,
+    minMs: 2200,
   },
   filesUploadBackoff: {
     baseMs: 1200,
@@ -98,6 +115,51 @@ export const RESILIENCE_CONFIG = {
     minMs: 600,
   },
 } as const;
+
+/**
+ * Estimates PDF page count directly from raw bytes in O(N) without external dependencies.
+ * Useful for detecting dense multi-page legal/technical PDFs (~1 MB can contain 40+ text pages).
+ */
+export function estimatePdfPageCount(buffer: Buffer | Uint8Array): number {
+  if (!buffer || buffer.length === 0) return 0;
+  // Scan latin1 text representation for /Type /Page dictionary markers (excluding /Pages)
+  const sampleLimit = Math.min(buffer.length, 6 * 1024 * 1024);
+  const raw = Buffer.from(
+    buffer.buffer,
+    buffer.byteOffset,
+    sampleLimit
+  ).toString('latin1');
+  const matches = raw.match(/\/Type\s*\/Page\b(?!s)/g);
+  return matches ? matches.length : 0;
+}
+
+/**
+ * Classifies the incoming PDF request workload to select latency-appropriate
+ * thinking levels, per-attempt timeout caps, and output token bounds.
+ */
+export function assessPdfWorkloadProfile(params: {
+  byteLength: number;
+  estimatedPages: number;
+  selectedFormatCount: number;
+  scanMode: string;
+  fastMode?: boolean;
+}): PdfWorkloadProfile {
+  if (params.fastMode) {
+    return 'fast_requested';
+  }
+  const isDenseBySize = params.byteLength >= RESILIENCE_CONFIG.densePdfSizeThresholdBytes;
+  const isDenseByPages = params.estimatedPages >= RESILIENCE_CONFIG.densePdfPageThreshold;
+  const isDenseByFormats =
+    params.selectedFormatCount >= RESILIENCE_CONFIG.denseFormatCountThreshold &&
+    (params.byteLength >= 350 * 1024 || params.estimatedPages >= 8);
+  const isComplexMode =
+    params.scanMode === 'Scan de Livros / Obras' || params.scanMode === 'Scan de Artigos';
+
+  if (isDenseBySize || isDenseByPages || isDenseByFormats || isComplexMode) {
+    return 'dense';
+  }
+  return 'standard';
+}
 
 /**
  * Computes an exponential backoff delay with symmetric random jitter so retries
@@ -189,7 +251,10 @@ export function isTransientServerOrNetworkError(
   if (status === 500 || status === 502 || status === 503 || status === undefined) {
     return true;
   }
-  return isHighDemandError(status, detail) || /ECONNRESET|ETIMEDOUT|fetch failed|socket hang up/i.test(detail);
+  return (
+    isHighDemandError(status, detail) ||
+    /ECONNRESET|ETIMEDOUT|fetch failed|socket hang up/i.test(detail)
+  );
 }
 
 export function isQuotaExhaustedError(status: number | undefined, detail: string): boolean {
@@ -203,26 +268,138 @@ export function isDailyQuotaError(detail: string): boolean {
 }
 
 /**
- * Builds the multi-model, multi-wave Gemini fallback plan strictly using valid,
- * non-deprecated models. Wave 1 distributes attempts across distinct model families
- * and capacity pools; Wave 2 provides a lighter-compute recovery pass if all Wave-1
- * candidates encountered temporary 503/429 demand spikes and time budget remains.
+ * Builds the latency-aware Wave 1 structured JSON fallback plan using only valid,
+ * non-deprecated models.
+ * - `standard`: primary `gemini-4-hydrogen` (MEDIUM) -> fast fallbacks.
+ * - `dense`: uses `ThinkingLevel.LOW` right from attempt 1 with partitioned timeout caps
+ *   so 1 MB+ multi-page legal/technical PDFs finish quickly without starving fallbacks.
+ * - `fast_requested`: routes immediately to the fastest low-latency models (`gemini-3.5-flash-lite`
+ *   MINIMAL -> `gemini-4-hydrogen` LOW -> `gemini-2.5-flash-lite`).
  */
-export function buildStructuredWave1Plans(): ModelAttemptPlan[] {
+export function buildStructuredWave1Plans(
+  workloadProfile: PdfWorkloadProfile = 'standard'
+): ModelAttemptPlan[] {
+  if (workloadProfile === 'fast_requested') {
+    return [
+      {
+        model: 'gemini-3.5-flash-lite',
+        thinkingLevel: ThinkingLevel.MINIMAL,
+        retries: 2,
+        useSchema: true,
+        schemaVariant: 'full',
+        attemptTimeoutMs: RESILIENCE_CONFIG.fastAttemptTimeoutMs,
+        maxOutputTokens: 10_240,
+        wave: 1,
+        tier: 'structured_json',
+        label: 'modo rápido prioritário',
+      },
+      {
+        model: 'gemini-4-hydrogen',
+        thinkingLevel: ThinkingLevel.LOW,
+        retries: 1,
+        useSchema: true,
+        schemaVariant: 'full',
+        attemptTimeoutMs: RESILIENCE_CONFIG.fastAttemptTimeoutMs,
+        maxOutputTokens: 10_240,
+        wave: 1,
+        tier: 'structured_json',
+        label: 'fallback baixa latência',
+      },
+      {
+        model: 'gemini-2.5-flash-lite',
+        retries: 1,
+        useSchema: true,
+        schemaVariant: 'full',
+        attemptTimeoutMs: 34 * 1000,
+        maxOutputTokens: 10_240,
+        wave: 1,
+        tier: 'structured_json',
+        label: 'fallback leve',
+      },
+      {
+        model: 'gemini-2.5-flash',
+        retries: 1,
+        useSchema: true,
+        schemaVariant: 'full',
+        attemptTimeoutMs: 36 * 1000,
+        maxOutputTokens: 10_240,
+        wave: 1,
+        tier: 'structured_json',
+        label: 'fallback alternativo',
+      },
+    ];
+  }
+
+  if (workloadProfile === 'dense') {
+    return [
+      {
+        model: 'gemini-4-hydrogen',
+        thinkingLevel: ThinkingLevel.LOW,
+        retries: 2,
+        useSchema: true,
+        schemaVariant: 'full',
+        attemptTimeoutMs: RESILIENCE_CONFIG.denseAttemptTimeoutMs,
+        maxOutputTokens: 12_288,
+        wave: 1,
+        tier: 'structured_json',
+        label: 'principal otimizado',
+      },
+      {
+        model: 'gemini-3.5-flash-lite',
+        thinkingLevel: ThinkingLevel.LOW,
+        retries: 2,
+        useSchema: true,
+        schemaVariant: 'full',
+        attemptTimeoutMs: RESILIENCE_CONFIG.fastAttemptTimeoutMs,
+        maxOutputTokens: 12_288,
+        wave: 1,
+        tier: 'structured_json',
+        label: 'fallback rápido',
+      },
+      {
+        model: 'gemini-2.5-flash',
+        retries: 1,
+        useSchema: true,
+        schemaVariant: 'full',
+        attemptTimeoutMs: 38 * 1000,
+        maxOutputTokens: 12_288,
+        wave: 1,
+        tier: 'structured_json',
+        label: 'fallback alternativo',
+      },
+      {
+        model: 'gemini-2.5-flash-lite',
+        retries: 1,
+        useSchema: true,
+        schemaVariant: 'full',
+        attemptTimeoutMs: 32 * 1000,
+        maxOutputTokens: 10_240,
+        wave: 1,
+        tier: 'structured_json',
+        label: 'fallback leve',
+      },
+    ];
+  }
+
   return [
     {
       model: 'gemini-4-hydrogen',
       thinkingLevel: ThinkingLevel.MEDIUM,
       retries: 2,
       useSchema: true,
+      schemaVariant: 'full',
+      attemptTimeoutMs: RESILIENCE_CONFIG.standardAttemptTimeoutMs,
       wave: 1,
       tier: 'structured_json',
       label: 'principal',
     },
     {
       model: 'gemini-3.5-flash-lite',
+      thinkingLevel: ThinkingLevel.LOW,
       retries: 2,
       useSchema: true,
+      schemaVariant: 'full',
+      attemptTimeoutMs: RESILIENCE_CONFIG.fastAttemptTimeoutMs,
       wave: 1,
       tier: 'structured_json',
       label: 'fallback rápido',
@@ -231,6 +408,8 @@ export function buildStructuredWave1Plans(): ModelAttemptPlan[] {
       model: 'gemini-2.5-flash',
       retries: 2,
       useSchema: true,
+      schemaVariant: 'full',
+      attemptTimeoutMs: 38 * 1000,
       wave: 1,
       tier: 'structured_json',
       label: 'fallback alternativo',
@@ -239,9 +418,56 @@ export function buildStructuredWave1Plans(): ModelAttemptPlan[] {
       model: 'gemini-2.5-flash-lite',
       retries: 2,
       useSchema: true,
+      schemaVariant: 'full',
+      attemptTimeoutMs: 32 * 1000,
       wave: 1,
       tier: 'structured_json',
       label: 'fallback leve',
+    },
+  ];
+}
+
+/**
+ * Progressive / Essential pass used when full 14-section generation hits HTTP 504 timeout.
+ * Produces a lightweight, complete core synthesis (summary, theme, mindMap, priorities,
+ * practical guidance, WhatsApp) in ~10–18s so all selected export formats remain usable.
+ */
+export function buildProgressiveEssentialPlans(): ModelAttemptPlan[] {
+  return [
+    {
+      model: 'gemini-3.5-flash-lite',
+      thinkingLevel: ThinkingLevel.MINIMAL,
+      retries: 1,
+      useSchema: true,
+      schemaVariant: 'essential',
+      attemptTimeoutMs: RESILIENCE_CONFIG.progressiveAttemptTimeoutMs,
+      maxOutputTokens: 6_144,
+      wave: 2,
+      tier: 'progressive_essential',
+      label: 'progressivo essencial rápido',
+    },
+    {
+      model: 'gemini-4-hydrogen',
+      thinkingLevel: ThinkingLevel.LOW,
+      retries: 1,
+      useSchema: true,
+      schemaVariant: 'essential',
+      attemptTimeoutMs: RESILIENCE_CONFIG.progressiveAttemptTimeoutMs,
+      maxOutputTokens: 6_144,
+      wave: 2,
+      tier: 'progressive_essential',
+      label: 'progressivo essencial alternativo',
+    },
+    {
+      model: 'gemini-2.5-flash-lite',
+      retries: 1,
+      useSchema: true,
+      schemaVariant: 'essential',
+      attemptTimeoutMs: 30 * 1000,
+      maxOutputTokens: 6_144,
+      wave: 2,
+      tier: 'progressive_essential',
+      label: 'progressivo essencial leve',
     },
   ];
 }
@@ -253,6 +479,9 @@ export function buildStructuredRecoveryWave2Plans(): ModelAttemptPlan[] {
       thinkingLevel: ThinkingLevel.LOW,
       retries: 1,
       useSchema: true,
+      schemaVariant: 'full',
+      attemptTimeoutMs: RESILIENCE_CONFIG.fastAttemptTimeoutMs,
+      maxOutputTokens: 10_240,
       wave: 2,
       tier: 'structured_json',
       label: 'recuperação baixa latência',
@@ -262,6 +491,9 @@ export function buildStructuredRecoveryWave2Plans(): ModelAttemptPlan[] {
       thinkingLevel: ThinkingLevel.MINIMAL,
       retries: 1,
       useSchema: true,
+      schemaVariant: 'full',
+      attemptTimeoutMs: 36 * 1000,
+      maxOutputTokens: 10_240,
       wave: 2,
       tier: 'structured_json',
       label: 'recuperação leve',
@@ -273,8 +505,11 @@ export function buildUnconstrainedContingencyPlans(): ModelAttemptPlan[] {
   return [
     {
       model: 'gemini-3.5-flash-lite',
+      thinkingLevel: ThinkingLevel.LOW,
       retries: 1,
       useSchema: false,
+      attemptTimeoutMs: 38 * 1000,
+      maxOutputTokens: 10_240,
       wave: 1,
       tier: 'unconstrained_fallback',
       label: 'contingência JSON livre',
@@ -284,6 +519,8 @@ export function buildUnconstrainedContingencyPlans(): ModelAttemptPlan[] {
       thinkingLevel: ThinkingLevel.LOW,
       retries: 1,
       useSchema: false,
+      attemptTimeoutMs: 40 * 1000,
+      maxOutputTokens: 10_240,
       wave: 1,
       tier: 'unconstrained_fallback',
       label: 'contingência principal',
@@ -292,6 +529,8 @@ export function buildUnconstrainedContingencyPlans(): ModelAttemptPlan[] {
       model: 'gemini-2.5-flash',
       retries: 1,
       useSchema: false,
+      attemptTimeoutMs: 36 * 1000,
+      maxOutputTokens: 10_240,
       wave: 1,
       tier: 'unconstrained_fallback',
       label: 'contingência alternativa',
@@ -318,6 +557,7 @@ export interface ClientErrorPresentation {
   retryable: boolean;
   errorCategory: GeminiErrorCategory;
   suggestedWaitSeconds?: number;
+  suggestedFastMode?: boolean;
 }
 
 /**
@@ -367,8 +607,18 @@ export function classifyAndFormatGeminiFailure(params: {
   isQuotaError: boolean;
   isDailyQuota: boolean;
   summaries: AttemptSummaryRecord[];
+  selectedFormatCount?: number;
+  estimatedPages?: number;
 }): ClientErrorPresentation {
-  const { status, detail, isQuotaError, isDailyQuota, summaries } = params;
+  const {
+    status,
+    detail,
+    isQuotaError,
+    isDailyQuota,
+    summaries,
+    selectedFormatCount = 0,
+    estimatedPages = 0,
+  } = params;
 
   if (status === 401 || status === 403) {
     return {
@@ -416,27 +666,37 @@ export function classifyAndFormatGeminiFailure(params: {
     };
   }
 
-  if (status === 504) {
-    return {
-      httpStatus: 504,
-      stage: 'chamada_gemini',
-      stageLabel: 'Tempo limite excedido na leitura do PDF',
-      error:
-        'A leitura integral deste PDF ultrapassou o tempo máximo aguardado pelo serviço de IA. Seu arquivo e configurações foram preservados — tente novamente em instantes ou informe um foco específico no campo opcional.',
-      technicalDetail: buildConciseTechnicalDetail(
-        'HTTP 504 (tempo limite excedido)',
-        summaries
-      ),
-      retryable: true,
-      errorCategory: 'timeout',
-      suggestedWaitSeconds: 10,
-    };
-  }
-
+  const sawTimeout =
+    status === 504 || summaries.some((s) => s.category === 'timeout');
   const sawHighDemand =
     status === 503 ||
     isHighDemandError(status, detail) ||
     summaries.some((s) => s.category === 'high_demand');
+
+  if (status === 504 || (sawTimeout && !sawHighDemand)) {
+    const multiFormatHint =
+      selectedFormatCount >= 4
+        ? ' Você pode usar "Tentar em modo rápido", reduzir temporariamente para formatos essenciais ou informar um foco específico no campo opcional.'
+        : ' Você pode usar "Tentar em modo rápido" ou informar um tema/seção específica no campo de foco opcional.';
+    const pageHint =
+      estimatedPages > 0 ? `~${estimatedPages} pág. estimadas` : undefined;
+
+    return {
+      httpStatus: 504,
+      stage: 'chamada_gemini',
+      stageLabel: 'Tempo limite excedido na leitura do PDF',
+      error: `A leitura integral deste PDF ultrapassou o tempo máximo de resposta do serviço de IA. Seu arquivo, modo de leitura, idioma e formatos escolhidos continuam preservados.${multiFormatHint}`,
+      technicalDetail: buildConciseTechnicalDetail(
+        'HTTP 504 (tempo limite excedido)',
+        summaries,
+        pageHint
+      ),
+      retryable: true,
+      errorCategory: 'timeout',
+      suggestedWaitSeconds: 10,
+      suggestedFastMode: true,
+    };
+  }
 
   if (sawHighDemand || status === 502) {
     return {
@@ -558,7 +818,8 @@ export async function executeWithTransientRetry<T>(
 export interface FailoverExecutionResult<TResponse> {
   response: TResponse;
   modelUsed: string;
-  modeUsed: 'structured_json' | 'unconstrained_fallback';
+  modeUsed: ExecutionModeUsed;
+  isProgressivePartial: boolean;
   attemptLog: string[];
   attemptSummaries: AttemptSummaryRecord[];
 }
@@ -578,7 +839,7 @@ export interface FailoverRunnerParams<TResponse> {
   ) => FailoverEvaluation;
   inspector: ErrorInspector;
   cooldownStore: Map<string, number>;
-  isLargeOrComplexPdf?: boolean;
+  workloadProfile?: PdfWorkloadProfile;
   totalBudgetMs?: number;
   sleepFn?: (ms: number) => Promise<void>;
   randomFn?: () => number;
@@ -594,7 +855,7 @@ export async function executeGeminiFailover<TResponse>(
     evaluateResponse,
     inspector,
     cooldownStore,
-    isLargeOrComplexPdf = false,
+    workloadProfile = 'standard',
     totalBudgetMs = RESILIENCE_CONFIG.totalBudgetMs,
     sleepFn = sleepMs,
     randomFn = Math.random,
@@ -615,10 +876,12 @@ export async function executeGeminiFailover<TResponse>(
     lastEmptyResponse: {
       response: TResponse;
       modelUsed: string;
-      modeUsed: 'structured_json' | 'unconstrained_fallback';
+      modeUsed: ExecutionModeUsed;
     } | null;
     needsUnconstrainedContingency: boolean;
     sawTransientDemandOrRateLimit: boolean;
+    sawTimeout: boolean;
+    timeoutCount: number;
     handoffCount: number;
   } = {
     lastError: undefined,
@@ -627,6 +890,8 @@ export async function executeGeminiFailover<TResponse>(
     lastEmptyResponse: null,
     needsUnconstrainedContingency: false,
     sawTransientDemandOrRateLimit: false,
+    sawTimeout: false,
+    timeoutCount: 0,
     handoffCount: 0,
   };
 
@@ -640,14 +905,12 @@ export async function executeGeminiFailover<TResponse>(
       cooldownStore.set(model, nowFn() + RESILIENCE_CONFIG.cooldown404Ms);
     } else if (status === 429) {
       cooldownStore.set(model, nowFn() + RESILIENCE_CONFIG.cooldown429Ms);
-    } else if (status === 503 || status === 502 || status === 504) {
+    } else if (status === 504) {
+      cooldownStore.set(model, nowFn() + RESILIENCE_CONFIG.cooldown504Ms);
+    } else if (status === 503 || status === 502) {
       cooldownStore.set(model, nowFn() + RESILIENCE_CONFIG.cooldown503Ms);
     }
   };
-
-  const perAttemptCapMs = isLargeOrComplexPdf
-    ? RESILIENCE_CONFIG.largePdfAttemptTimeoutMs
-    : RESILIENCE_CONFIG.standardAttemptTimeoutMs;
 
   const sleepIfBudgetAllows = async (
     delayMs: number,
@@ -665,7 +928,8 @@ export async function executeGeminiFailover<TResponse>(
   };
 
   const runPlanBatch = async (
-    plans: ModelAttemptPlan[]
+    plans: ModelAttemptPlan[],
+    options?: { stopAfterTimeouts?: number }
   ): Promise<FailoverExecutionResult<TResponse> | null> => {
     for (let planIdx = 0; planIdx < plans.length; planIdx++) {
       const plan = plans[planIdx];
@@ -674,8 +938,21 @@ export async function executeGeminiFailover<TResponse>(
         continue;
       }
 
-      if (!plan.useSchema && (skipInUnconstrained.has(plan.model) || state.quotaError?.isDaily)) {
+      if (
+        plan.tier === 'unconstrained_fallback' &&
+        (skipInUnconstrained.has(plan.model) || state.quotaError?.isDaily)
+      ) {
         continue;
+      }
+
+      if (
+        options?.stopAfterTimeouts &&
+        state.timeoutCount >= options.stopAfterTimeouts
+      ) {
+        attemptLog.push(
+          `Latência elevada detectada (${state.timeoutCount} timeouts) — acionando modo progressivo essencial para preservar o orçamento da requisição`
+        );
+        break;
       }
 
       const remainingBudgetMs = totalBudgetMs - (nowFn() - startedAt);
@@ -685,6 +962,13 @@ export async function executeGeminiFailover<TResponse>(
         );
         break;
       }
+
+      // After any timeout in Wave 1, cap retries per remaining full-schema candidate to 1
+      // to avoid chaining slow attempts inside a single HTTP request.
+      const effectiveRetries =
+        state.sawTimeout && plan.tier === 'structured_json'
+          ? 1
+          : plan.retries;
 
       const summaryRecord: AttemptSummaryRecord = {
         model: plan.model,
@@ -698,17 +982,27 @@ export async function executeGeminiFailover<TResponse>(
 
       let shouldPauseBeforeNextModel = false;
 
-      for (let attempt = 1; attempt <= plan.retries; attempt++) {
+      for (let attempt = 1; attempt <= effectiveRetries; attempt++) {
         const budgetLeftMs = totalBudgetMs - (nowFn() - startedAt);
         if (budgetLeftMs < RESILIENCE_CONFIG.minBudgetToStartAttemptMs) {
           break;
         }
 
+        // Reserve room for the fast progressive essential pass if Wave 1 is still running
+        const reserveForProgressiveMs =
+          plan.tier === 'structured_json' && plan.wave === 1 && state.sawTimeout
+            ? 24 * 1000
+            : 0;
+        const effectiveCapMs =
+          reserveForProgressiveMs > 0 &&
+          budgetLeftMs - reserveForProgressiveMs >= RESILIENCE_CONFIG.minBudgetToStartAttemptMs
+            ? Math.min(plan.attemptTimeoutMs, budgetLeftMs - reserveForProgressiveMs)
+            : Math.min(plan.attemptTimeoutMs, budgetLeftMs);
+
         summaryRecord.attempts += 1;
-        const attemptTimeoutMs = Math.min(perAttemptCapMs, budgetLeftMs);
 
         try {
-          const response = await invokeModel(plan, attemptTimeoutMs);
+          const response = await invokeModel(plan, effectiveCapMs);
           const evaluation = evaluateResponse(response, plan, attempt);
 
           if (!evaluation.ok) {
@@ -719,7 +1013,9 @@ export async function executeGeminiFailover<TResponse>(
             logError(`[Lex Scan][chamada_gemini] ${emptyNote}`);
             summaryRecord.category = 'empty';
             state.lastEmptyResponse = { response, modelUsed: plan.model, modeUsed: plan.tier };
-            state.needsUnconstrainedContingency = true;
+            if (plan.tier === 'structured_json') {
+              state.needsUnconstrainedContingency = true;
+            }
             break;
           }
 
@@ -730,6 +1026,7 @@ export async function executeGeminiFailover<TResponse>(
             response,
             modelUsed: plan.model,
             modeUsed: plan.tier,
+            isProgressivePartial: plan.tier === 'progressive_essential',
             attemptLog,
             attemptSummaries,
           };
@@ -742,7 +1039,7 @@ export async function executeGeminiFailover<TResponse>(
           }
           summaryRecord.lastStatus = status;
 
-          const failNote = `${plan.model} [${plan.tier}] onda ${plan.wave} tentativa ${attempt}/${plan.retries}: HTTP ${status ?? 'rede'} — ${detail.slice(0, 160)}`;
+          const failNote = `${plan.model} [${plan.tier}] onda ${plan.wave} tentativa ${attempt}/${effectiveRetries}: HTTP ${status ?? 'rede'} — ${detail.slice(0, 160)}`;
           attemptLog.push(failNote);
           logError(`[Lex Scan][chamada_gemini] ${failNote}`);
 
@@ -757,7 +1054,7 @@ export async function executeGeminiFailover<TResponse>(
             });
           }
 
-          // Model unavailable / not enabled for this key — cool down & skip immediately (no backoff waste)
+          // Model unavailable / not enabled for this key — cool down & skip immediately
           if (status === 404) {
             summaryRecord.category = 'not_found';
             notFoundModels.add(plan.model);
@@ -793,7 +1090,7 @@ export async function executeGeminiFailover<TResponse>(
             }
 
             const retryAfterMs = extractRetryAfterMs(err, detail);
-            if (attempt < plan.retries) {
+            if (attempt < effectiveRetries) {
               const delayMs = computeBackoffDelayMs(attempt, {
                 ...RESILIENCE_CONFIG.sameModel429Backoff,
                 retryAfterMs,
@@ -827,9 +1124,11 @@ export async function executeGeminiFailover<TResponse>(
             });
           }
 
-          // Timeout on a model attempt: move to next candidate without repeating Tier 2 on same model
+          // Timeout on a model attempt: mark latency spike, cool down model, move immediately to faster candidate
           if (status === 504) {
             summaryRecord.category = 'timeout';
+            state.sawTimeout = true;
+            state.timeoutCount += 1;
             setCooldown(plan.model, 504);
             skipInUnconstrained.add(plan.model);
             break;
@@ -854,7 +1153,7 @@ export async function executeGeminiFailover<TResponse>(
             state.sawTransientDemandOrRateLimit = true;
           }
 
-          if (attempt < plan.retries) {
+          if (attempt < effectiveRetries) {
             const retryAfterMs = extractRetryAfterMs(err, detail);
             const delayMs = computeBackoffDelayMs(attempt, {
               ...RESILIENCE_CONFIG.sameModel503Backoff,
@@ -896,16 +1195,40 @@ export async function executeGeminiFailover<TResponse>(
     return null;
   };
 
-  // Wave 1: Structured JSON across diverse model pools (cooling models placed last)
-  const wave1Plans = orderPlansByCooldown(buildStructuredWave1Plans(), isCoolingDown);
-  const wave1Result = await runPlanBatch(wave1Plans);
+  // Wave 1: Structured JSON across diverse model pools (cooling models placed last).
+  // Stop Wave 1 after 2 timeouts so we still preserve generous budget for Progressive Essential Pass!
+  const wave1Plans = orderPlansByCooldown(
+    buildStructuredWave1Plans(workloadProfile),
+    isCoolingDown
+  );
+  const wave1Result = await runPlanBatch(wave1Plans, { stopAfterTimeouts: 2 });
   if (wave1Result) return wave1Result;
 
-  // Wave 2 (Recovery pass): If Wave 1 hit transient 503/429 demand spikes and budget remains,
-  // pause with jitter and retry lighter-compute profiles before giving up.
+  // Progressive Essential Pass: If full 14-section generation hit latency timeouts (504)
+  // and budget remains, produce a complete core synthesis (summary, theme, mindMap, priorities,
+  // practical guidance, WhatsApp) using fast minimal-thinking models so the user never loses work.
+  const budgetBeforeProgressiveMs = totalBudgetMs - (nowFn() - startedAt);
+  if (
+    state.sawTimeout &&
+    !state.quotaError?.isDaily &&
+    budgetBeforeProgressiveMs >= RESILIENCE_CONFIG.minBudgetForProgressivePassMs
+  ) {
+    attemptLog.push(
+      `Acionando passagem progressiva essencial (restam ~${Math.round(budgetBeforeProgressiveMs / 1000)}s no orçamento)`
+    );
+    const progressivePlans = buildProgressiveEssentialPlans().filter(
+      (p) => !notFoundModels.has(p.model)
+    );
+    const progressiveResult = await runPlanBatch(progressivePlans);
+    if (progressiveResult) return progressiveResult;
+  }
+
+  // Wave 2 (503/429 Recovery pass): If Wave 1 hit transient 503/429 demand spikes (not pure timeout)
+  // and budget remains, pause with jitter and retry lighter-compute profiles.
   const budgetBeforeWave2Ms = totalBudgetMs - (nowFn() - startedAt);
   if (
     state.sawTransientDemandOrRateLimit &&
+    !state.sawTimeout &&
     !state.quotaError?.isDaily &&
     budgetBeforeWave2Ms >= RESILIENCE_CONFIG.minBudgetForRecoveryWaveMs
   ) {
@@ -940,12 +1263,16 @@ export async function executeGeminiFailover<TResponse>(
   if (state.lastEmptyResponse && !state.lastError) {
     return {
       ...state.lastEmptyResponse,
+      isProgressivePartial: false,
       attemptLog,
       attemptSummaries,
     };
   }
 
-  if (state.quotaError && !attemptSummaries.some((s) => s.category === 'high_demand')) {
+  if (
+    state.quotaError &&
+    !attemptSummaries.some((s) => s.category === 'high_demand' || s.category === 'timeout')
+  ) {
     const qErr =
       state.quotaError.err instanceof Error
         ? state.quotaError.err
@@ -970,4 +1297,3 @@ export async function executeGeminiFailover<TResponse>(
     attemptSummaries,
   });
 }
-

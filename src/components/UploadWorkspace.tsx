@@ -19,6 +19,7 @@ import {
   RotateCw,
   Scale,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   DELIVERABLE_FORMATS,
@@ -50,6 +51,8 @@ interface UploadWorkspaceProps {
   additionalContext: string;
   onChangeContext: (value: string) => void;
   onSubmit: () => void;
+  onSubmitFastMode?: () => void;
+  onUseEssentialFormats?: () => void;
   isLoading: boolean;
   errorInfo: AnalysisErrorInfo | null;
   resetKey?: number;
@@ -97,6 +100,8 @@ export function UploadWorkspace({
   additionalContext,
   onChangeContext,
   onSubmit,
+  onSubmitFastMode,
+  onUseEssentialFormats,
   isLoading,
   errorInfo,
   resetKey = 0,
@@ -685,7 +690,24 @@ export function UploadWorkspace({
                     </div>
 
                     {canRetryDirectly && (
-                      <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        {(displayError.suggestedFastMode ||
+                          displayError.errorCategory === 'timeout') &&
+                          onSubmitFastMode && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLocalError(null);
+                                onClearErrors();
+                                onSubmitFastMode();
+                              }}
+                              className="lex-interactive inline-flex items-center gap-1.5 rounded-md border border-amber-500/80 bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 dark:border-amber-400/60 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors"
+                            >
+                              <Zap className="h-3.5 w-3.5 shrink-0" />
+                              <span>Tentar em modo rápido</span>
+                            </button>
+                          )}
+
                         <button
                           type="button"
                           onClick={handleStartAnalysis}
@@ -698,11 +720,37 @@ export function UploadWorkspace({
                           <RotateCw className="h-3.5 w-3.5 shrink-0" />
                           <span>Tentar novamente</span>
                         </button>
-                        {displayError.suggestedWaitSeconds && (
-                          <span className="text-[11px] text-amber-800/85 dark:text-amber-200/75">
-                            Sugestão: aguarde cerca de {displayError.suggestedWaitSeconds}s antes de reenviar.
-                          </span>
+
+                        {displayError.errorCategory === 'timeout' &&
+                          selectedFormats.length >= 4 &&
+                          onUseEssentialFormats && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUseEssentialFormats();
+                              }}
+                              className="lex-interactive inline-flex items-center gap-1.5 rounded-md border border-amber-300/90 bg-white/80 px-2.5 py-1.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100/70 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/50 transition-colors"
+                            >
+                              <span>Usar formatos essenciais (3)</span>
+                            </button>
+                          )}
+
+                        {displayError.errorCategory === 'timeout' && !showContextField && (
+                          <button
+                            type="button"
+                            onClick={() => setShowContextField(true)}
+                            className="lex-interactive inline-flex items-center gap-1.5 rounded-md border border-amber-300/90 bg-white/80 px-2.5 py-1.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100/70 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/50 transition-colors"
+                          >
+                            <span>Definir foco por tema</span>
+                          </button>
                         )}
+
+                        {displayError.suggestedWaitSeconds &&
+                          displayError.errorCategory !== 'timeout' && (
+                            <span className="text-[11px] text-amber-800/85 dark:text-amber-200/75">
+                              Sugestão: aguarde cerca de {displayError.suggestedWaitSeconds}s antes de reenviar.
+                            </span>
+                          )}
                       </div>
                     )}
 

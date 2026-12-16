@@ -55,6 +55,7 @@ function postFormDataWithProgress(
 
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url, true);
+    xhr.timeout = 175_000; // Aligned safely inside the 180s Express requestTimeout
 
     const onAbort = () => {
       xhr.abort();
@@ -258,7 +259,8 @@ export default function App() {
       mode: ScanMode,
       lang: OutputLanguage,
       formats: DeliverableFormat[],
-      context: string
+      context: string,
+      options?: { fastMode?: boolean }
     ) => {
       cancelInFlightAnalysis();
       const requestId = ++analysisRequestIdRef.current;
@@ -378,6 +380,9 @@ export default function App() {
           fd.append('selectedFormats', JSON.stringify(resolvedFormats));
           if (context.trim()) {
             fd.append('additionalContext', context.trim());
+          }
+          if (options?.fastMode) {
+            fd.append('fastMode', 'true');
           }
           return fd;
         };
@@ -585,8 +590,12 @@ export default function App() {
           const firstStage = PROCESSING_STAGES[0];
           updateProgress({
             percent: firstStage.percent,
-            stageTitle: firstStage.title,
-            stageDetail: firstStage.detail,
+            stageTitle: options?.fastMode
+              ? 'Lendo PDF em modo rápido otimizado'
+              : firstStage.title,
+            stageDetail: options?.fastMode
+              ? 'Priorizando modelos de baixa latência para concluir a síntese sem estourar o tempo limite...'
+              : firstStage.detail,
           });
 
           processingTickerRef.current = window.setInterval(() => {
@@ -788,6 +797,7 @@ export default function App() {
           retryable?: boolean;
           errorCategory?: AnalysisErrorInfo['errorCategory'];
           suggestedWaitSeconds?: number;
+          suggestedFastMode?: boolean;
         };
         let payload: AnalyzeApiResponse | null = null;
         let jsonParseErrorDetail: string | null = null;
@@ -939,7 +949,17 @@ export default function App() {
             errorCategory: resolvedErrorCategory,
             suggestedWaitSeconds:
               payload?.suggestedWaitSeconds ??
-              (isHighDemandResponse ? 15 : isQuotaResponse && !isDailyQuotaResponse ? 30 : undefined),
+              (isHighDemandResponse
+                ? 15
+                : isQuotaResponse && !isDailyQuotaResponse
+                  ? 30
+                  : uploadResult.status === 504
+                    ? 10
+                    : undefined),
+            suggestedFastMode:
+              Boolean(payload?.suggestedFastMode) ||
+              resolvedErrorCategory === 'timeout' ||
+              uploadResult.status === 504,
           });
           setActiveRecordId(null);
           return;
@@ -1028,6 +1048,28 @@ export default function App() {
       additionalContext
     );
   };
+
+  const handleSubmitFastMode = () => {
+    if (!selectedFile || selectedFormats.length === 0) return;
+    setErrorInfo(null);
+    void runAnalysis(
+      selectedFile,
+      scanMode,
+      outputLanguage,
+      selectedFormats,
+      additionalContext,
+      { fastMode: true }
+    );
+  };
+
+  const handleUseEssentialFormats = useCallback(() => {
+    setSelectedFormats(['summary', 'mindmap', 'whatsapp']);
+  }, []);
+
+  const handleRefineWithFocus = useCallback(() => {
+    setActiveRecordId(null);
+    setErrorInfo(null);
+  }, []);
 
   const handleCancelAnalysis = () => {
     cancelInFlightAnalysis();
@@ -1169,7 +1211,11 @@ export default function App() {
               onCancel={handleCancelAnalysis}
             />
           ) : activeRecord ? (
-            <ReportView record={activeRecord} onNewAnalysis={handleNewAnalysis} />
+            <ReportView
+              record={activeRecord}
+              onNewAnalysis={handleNewAnalysis}
+              onRefineWithFocus={selectedFile ? handleRefineWithFocus : undefined}
+            />
           ) : (
             <UploadWorkspace
               selectedFile={selectedFile}
@@ -1185,6 +1231,8 @@ export default function App() {
               additionalContext={additionalContext}
               onChangeContext={setAdditionalContext}
               onSubmit={handleSubmit}
+              onSubmitFastMode={handleSubmitFastMode}
+              onUseEssentialFormats={handleUseEssentialFormats}
               isLoading={isAnalyzing}
               errorInfo={errorInfo}
               resetKey={workspaceResetKey}
