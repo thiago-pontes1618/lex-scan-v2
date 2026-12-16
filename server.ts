@@ -23,6 +23,7 @@ import {
   type ModelAttemptPlan,
   type PdfWorkloadProfile,
 } from './serverResilience.ts';
+import { extractPdfTextLocally } from './serverPdfExtractor.ts';
 import {
   APP_PRODUCT_NAME,
   APP_SIGNATURE,
@@ -105,8 +106,9 @@ function getLanguagePromptDirective(outputLanguage: OutputLanguage): string {
 
 // Up to 50 MB (maximum PDF size supported by Gemini API via Files API)
 const MAX_PDF_BYTES = MAX_PDF_SIZE_BYTES;
-// Files <= 15 MB use fast inlineData; files > 15 MB (up to 50 MB) use Gemini Files API
-const INLINE_PDF_LIMIT_BYTES = 15 * 1024 * 1024;
+// When falling back to multimodal PDF (scanned/image-only PDFs), keep inlineData only for small
+// files (<= 600 KB) and upload larger PDFs once to Gemini Files API to avoid re-sending huge base64 payloads.
+const INLINE_PDF_LIMIT_BYTES = 600 * 1024;
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -322,6 +324,28 @@ MENSAGEM PARA WHATSAPP COM ESPAÇAMENTO, ACENTUAÇÃO COMPLETA E EMOJIS ("whatsa
   * Encerramento obrigatório com a assinatura final: "${APP_SIGNATURE}".`;
 
   return `${commonHeader}\n\n${modeSpecificGuidance}${sharedTail}`;
+}
+
+/**
+ * Streamlined system instruction paired with ESSENTIAL_RESPONSE_SCHEMA during the automatic
+ * Progressive Essential Pass — preserves 100% of Modelo 360° fidelity, language, traceability,
+ * and zero-LaTeX rules while avoiding prompt-vs-schema overhead so completion takes ~6–14s.
+ */
+function buildProgressiveSystemInstruction(
+  scanMode: ScanMode,
+  outputLanguage: OutputLanguage
+): string {
+  const languageDirective = getLanguagePromptDirective(outputLanguage);
+  return `Você é o motor especialista do aplicativo ${APP_PRODUCT_NAME} (${FEJEX_BRAND_NAME}) operando em MODO PROGRESSIVO ESSENCIAL (alta velocidade com rigor total do Modelo 360°).
+- Modo de leitura: ${scanMode}.
+- Idioma obrigatório (100% integral, zero mistura): ${languageDirective}. Defina "identification.detectedLanguage" como "pt-BR", "en", "es", "fr", "de" ou "it".
+- Fidelidade absoluta à fonte: jamais invente fatos, números, datas, artigos, páginas, prazos ou conclusões ausentes no documento; declare explicitamente lacunas ou ausência de localização exata.
+- Nunca transforme recomendação em obrigação nem faculdade em dever.
+- Adequação ao gênero real do documento (evite jargão jurídico artificial em textos científicos/acadêmicos/executivos).
+- Escreva frases sempre completas com início, meio e fim (PROIBIDO cortar frases ou referências com reticências "..." ou "…").
+- Zero LaTeX e zero markdown bruto (nunca use $, $$, \\, ^, _, {, }, **, ### e nunca confunda "§" com "3").
+- Defina sempre "isNormative": true e preencha exclusivamente os campos do esquema JSON essencial com alta densidade, clareza e rastreabilidade real (citando páginas [Página N], artigos ou seções quando presentes).
+- Na "whatsappMessage", use linhas em branco entre blocos, bullets (•), emojis objetivos, aviso de conferência na fonte oficial e assinatura final "${APP_SIGNATURE}".`;
 }
 
 const RESPONSE_SCHEMA = {
@@ -913,13 +937,19 @@ function extractCleanErrorMessage(error: unknown): string {
 
 const modelCooldownUntil = new Map<string, number>();
 
-async function withAttemptTimeout<T>(promise: Promise<T>, timeoutMs: number, model: string): Promise<T> {
+async function withAttemptTimeout<T>(
+  run: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  model: string
+): Promise<T> {
+  const attemptController = new AbortController();
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([
-      promise,
+      run(attemptController.signal),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
+          attemptController.abort();
           reject(
             Object.assign(
               new Error(`Tempo limite (${Math.round(timeoutMs / 1000)}s) excedido aguardando resposta do modelo ${model}.`),
@@ -943,18 +973,20 @@ interface GeminiFailoverResult {
   attemptSummaries: AttemptSummaryRecord[];
 }
 
-type PdfContentPart =
+type DocumentContentPart =
+  | { text: string }
   | { inlineData: { mimeType: 'application/pdf'; data: string } }
   | { fileData: { fileUri: string; mimeType: 'application/pdf' } };
 
 async function callGeminiWithFailover(
   ai: GoogleGenAI,
-  pdfPart: PdfContentPart,
+  documentPart: DocumentContentPart,
   systemInstruction: string,
   promptText: string,
   options?: {
     workloadProfile?: PdfWorkloadProfile;
     essentialPromptText?: string;
+    progressiveSystemInstruction?: string;
   }
 ): Promise<GeminiFailoverResult> {
   const unconstrainedPromptSuffix = `\n\nFORMATO DE SAÍDA (CONTINGÊNCIA): Retorne EXCLUSIVAMENTE um único objeto JSON válido (sem markdown nem texto fora do JSON e sem LaTeX), com 100% dos valores redigidos no idioma de saída escolhido, seguindo exatamente esta estrutura de chaves:
@@ -1042,6 +1074,10 @@ async function callGeminiWithFailover(
     },
     invokeModel: (plan: ModelAttemptPlan, attemptTimeoutMs: number) => {
       const isEssential = plan.schemaVariant === 'essential';
+      const activeSystemInstruction =
+        isEssential && options?.progressiveSystemInstruction
+          ? options.progressiveSystemInstruction
+          : systemInstruction;
       const activePromptText = isEssential
         ? (options?.essentialPromptText ?? promptText)
         : plan.useSchema
@@ -1049,34 +1085,37 @@ async function callGeminiWithFailover(
           : `${promptText}${unconstrainedPromptSuffix}`;
 
       return withAttemptTimeout(
-        ai.models.generateContent({
-          model: plan.model,
-          contents: {
-            parts: [
-              pdfPart,
-              {
-                text: activePromptText,
-              },
-            ],
-          },
-          config: plan.useSchema
-            ? {
-                systemInstruction,
-                responseMimeType: 'application/json',
-                responseSchema: isEssential ? ESSENTIAL_RESPONSE_SCHEMA : RESPONSE_SCHEMA,
-                ...(plan.maxOutputTokens ? { maxOutputTokens: plan.maxOutputTokens } : {}),
-                ...(plan.thinkingLevel
-                  ? { thinkingConfig: { thinkingLevel: plan.thinkingLevel } }
-                  : {}),
-              }
-            : {
-                systemInstruction,
-                ...(plan.maxOutputTokens ? { maxOutputTokens: plan.maxOutputTokens } : {}),
-                ...(plan.thinkingLevel
-                  ? { thinkingConfig: { thinkingLevel: plan.thinkingLevel } }
-                  : {}),
-              },
-        }),
+        (abortSignal) =>
+          ai.models.generateContent({
+            model: plan.model,
+            contents: {
+              parts: [
+                documentPart,
+                {
+                  text: activePromptText,
+                },
+              ],
+            },
+            config: plan.useSchema
+              ? {
+                  systemInstruction: activeSystemInstruction,
+                  abortSignal,
+                  responseMimeType: 'application/json',
+                  responseSchema: isEssential ? ESSENTIAL_RESPONSE_SCHEMA : RESPONSE_SCHEMA,
+                  ...(plan.maxOutputTokens ? { maxOutputTokens: plan.maxOutputTokens } : {}),
+                  ...(plan.thinkingLevel
+                    ? { thinkingConfig: { thinkingLevel: plan.thinkingLevel } }
+                    : {}),
+                }
+              : {
+                  systemInstruction: activeSystemInstruction,
+                  abortSignal,
+                  ...(plan.maxOutputTokens ? { maxOutputTokens: plan.maxOutputTokens } : {}),
+                  ...(plan.thinkingLevel
+                    ? { thinkingConfig: { thinkingLevel: plan.thinkingLevel } }
+                    : {}),
+                },
+          }),
         attemptTimeoutMs,
         plan.model
       );
@@ -1405,18 +1444,30 @@ async function createServer() {
           return;
         }
 
-        let pdfPart: PdfContentPart;
+        // Stage 2: Hybrid PDF ingestion — extract clean page-numbered UTF-8 text locally (<500ms)
+        // for digital PDFs (eliminating multimodal vision latency), falling back seamlessly to
+        // Gemini inlineData (<= 600 KB) or Files API (> 600 KB) for scanned/image-only PDFs.
+        const localExtraction = await extractPdfTextLocally(normalizedPdfBuffer);
+        let documentPart: DocumentContentPart;
+        let extractionMode: 'local_text' | 'multimodal_inline' | 'multimodal_files_api';
         let uploadedFileNameForCleanup: string | null = null;
 
-        if (normalizedPdfBuffer.length <= INLINE_PDF_LIMIT_BYTES) {
+        if (localExtraction.isDigitalTextUsable) {
+          extractionMode = 'local_text';
+          documentPart = {
+            text: `CONTEÚDO INTEGRAL EXTRAÍDO DO DOCUMENTO PDF "${file.originalname}" (${localExtraction.totalPages} páginas reais com marcadores literais [Página N]):\n\n${localExtraction.formattedText}`,
+          };
+        } else if (normalizedPdfBuffer.length <= INLINE_PDF_LIMIT_BYTES) {
+          extractionMode = 'multimodal_inline';
           const pdfBase64 = Buffer.from(normalizedPdfBuffer).toString('base64');
-          pdfPart = {
+          documentPart = {
             inlineData: {
               mimeType: 'application/pdf',
               data: pdfBase64,
             },
           };
         } else {
+          extractionMode = 'multimodal_files_api';
           try {
             const pdfBlob = new Blob([new Uint8Array(normalizedPdfBuffer)], {
               type: 'application/pdf',
@@ -1445,7 +1496,7 @@ async function createServer() {
               throw new Error('URI do arquivo não retornada pela API de arquivos do Gemini.');
             }
             uploadedFileNameForCleanup = uploaded.name ?? null;
-            pdfPart = {
+            documentPart = {
               fileData: {
                 fileUri: uploaded.uri,
                 mimeType: 'application/pdf',
@@ -1483,6 +1534,10 @@ async function createServer() {
           outputLanguage,
           selectedFormats
         );
+        const progressiveSystemInstruction = buildProgressiveSystemInstruction(
+          scanMode,
+          outputLanguage
+        );
         const languageDirective = getLanguagePromptDirective(outputLanguage);
         const selectedFormatNames = selectedFormats
           .map((id) => DELIVERABLE_FORMATS.find((f) => f.id === id)?.label ?? id)
@@ -1504,7 +1559,10 @@ async function createServer() {
           `Aplique integralmente o PROMPT-MESTRE — LEXSCAN FEJEX (Modelo 360°) na leitura completa do PDF anexado do início ao fim no modo "${scanMode}". NUNCA recuse o PDF (defina isNormative: true). Redija 100% de TODO o conteúdo em "${languageDirective}" (ZERO mistura de idiomas, ZERO notação LaTeX — nunca use $...$, $$...$$, \\text{}, \\frac{}{}, ^, _, {, }, \\ e nunca confunda "§" com "3"). Execute todas as etapas obrigatórias: (1) Identificação documental e classificação automática de gênero em "documentTheme.documentNature" e "documentTheme.contentArchetype", adaptando integralmente vocabulário e estrutura ao gênero real do texto (artigo/TCC científico, livro/obra, relatório ou norma) e evitando rótulos artificiais de norma quando o material for acadêmico, científico, literário ou executivo; (2) Abertura em pirâmide invertida pela tese/essência central em "documentTheme.coreThesis" e desdobramento elegante e não redundante em "identification.qualifiedSummary", com parágrafos curtos (\\n\\n), bullets objetivos (• ) e frases sempre completas com início, meio e fim — JAMAIS corte frases, dados, percentuais, autores ou achados com reticências ("..."); (3) Rastreabilidade precisa citando seção, capítulo, tabela/figura e página real APENAS quando sustentados pelo PDF — se a localização exata não for verificável com segurança, declare explicitamente no idioma de saída em vez de estimar —, extraindo em "verifiedMetrics" APENAS dados numéricos explícitos na fonte ou [] se ausentes; (4) Separação clara entre o que consta na fonte, interpretação técnica e aplicação prática, declarando explicitamente lacunas, ambiguidades, limitações ou remissões externas sem inventar fatos nem repetir ideias entre seções; (5) Calibração de densidade conforme os entregáveis pré-selecionados (${selectedFormatNames}) mantendo prosa completa, clara e escaneável no Resumo Executivo Qualificado e concisão visual em mindMap, dashboard, infográfico, slides e whatsappMessage; (6) Auditoria silenciosa pré-entrega confrontando todo o rascunho com o PDF original e registro da Avaliação Final 0–100 (Fidelidade 20, Completude 15, Precisão técnica 15, Profundidade 10, Organização 10, Clareza 10, Rastreabilidade 10, Aplicabilidade 5, Qualidade editorial 5) em "legalAudit.fidelityValidationSummary". Preencha todas as camadas estruturadas (identification com detectedLanguage, documentTheme, mindMap com 4 a 6 ramos temáticos personalizados e 2 a 4 subtópicos objetivos cada, executiveSummary, determinationMap, agentResponsibilities, deadlinesAndSystems, criticalRisks, relatedNormatives, implementationChecklist, priorities, practicalGuidance, legalAudit e whatsappMessage 100% no idioma de saída com linhas em branco entre blocos, bullets, emojis coerentes, aviso de conferência na fonte oficial e assinatura final ${APP_SIGNATURE}).`
         );
 
-        const estimatedPages = estimatePdfPageCount(normalizedPdfBuffer);
+        const estimatedPages =
+          localExtraction.totalPages > 0
+            ? localExtraction.totalPages
+            : estimatePdfPageCount(normalizedPdfBuffer);
         const workloadProfile = assessPdfWorkloadProfile({
           byteLength: normalizedPdfBuffer.length,
           estimatedPages,
@@ -1528,12 +1586,13 @@ async function createServer() {
         try {
           geminiResult = await callGeminiWithFailover(
             ai,
-            pdfPart,
+            documentPart,
             systemInstruction,
             promptLines.join('\n\n'),
             {
               workloadProfile,
               essentialPromptText: essentialPromptLines.join('\n\n'),
+              progressiveSystemInstruction,
             }
           );
         } catch (geminiErr: unknown) {
@@ -1558,6 +1617,9 @@ async function createServer() {
           console.error('[Lex Scan][chamada_gemini] Erro definitivo na chamada ao Gemini:', {
             status,
             detail,
+            extractionMode,
+            extractionDurationMs: localExtraction.durationMs,
+            extractedChars: localExtraction.extractedChars,
             workloadProfile,
             estimatedPages,
             selectedFormatCount: selectedFormats.length,
@@ -1997,6 +2059,7 @@ async function createServer() {
           meta: {
             modelUsed,
             modeUsed,
+            extractionMode,
             workloadProfile,
             isProgressivePartial,
             estimatedPages,

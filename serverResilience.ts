@@ -64,19 +64,19 @@ export interface AttemptSummaryRecord {
 }
 
 export const RESILIENCE_CONFIG = {
-  totalBudgetMs: 152 * 1000, // Wall-clock cap across all candidates (safely inside 180s Express timeout)
+  totalBudgetMs: 145 * 1000, // Wall-clock cap across all candidates (safely inside 180s Express timeout)
   minBudgetToStartAttemptMs: 9 * 1000,
-  minBudgetForProgressivePassMs: 18 * 1000,
-  minBudgetForRecoveryWaveMs: 24 * 1000,
-  standardAttemptTimeoutMs: 52 * 1000,
-  denseAttemptTimeoutMs: 50 * 1000,
-  fastAttemptTimeoutMs: 42 * 1000,
-  progressiveAttemptTimeoutMs: 36 * 1000,
+  minBudgetForProgressivePassMs: 16 * 1000,
+  minBudgetForRecoveryWaveMs: 22 * 1000,
+  standardAttemptTimeoutMs: 42 * 1000,
+  denseAttemptTimeoutMs: 38 * 1000,
+  fastAttemptTimeoutMs: 32 * 1000,
+  progressiveAttemptTimeoutMs: 28 * 1000,
   densePdfSizeThresholdBytes: 750 * 1024, // 750 KB+ legal/technical PDFs often hold 20–80+ dense pages
   densePdfPageThreshold: 15,
   denseFormatCountThreshold: 4,
   cooldown503Ms: 18 * 1000, // Short cooldown on transient 503 spikes
-  cooldown504Ms: 25 * 1000, // Short cooldown on latency/timeout spikes so next request routes fast
+  cooldown504Ms: 30 * 1000, // Short cooldown on latency/timeout spikes so next request routes fast
   cooldown429Ms: 45 * 1000, // Short cooldown on transient per-minute 429 rate limits
   cooldown404Ms: 10 * 60 * 1000, // 10 min cooldown if model is unavailable for this API key
   sameModel503Backoff: {
@@ -294,19 +294,19 @@ export function buildStructuredWave1Plans(
         label: 'modo rápido prioritário',
       },
       {
-        model: 'gemini-4-hydrogen',
-        thinkingLevel: ThinkingLevel.LOW,
+        model: 'gemini-2.5-flash-lite',
         retries: 1,
         useSchema: true,
         schemaVariant: 'full',
-        attemptTimeoutMs: RESILIENCE_CONFIG.fastAttemptTimeoutMs,
+        attemptTimeoutMs: 28 * 1000,
         maxOutputTokens: 10_240,
         wave: 1,
         tier: 'structured_json',
-        label: 'fallback baixa latência',
+        label: 'fallback leve',
       },
       {
-        model: 'gemini-2.5-flash-lite',
+        model: 'gemini-4-hydrogen',
+        thinkingLevel: ThinkingLevel.LOW,
         retries: 1,
         useSchema: true,
         schemaVariant: 'full',
@@ -314,14 +314,14 @@ export function buildStructuredWave1Plans(
         maxOutputTokens: 10_240,
         wave: 1,
         tier: 'structured_json',
-        label: 'fallback leve',
+        label: 'fallback baixa latência',
       },
       {
         model: 'gemini-2.5-flash',
         retries: 1,
         useSchema: true,
         schemaVariant: 'full',
-        attemptTimeoutMs: 36 * 1000,
+        attemptTimeoutMs: 30 * 1000,
         maxOutputTokens: 10_240,
         wave: 1,
         tier: 'structured_json',
@@ -346,11 +346,11 @@ export function buildStructuredWave1Plans(
       },
       {
         model: 'gemini-3.5-flash-lite',
-        thinkingLevel: ThinkingLevel.LOW,
+        thinkingLevel: ThinkingLevel.MINIMAL,
         retries: 2,
         useSchema: true,
         schemaVariant: 'full',
-        attemptTimeoutMs: RESILIENCE_CONFIG.fastAttemptTimeoutMs,
+        attemptTimeoutMs: 30 * 1000,
         maxOutputTokens: 12_288,
         wave: 1,
         tier: 'structured_json',
@@ -361,7 +361,7 @@ export function buildStructuredWave1Plans(
         retries: 1,
         useSchema: true,
         schemaVariant: 'full',
-        attemptTimeoutMs: 38 * 1000,
+        attemptTimeoutMs: 30 * 1000,
         maxOutputTokens: 12_288,
         wave: 1,
         tier: 'structured_json',
@@ -372,7 +372,7 @@ export function buildStructuredWave1Plans(
         retries: 1,
         useSchema: true,
         schemaVariant: 'full',
-        attemptTimeoutMs: 32 * 1000,
+        attemptTimeoutMs: 26 * 1000,
         maxOutputTokens: 10_240,
         wave: 1,
         tier: 'structured_json',
@@ -384,7 +384,7 @@ export function buildStructuredWave1Plans(
   return [
     {
       model: 'gemini-4-hydrogen',
-      thinkingLevel: ThinkingLevel.MEDIUM,
+      thinkingLevel: ThinkingLevel.LOW,
       retries: 2,
       useSchema: true,
       schemaVariant: 'full',
@@ -395,7 +395,7 @@ export function buildStructuredWave1Plans(
     },
     {
       model: 'gemini-3.5-flash-lite',
-      thinkingLevel: ThinkingLevel.LOW,
+      thinkingLevel: ThinkingLevel.MINIMAL,
       retries: 2,
       useSchema: true,
       schemaVariant: 'full',
@@ -409,7 +409,7 @@ export function buildStructuredWave1Plans(
       retries: 2,
       useSchema: true,
       schemaVariant: 'full',
-      attemptTimeoutMs: 38 * 1000,
+      attemptTimeoutMs: 32 * 1000,
       wave: 1,
       tier: 'structured_json',
       label: 'fallback alternativo',
@@ -419,7 +419,7 @@ export function buildStructuredWave1Plans(
       retries: 2,
       useSchema: true,
       schemaVariant: 'full',
-      attemptTimeoutMs: 32 * 1000,
+      attemptTimeoutMs: 26 * 1000,
       wave: 1,
       tier: 'structured_json',
       label: 'fallback leve',
@@ -430,7 +430,7 @@ export function buildStructuredWave1Plans(
 /**
  * Progressive / Essential pass used when full 14-section generation hits HTTP 504 timeout.
  * Produces a lightweight, complete core synthesis (summary, theme, mindMap, priorities,
- * practical guidance, WhatsApp) in ~10–18s so all selected export formats remain usable.
+ * practical guidance, WhatsApp) in ~6–15s so all selected export formats remain usable.
  */
 export function buildProgressiveEssentialPlans(): ModelAttemptPlan[] {
   return [
@@ -441,10 +441,21 @@ export function buildProgressiveEssentialPlans(): ModelAttemptPlan[] {
       useSchema: true,
       schemaVariant: 'essential',
       attemptTimeoutMs: RESILIENCE_CONFIG.progressiveAttemptTimeoutMs,
-      maxOutputTokens: 6_144,
+      maxOutputTokens: 5_120,
       wave: 2,
       tier: 'progressive_essential',
       label: 'progressivo essencial rápido',
+    },
+    {
+      model: 'gemini-2.5-flash-lite',
+      retries: 1,
+      useSchema: true,
+      schemaVariant: 'essential',
+      attemptTimeoutMs: 26 * 1000,
+      maxOutputTokens: 5_120,
+      wave: 2,
+      tier: 'progressive_essential',
+      label: 'progressivo essencial leve',
     },
     {
       model: 'gemini-4-hydrogen',
@@ -453,21 +464,10 @@ export function buildProgressiveEssentialPlans(): ModelAttemptPlan[] {
       useSchema: true,
       schemaVariant: 'essential',
       attemptTimeoutMs: RESILIENCE_CONFIG.progressiveAttemptTimeoutMs,
-      maxOutputTokens: 6_144,
+      maxOutputTokens: 5_120,
       wave: 2,
       tier: 'progressive_essential',
       label: 'progressivo essencial alternativo',
-    },
-    {
-      model: 'gemini-2.5-flash-lite',
-      retries: 1,
-      useSchema: true,
-      schemaVariant: 'essential',
-      attemptTimeoutMs: 30 * 1000,
-      maxOutputTokens: 6_144,
-      wave: 2,
-      tier: 'progressive_essential',
-      label: 'progressivo essencial leve',
     },
   ];
 }
