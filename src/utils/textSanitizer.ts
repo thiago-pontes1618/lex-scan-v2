@@ -75,20 +75,42 @@ function normalizeVisualHomoglyphsAndOcrNoise(raw: string): string {
     .replace(VISUAL_HOMOGLYPH_REGEX, (ch) => VISUAL_HOMOGLYPH_MAP[ch] ?? ch)
     // 2. Repair mid-word OCR hyphenation across line breaks ("filo-\nsofia" -> "filosofia")
     .replace(/([A-Za-zÀ-ÿ]{3,})-\n([a-zà-ÿ]{2,})/g, '$1$2')
-    // 3. Repair missing "p." in OCR page citations like "( . 151)", ", . 151", "p.. 151", or leading ". 151"
+    // 3. Repair OCR capital "O" misread as digit "0" before quoted words (e.g. "0 'sim'" -> "O 'sim'")
+    .replace(/(^|[\s(\-–—:;])0(?=\s+['"“‘][A-Za-zÀ-ÿ]{2,})/g, '$1O')
+    // 4. Repair missing "p." in OCR page citations like "( . 151)", ", . 151", "p.. 151", "Cap. 4 . 151", or leading ". 151"
     .replace(/\bp\.{2,}\s*(\d{1,4})\b/gi, 'p. $1')
     .replace(/(\(\s*)\.\s*(\d{1,4})\b/g, '$1p. $2')
     .replace(/([,;:]\s*)\.\s*(\d{1,4})\b/g, '$1p. $2')
     .replace(/^\s*\.\s*(\d{1,4})\b/g, 'p. $1')
     .replace(
-      /(\b(?:cap\.?|cap[ií]tulo|se[çc][ãa]o|parte|livro|t[ií]tulo|art\.?|vol\.?|tomo)\s*[IVXLCDM0-9]+[^\n,.;:()]{0,20}?)\s+\.\s*(\d{1,4})\b/gi,
+      /(\b(?:cap\.?|cap[ií]tulo|se[çc][ãa]o|parte|livro|t[ií]tulo|art\.?|vol\.?|tomo)\s*[IVXLCDM0-9]+[^\n,.;:()]{0,24}?)\s+\.\s*(\d{1,4})\b/gi,
       '$1, p. $2'
     )
-    // 4. Repair stray spaced periods like " . " inside prose
-    .replace(/\s+\.\s+(?=[A-ZÀ-Ýa-zà-ÿ0-9])/g, '. ')
-    // 5. Normalize brand URL capitalization and strip residual "FJx" shorthand if ever emitted
+    .replace(/([A-Za-zÀ-ÿ]{2,})\s+\.\s*(\d{1,4})\b/g, '$1, p. $2')
+    // 5. Repair stray spaced periods like " . " inside prose
+    .replace(/\s+\.\s+(?=[A-ZÀ-Ýa-zà-ÿ])/g, '. ')
+    // 6. Normalize brand URL capitalization, institutional product spacing, and strip residual "FJx" shorthand
     .replace(/\b[IlL]sc-fejex\.com\.br\b/g, 'lsc-fejex.com.br')
-    .replace(/\bFJx\b(?:\s*[·|–—-]\s*)?/g, '');
+    .replace(/\bFeJEx\s*[·|–—-]\s*LexScan\b/g, 'FeJEx · Lex Scan')
+    .replace(/\bFJx\b(?:\s*[·|–—-]\s*)?/gi, '');
+}
+
+/**
+ * Normalizes inner LaTeX math expressions BEFORE stripping delimiters so broken
+ * constructs such as "$360^{\circ}.$", "$90/100$", and "Capítulo $28e~3'$" become
+ * clean natural-language text ("360°.", "90/100", "Capítulo 28 e 3").
+ */
+function normalizeMathInnerExpression(inner: string): string {
+  return inner
+    // Convert LaTeX non-breaking space (~) into a regular space
+    .replace(/~/g, ' ')
+    // Separate Portuguese/Spanish/French conjunctions glued to digits inside math mode (e.g. "28e 3" -> "28 e 3")
+    .replace(/(\d)\s*([eEyYaA])\s+(\d)/g, '$1 $2 $3')
+    .replace(/(\d)(e)(?=\s*\d)/g, '$1 $2 ')
+    // Remove stray LaTeX prime apostrophe attached to digits inside math mode (e.g. "3'" -> "3")
+    .replace(/(\d+)'+(?!\d)/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
 }
 
 /**
@@ -110,19 +132,36 @@ export function sanitizeNormativeText(
   // 0. Normalize accidental double-escaped backslashes before LaTeX commands (e.g. \\circ -> \circ, \\$ -> \$)
   text = text.replace(/\\\\(?=[A-Za-z§%&_,;:!()[\]$])/g, '\\');
 
-  // 1. Unwrap LaTeX display/inline math delimiters (including \$100/100\$ and $100/100$)
+  // 1. Unwrap LaTeX display/inline math delimiters (including \$100/100\$, $90/100$, $360^{\circ}.$, $28e~3'$)
   //    without breaking genuine currency values (e.g., R$ 100,00 / US$ 50)
   for (let pass = 0; pass < 3; pass++) {
     text = text
-      .replace(/\$\$([\s\S]*?)\$\$/g, '$1')
-      .replace(/\\\(([\s\S]*?)\\\)/g, '$1')
-      .replace(/\\\[([\s\S]*?)\\\]/g, '$1')
-      .replace(/\\\$([^$\n]{1,120}?)\\\$/g, '$1')
+      .replace(/\$\$([\s\S]*?)\$\$/g, (_m, inner: string) =>
+        normalizeMathInnerExpression(inner)
+      )
+      .replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner: string) =>
+        normalizeMathInnerExpression(inner)
+      )
+      .replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner: string) =>
+        normalizeMathInnerExpression(inner)
+      )
+      .replace(/\\\$([^$\n]{1,120}?)\\\$/g, (_m, inner: string) =>
+        normalizeMathInnerExpression(inner)
+      )
       .replace(
         /(?<!\b(?:[Rr]|[Uu][Ss]|[Cc][Aa]|[Aa][Uu]|[Nn][Zz]))\$([^$\n]{1,140}?)\$/g,
-        '$1'
+        (_m, inner: string) => normalizeMathInnerExpression(inner)
       );
   }
+
+  // Repair residual un-delimited LaTeX spacing/primes after chapter/page markers (e.g. "Capítulo 28e~3'")
+  text = text
+    .replace(/(\d+)([eEyY])~(\d+)'?/g, '$1 $2 $3')
+    .replace(/(\d+)~(\d+)/g, '$1 $2')
+    .replace(
+      /(\b(?:cap\.?|cap[ií]tulo|se[çc][ãa]o|parte|p\.|pp\.)\s*\d+(?:\s+[eEyY]\s+\d+)?)'+(?!\d)/gi,
+      '$1'
+    );
 
   // 2. Convert LaTeX fractions, roots, and formatting macros to plain readable text (run twice for nested macros)
   for (let pass = 0; pass < 3; pass++) {
@@ -135,8 +174,17 @@ export function sanitizeNormativeText(
       );
   }
 
-  // 3. Convert LaTeX ordinal superscripts, symbols, and subscripts to clean text (1º, 2ª, 3ª, nº)
+  // 3. Convert LaTeX degree angles (360°, 180°, 90°) vs. ordinal superscripts (1º, 2ª, 3ª, nº)
   text = text
+    // Preserve true degree symbol (°) for angle/360° expressions (e.g. "360^{\circ}" -> "360°")
+    .replace(
+      /\b(360|180|90|45|270)\s*\^\s*\{\s*(?:\\(?:rm|mathrm|text|textrm|bf|mathbf)\s*)?(?:\\circ|\\degree|\\textdegree|°|º)\s*\}/g,
+      '$1°'
+    )
+    .replace(
+      /\b(360|180|90|45|270)\s*(?:\^\s*)?(?:\\circ|\\degree|\\textdegree)\b/g,
+      '$1°'
+    )
     .replace(
       /(\d+)\s*\\textsuperscript\s*\{\s*(?:\\circ|\\degree|\\textdegree|\\textordmasculine|º|°|[oO])\s*\}/g,
       '$1º'
@@ -348,13 +396,45 @@ export function sanitizePdfExportText(input: string): string {
     .replace(/[“”]/g, '"')
     .replace(/[‘’]/g, "'")
     .replace(/[▪▫▸▹►●○■□◆◇★☆]/g, '-')
-    // Strip characters outside WinAnsi / Latin-1 printable range (prevents garbled Helvetica glyphs)
+  // Strip characters outside WinAnsi / Latin-1 printable range (prevents garbled Helvetica glyphs)
     .replace(/[^\x20-\x7E\xA0-\xFF\u2013\u2014\u2022\u2026]/g, '')
     .replace(/[ \t]+([,.;:!?])/g, '$1')
     .replace(/\([ \t]+/g, '(')
     .replace(/[ \t]+\)/g, ')')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
+}
+
+/**
+ * Post-processes wrapped PDF lines produced by jsPDF `splitTextToSize` to prevent
+ * orphan leading punctuation (e.g. lines starting with ",", ".", ")", ";") and
+ * punctuation-only orphan lines inside cards, KPIs, Mind Map nodes, and Infographic blocks.
+ */
+export function cleanWrappedPdfLines(rawLines: string[]): string[] {
+  const result: string[] = [];
+  for (const raw of rawLines) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+
+    // If a line consists exclusively of stray punctuation, attach to previous line or drop
+    if (/^[,.;:!?)\]]+$/.test(trimmed)) {
+      if (result.length > 0) {
+        result[result.length - 1] = `${result[result.length - 1]}${trimmed}`;
+      }
+      continue;
+    }
+
+    // If a line starts with orphan punctuation (e.g. "). texto" or ", texto"), pull punctuation onto previous line
+    const leadingPunct = trimmed.match(/^([,.;:!?)\]]+)\s+(.+)$/);
+    if (leadingPunct && result.length > 0) {
+      result[result.length - 1] = `${result[result.length - 1]}${leadingPunct[1]}`;
+      result.push(leadingPunct[2].trim());
+      continue;
+    }
+
+    result.push(trimmed);
+  }
+  return result;
 }
 
 export function normalizeLegalClassification(value: string): LegalClassification {
@@ -596,6 +676,16 @@ export function sanitizeNormativeAnalysis(
                 paginationDivergenceNote: cleanPlain(
                   analysis.bookProfile.paginationDivergenceNote
                 ),
+              }
+            : {}),
+          ...(analysis.bookProfile.structuralMeta
+            ? {
+                structuralMeta: {
+                  ...analysis.bookProfile.structuralMeta,
+                  unifiedScopeLabel: cleanPlain(
+                    analysis.bookProfile.structuralMeta.unifiedScopeLabel
+                  ),
+                },
               }
             : {}),
         }

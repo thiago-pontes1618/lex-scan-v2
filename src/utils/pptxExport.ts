@@ -40,6 +40,7 @@ import {
   buildCleanRunningHeaderTitle,
   buildEditorialSummaryViewModel,
 } from './summaryEditorial';
+import { refineBookWorkAnalysis } from './bookWorkProfile';
 
 const SLIDE_W = 10; // 16:9 widescreen width in inches
 const SLIDE_H = 5.625; // 16:9 widescreen height in inches
@@ -229,19 +230,32 @@ export function buildAnalysisPptxPresentation(
   deliverable: PdfExportFormat = 'slides',
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): PptxGenJS {
-  const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
   const lang = resolveRecordLanguage(record);
+  const sanitizedBase = sanitizeNormativeAnalysis(record.analysis);
+  const analysis =
+    scanMode === 'Scan de Livros / Obras'
+      ? refineBookWorkAnalysis(sanitizedBase)
+      : sanitizedBase;
+  const effectiveRecord: SavedAnalysisRecord = {
+    ...record,
+    scanMode,
+    analysis,
+  };
   const locale = getPdfLocaleBundle(lang, scanMode);
-  const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
-  const theme = resolveSlideTheme(record, analysis, scanMode);
+  const mindMap = deriveMindMapData(effectiveRecord);
+  const theme = resolveSlideTheme(effectiveRecord, analysis, scanMode);
   const fonts = getFontFaces(theme);
   const includeBrand = options.includeBrand;
+  const editorial = buildEditorialSummaryViewModel(effectiveRecord, scanMode);
+  const isNormativeGenre = editorial.isNormativeGenre;
 
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_16x9';
   const docTitle = clean(
-    analysis.identification.documentAnalyzed || record.fileName
+    (editorial.genre === 'book_work' ? editorial.documentTitle : '') ||
+      analysis.identification.documentAnalyzed ||
+      record.fileName
   );
   pptx.title = docTitle;
   pptx.subject = locale.scanModeLabel;
@@ -264,8 +278,6 @@ export function buildAnalysisPptxPresentation(
   const coverTitleHex = safeHex(theme.coverTitle, theme.dominant, 7.0);
   const coverSubHex = safeHex(theme.coverSubtitle, theme.dominant, 4.8);
   const coverMutedHex = safeHex(theme.coverMuted, theme.dominant, 3.8);
-  const editorial = buildEditorialSummaryViewModel(record, scanMode);
-  const isNormativeGenre = editorial.isNormativeGenre;
   const alertBgHex = rgbToHex(theme.alertSurface);
   const alertBorderHex = rgbToHex(theme.alertBorder);
   const alertHeadHex = safeHex(theme.alertHeading, theme.alertSurface, 4.5);
@@ -591,7 +603,11 @@ export function buildAnalysisPptxPresentation(
   // SLIDE 3: VERIFIED METRICS (IF PRESENT) + RANKED PRIORITIES
   // =========================================================================
   const s3 = createContentSlide(locale.slide3Eyebrow, locale.slide3Title);
-  const verifiedMetrics = (analysis.documentTheme?.verifiedMetrics ?? []).slice(0, 4);
+  const verifiedMetrics = (
+    editorial.genre === 'book_work' && editorial.verifiedMetrics.length > 0
+      ? editorial.verifiedMetrics
+      : analysis.documentTheme?.verifiedMetrics ?? []
+  ).slice(0, 4);
   let prioritiesY = 1.15;
 
   if (verifiedMetrics.length > 0) {
@@ -761,7 +777,11 @@ export function buildAnalysisPptxPresentation(
   // =========================================================================
   // SLIDE 4 (AND 4B IF NEEDED): DETERMINATIONS / FINDINGS EDITABLE TABLE
   // =========================================================================
-  const allDets = (analysis.determinationMap ?? []).slice(0, 8);
+  const allDets = (
+    editorial.genre === 'book_work' && editorial.determinations.length > 0
+      ? editorial.determinations
+      : analysis.determinationMap ?? []
+  ).slice(0, 8);
   if (allDets.length > 0) {
     const detChunks = [allDets.slice(0, 4)];
     if (allDets.length > 4) {

@@ -18,9 +18,11 @@ import {
   type PdfLocaleBundle,
 } from './pdfI18n';
 import {
+  cleanWrappedPdfLines,
   sanitizeNormativeAnalysis,
   sanitizePdfExportText,
 } from './textSanitizer';
+import { refineBookWorkAnalysis } from './bookWorkProfile';
 import {
   clampSentence,
   deriveMindMapData,
@@ -263,8 +265,12 @@ export function buildDashboardPdfDocument(
   _logoDataUrl: string | null = null,
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
-  const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
+  const baseAnalysis = sanitizeNormativeAnalysis(record.analysis);
+  const analysis =
+    scanMode === 'Scan de Livros / Obras'
+      ? refineBookWorkAnalysis(baseAnalysis)
+      : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
   const editorial = buildEditorialSummaryViewModel(record, scanMode);
@@ -305,7 +311,7 @@ export function buildDashboardPdfDocument(
     doc.setFont('helvetica', bold ? 'bold' : 'normal');
     doc.setFontSize(fontSize);
     const raw = doc.splitTextToSize(clean, Math.max(14, maxWidth)) as string[];
-    return raw.map((l) => l.trim()).filter(Boolean);
+    return cleanWrappedPdfLines(raw);
   };
 
   const fitScaledOrWrap = (
@@ -526,42 +532,79 @@ export function buildDashboardPdfDocument(
             ? 'Indicadores numéricos y conteos estructurales extraídos directamente de la fuente.'
             : 'Numeric indicators and structural counts verified directly from the source document.',
       }
-    : {
-        overviewTitle: isPt
-          ? 'Síntese do Tema, Objetivo e Enquadramento'
-          : isEs
-            ? 'Síntesis del Tema, Objetivo y Encuadre'
-            : 'Theme, Objective & Scope Synthesis',
-        chartTitle: isPt
-          ? 'Panorama Estrutural do Conteúdo Analisado'
-          : isEs
-            ? 'Panorama Estructural del Contenido Analizado'
-            : 'Structural Profile of Analyzed Content',
-        prioritiesTitle: isPt
-          ? 'Prioridades e Achados-Chave'
-          : isEs
-            ? 'Prioridades y Hallazgos Clave'
-            : 'Key Priorities & Findings',
-        risksTitle: isPt
-          ? 'Pontos Críticos e Limitações'
-          : isEs
-            ? 'Puntos Críticos y Limitaciones'
-            : 'Critical Points & Limitations',
-        actionsTitle: isPt
-          ? 'Ações Práticas e Encaminhamentos'
-          : isEs
-            ? 'Acciones Prácticas y Recomendaciones'
-            : 'Practical Actions & Next Steps',
-        kpiFindings: isPt ? 'Achados Mapeados' : isEs ? 'Hallazgos Clave' : 'Mapped Findings',
-        kpiPriorities: isPt ? 'Pontos Prioritários' : isEs ? 'Puntos Prioritarios' : 'Key Priorities',
-        kpiRisks: isPt ? 'Limitações e Alertas' : isEs ? 'Limitaciones y Alertas' : 'Limitations & Risks',
-        kpiActions: isPt ? 'Encaminhamentos' : isEs ? 'Recomendaciones' : 'Action Steps',
-        metricsIntegrityNote: isPt
-          ? 'Todos os números e referências foram verificados na fonte analisada, sem estimativas externas.'
-          : isEs
-            ? 'Todos los números y referencias fueron verificados en la fuente analizada, sin estimaciones.'
-            : 'All figures and references are verified directly in the source document without estimation.',
-      };
+    : editorial.genre === 'book_work'
+      ? {
+          overviewTitle: isPt
+            ? 'Síntese da Obra: Premissa, Gênero e Arco'
+            : isEs
+              ? 'Síntesis de la Obra: Premisa, Género y Arco'
+              : 'Work Synthesis: Premise, Genre & Arc',
+          chartTitle: isPt
+            ? 'Arquitetura Narrativa / Conceitual da Obra'
+            : isEs
+              ? 'Arquitectura Narrativa / Conceptual de la Obra'
+              : 'Narrative / Conceptual Architecture',
+          prioritiesTitle: isPt
+            ? 'Eixos e Viradas Prioritárias'
+            : isEs
+              ? 'Ejes y Giros Prioritarios'
+              : 'Core Axes & Turning Points',
+          risksTitle: isPt
+            ? 'Dilemas Centrais e Notas de Paginação'
+            : isEs
+              ? 'Dilemas Centrales y Notas de Paginación'
+              : 'Central Dilemmas & Pagination Notes',
+          actionsTitle: isPt
+            ? 'Roteiro de Leitura, Debate e Apropriação'
+            : isEs
+              ? 'Guía de Lectura, Debate y Aplicación'
+              : 'Reading, Debate & Study Roadmap',
+          kpiFindings: isPt ? 'Partes / Capítulos' : isEs ? 'Partes / Capítulos' : 'Parts / Chapters',
+          kpiPriorities: isPt ? 'Eixos Prioritários' : isEs ? 'Ejes Prioritarios' : 'Priority Axes',
+          kpiRisks: isPt ? 'Dilemas e Paginação' : isEs ? 'Dilemas y Paginación' : 'Dilemmas & Notes',
+          kpiActions: isPt ? 'Roteiro de Estudo' : isEs ? 'Guía de Estudio' : 'Study Roadmap',
+          metricsIntegrityNote: isPt
+            ? 'Contagens estruturais, capítulos e paginação reconciliados diretamente com a obra analisada.'
+            : isEs
+              ? 'Conteos estructurales, capítulos y paginación reconciliados directamente con la obra.'
+              : 'Structural counts, chapters, and pagination reconciled directly with the analyzed work.',
+        }
+      : {
+          overviewTitle: isPt
+            ? 'Síntese do Tema, Objetivo e Enquadramento'
+            : isEs
+              ? 'Síntesis del Tema, Objetivo y Encuadre'
+              : 'Theme, Objective & Scope Synthesis',
+          chartTitle: isPt
+            ? 'Panorama Estrutural do Conteúdo Analisado'
+            : isEs
+              ? 'Panorama Estructural del Contenido Analizado'
+              : 'Structural Profile of Analyzed Content',
+          prioritiesTitle: isPt
+            ? 'Prioridades e Achados-Chave'
+            : isEs
+              ? 'Prioridades y Hallazgos Clave'
+              : 'Key Priorities & Findings',
+          risksTitle: isPt
+            ? 'Pontos Críticos e Limitações'
+            : isEs
+              ? 'Puntos Críticos y Limitaciones'
+              : 'Critical Points & Limitations',
+          actionsTitle: isPt
+            ? 'Ações Práticas e Encaminhamentos'
+            : isEs
+              ? 'Acciones Prácticas y Recomendaciones'
+              : 'Practical Actions & Next Steps',
+          kpiFindings: isPt ? 'Achados Mapeados' : isEs ? 'Hallazgos Clave' : 'Mapped Findings',
+          kpiPriorities: isPt ? 'Pontos Prioritários' : isEs ? 'Puntos Prioritarios' : 'Key Priorities',
+          kpiRisks: isPt ? 'Limitações e Alertas' : isEs ? 'Limitaciones y Alertas' : 'Limitations & Risks',
+          kpiActions: isPt ? 'Encaminhamentos' : isEs ? 'Recomendaciones' : 'Action Steps',
+          metricsIntegrityNote: isPt
+            ? 'Todos os números e referências foram verificados na fonte analisada, sem estimativas externas.'
+            : isEs
+              ? 'Todos los números y referencias fueron verificados en la fuente analizada, sin estimaciones.'
+              : 'All figures and references are verified directly in the source document without estimation.',
+        };
 
   const CANVAS_BG: RgbColor = [245, 247, 251];
   const CARD_WHITE: RgbColor = [255, 255, 255];
@@ -729,15 +772,22 @@ export function buildDashboardPdfDocument(
     COLOR_COBALT,
   ];
 
+  const bookMeta = editorial.bookProfile?.structuralMeta;
   const structuralFallbackTiles: DashboardKpiTile[] = [
     {
       label: dashStrings.kpiFindings,
-      value: String(determinations.length),
-      context: isPt
-        ? `${editorial.panoramaRows.length} eixos de síntese no documento`
-        : isEs
-          ? `${editorial.panoramaRows.length} ejes de síntesis en el documento`
-          : `${editorial.panoramaRows.length} synthesis dimensions mapped`,
+      value:
+        editorial.genre === 'book_work' && bookMeta?.maxReferencedChapter
+          ? `Cap. 1–${bookMeta.maxReferencedChapter}`
+          : String(determinations.length),
+      context:
+        editorial.genre === 'book_work' && bookMeta?.unifiedScopeLabel
+          ? bookMeta.unifiedScopeLabel
+          : isPt
+            ? `${editorial.panoramaRows.length} eixos de síntese no documento`
+            : isEs
+              ? `${editorial.panoramaRows.length} ejes de síntesis en el documento`
+              : `${editorial.panoramaRows.length} synthesis dimensions mapped`,
       accent: theme.supportOnLight,
     },
     {
@@ -753,11 +803,18 @@ export function buildDashboardPdfDocument(
     {
       label: dashStrings.kpiRisks,
       value: String(criticalCount),
-      context: isPt
-        ? `${editorial.criticalRisks.length} críticos · ${editorial.attentionAndGaps.length} pontos de atenção`
-        : isEs
-          ? `${editorial.criticalRisks.length} críticos · ${editorial.attentionAndGaps.length} puntos de atención`
-          : `${editorial.criticalRisks.length} critical · ${editorial.attentionAndGaps.length} cautions`,
+      context:
+        editorial.genre === 'book_work' && bookMeta?.hasPaginationDivergence
+          ? isPt
+            ? `${editorial.criticalRisks.length} dilemas · paginação Obra vs. PDF divergente`
+            : isEs
+              ? `${editorial.criticalRisks.length} dilemas · paginación Obra vs. PDF divergente`
+              : `${editorial.criticalRisks.length} dilemmas · Edition vs. PDF pagination offset`
+          : isPt
+            ? `${editorial.criticalRisks.length} críticos · ${editorial.attentionAndGaps.length} pontos de atenção`
+            : isEs
+              ? `${editorial.criticalRisks.length} críticos · ${editorial.attentionAndGaps.length} puntos de atención`
+              : `${editorial.criticalRisks.length} critical · ${editorial.attentionAndGaps.length} cautions`,
       accent: COLOR_AMBER,
     },
     {
@@ -793,21 +850,20 @@ export function buildDashboardPdfDocument(
 
   const measuredKpis = kpiTiles.map((tile) => {
     const labelBlock = fitCompleteDashBox(tile.label, kpiInnerW, 8.2, 7.2, 6.4, true, 0.43);
-    const valBlock = fitScaledOrWrap(tile.value, kpiInnerW, 14.0, 9.2, true, 0.42);
-    const ctxLines = wrapFull(tile.context, kpiInnerW, 6.5, false);
-    const ctxLh = Number((6.5 * 0.43).toFixed(2));
+    const valBlock = fitScaledOrWrap(tile.value, kpiInnerW, 13.6, 8.8, true, 0.42);
+    const ctxBlock = fitCompleteDashBox(tile.context, kpiInnerW, 10.2, 6.4, 5.7, false, 0.43);
     const h =
       5.2 +
       labelBlock.totalHeight +
-      2.2 +
+      2.0 +
       valBlock.totalHeight +
-      1.8 +
-      ctxLines.length * ctxLh +
+      1.6 +
+      ctxBlock.totalHeight +
       3.4;
-    return { tile, labelBlock, valBlock, ctxLines, ctxLh, h };
+    return { tile, labelBlock, valBlock, ctxBlock, h };
   });
 
-  const kpiH = Math.min(34, Math.max(24.5, ...measuredKpis.map((k) => k.h)));
+  const kpiH = Math.min(35.5, Math.max(24.5, ...measuredKpis.map((k) => k.h)));
 
   measuredKpis.forEach((k, idx) => {
     const x = marginX + idx * (kpiW + kpiGap);
@@ -821,9 +877,9 @@ export function buildDashboardPdfDocument(
     doc.rect(x + 2.5, cursorY, kpiW - 5, 1.3, 'F');
 
     let ty = cursorY + 5.6;
-    ty = drawDashBlock(k.labelBlock, x + 3.8, ty, COLOR_MUTED, CARD_WHITE, true, 0.43) + 2.0;
+    ty = drawDashBlock(k.labelBlock, x + 3.8, ty, COLOR_MUTED, CARD_WHITE, true, 0.43) + 1.8;
     ty = drawDashBlock(k.valBlock, x + 3.8, ty, COLOR_INK, CARD_WHITE, true, 0.42) + 1.0;
-    drawDashLines(k.ctxLines, x + 3.8, ty, 6.5, COLOR_SUBTLE, CARD_WHITE, false, 0.43);
+    drawDashBlock(k.ctxBlock, x + 3.8, ty, COLOR_SUBTLE, CARD_WHITE, false, 0.43);
   });
 
   cursorY += kpiH + 4.5;
@@ -1454,8 +1510,12 @@ export function buildInfographicPdfDocument(
   _logoDataUrl: string | null = null,
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
-  const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
+  const baseAnalysis = sanitizeNormativeAnalysis(record.analysis);
+  const analysis =
+    scanMode === 'Scan de Livros / Obras'
+      ? refineBookWorkAnalysis(baseAnalysis)
+      : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
   const editorial = buildEditorialSummaryViewModel(record, scanMode);
@@ -1534,7 +1594,7 @@ export function buildInfographicPdfDocument(
     doc.setFont('helvetica', bold ? 'bold' : 'normal');
     doc.setFontSize(fontSize);
     const raw = doc.splitTextToSize(clean, Math.max(12, maxWidth)) as string[];
-    return raw.map((l) => l.trim()).filter(Boolean);
+    return cleanWrappedPdfLines(raw);
   };
 
   const fitSingleOrWrap = (
@@ -2002,7 +2062,10 @@ export function buildInfographicPdfDocument(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(metaFit.fontSize);
   doc.setTextColor(214, 224, 238);
-  doc.text(metaFit.lines[0] || dateText, pageWidth - marginX, 15.1, { align: 'right' });
+  const safeMetaLine = metaFit.lines[0] || dateText || '';
+  if (safeMetaLine) {
+    doc.text(safeMetaLine, pageWidth - marginX, 15.1, { align: 'right' });
+  }
 
   // =========================================================================
   // BAND 1: BLOCK 01 — EXECUTIVE VISION HERO + VERIFIED NUMBERS / FRAMING
@@ -2992,8 +3055,12 @@ export function buildSlidesPdfDocument(
   _logoDataUrl: string | null = null,
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
-  const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
+  const baseAnalysis = sanitizeNormativeAnalysis(record.analysis);
+  const analysis =
+    scanMode === 'Scan de Livros / Obras'
+      ? refineBookWorkAnalysis(baseAnalysis)
+      : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
   const editorial = buildEditorialSummaryViewModel(record, scanMode);

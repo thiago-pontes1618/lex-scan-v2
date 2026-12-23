@@ -47,6 +47,7 @@ import {
   sanitizeNormativeAnalysis,
 } from './src/utils/textSanitizer.ts';
 import {
+  detectRawBookPackageFlaws,
   refineBookWorkAnalysis,
   sanitizeBookWorkProfile,
 } from './src/utils/bookWorkProfile.ts';
@@ -2205,12 +2206,17 @@ async function createServer() {
           ),
         };
 
+        const rawBookFlaws =
+          scanMode === 'Scan de Livros / Obras'
+            ? detectRawBookPackageFlaws(normalized)
+            : undefined;
         const baseSanitized = sanitizeNormativeAnalysis(normalized);
         const sanitizedAnalysis =
           scanMode === 'Scan de Livros / Obras'
             ? refineBookWorkAnalysis(baseSanitized, {
                 wasTruncated: localExtraction.wasTruncated,
                 isProgressivePartial,
+                rawFlaws: rawBookFlaws,
               })
             : enforceHonestIqcrAudit(baseSanitized, {
                 wasTruncated: localExtraction.wasTruncated,

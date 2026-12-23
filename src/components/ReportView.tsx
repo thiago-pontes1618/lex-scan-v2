@@ -50,8 +50,7 @@ import {
 import { exportDeliverableToDocx } from '../utils/docxExport';
 import { exportDeliverableToPptx } from '../utils/pptxExport';
 import {
-  EXPORT_BRAND_MARK,
-  EXPORT_BRAND_URL,
+  EXPORT_BRAND_FOOTER,
   type ExportFileType,
 } from '../utils/exportTypes';
 import { FejexLogo } from './FejexLogo';
@@ -310,7 +309,7 @@ export function ReportView({
         </label>
         <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
           {includeBrand
-            ? `Ativo: rodapé institucional discreto (${EXPORT_BRAND_MARK} · ${EXPORT_BRAND_URL}) em PDF, Word e PowerPoint, mantendo a capa limpa.`
+            ? `Ativo: rodapé institucional discreto (${EXPORT_BRAND_FOOTER}) em PDF, Word e PowerPoint, mantendo a capa limpa.`
             : 'Desativado: arquivos PDF, Word (.docx) e PowerPoint (.pptx) neutros, sem logotipo, nome da marca ou URL.'}
         </p>
       </div>
@@ -615,12 +614,14 @@ export function ReportView({
                     {analysis.bookProfile.literaryGenre}
                   </span>
                 )}
-                {analysis.bookProfile.partsAndChapters.length > 0 && (
+                {(analysis.bookProfile.structuralMeta?.unifiedScopeLabel ||
+                  analysis.bookProfile.partsAndChapters.length > 0) && (
                   <span>
                     <strong className="font-semibold text-slate-800 dark:text-slate-100">
-                      Partes / Capítulos mapeados:
+                      Estrutura mapeada:
                     </strong>{' '}
-                    {analysis.bookProfile.partsAndChapters.length}
+                    {analysis.bookProfile.structuralMeta?.unifiedScopeLabel ||
+                      `${analysis.bookProfile.partsAndChapters.length} partes / capítulos`}
                   </span>
                 )}
               </div>

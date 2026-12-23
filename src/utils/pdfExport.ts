@@ -20,9 +20,11 @@ import {
   resolveRecordLanguage,
 } from './pdfI18n';
 import {
+  cleanWrappedPdfLines,
   sanitizeNormativeAnalysis,
   sanitizePdfExportText,
 } from './textSanitizer';
+import { refineBookWorkAnalysis } from './bookWorkProfile';
 import {
   buildCleanExportFilename,
   DEFAULT_EXPORT_OPTIONS,
@@ -110,13 +112,55 @@ export function truncateToWidth(
 }
 
 export function clampSentence(text: string, maxChars: number): string {
-  const clean = sanitizePdfExportText(text);
+  const clean = sanitizePdfExportText(text)
+    .replace(/(?:\.{3,}|…)\s*$/g, '')
+    .trim();
   if (!clean) return '';
   if (clean.length <= maxChars) return clean;
+
+  // Prefer complete sentence boundary within budget (zero meaning-distorting "...")
+  const sentences = clean
+    .split(/(?<=[.!?])\s+(?=[A-ZÀ-Ý0-9"'(])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (sentences.length > 1) {
+    let acc = '';
+    for (const s of sentences) {
+      const next = acc ? `${acc} ${s}` : s;
+      if (next.length <= maxChars) {
+        acc = next;
+      } else {
+        break;
+      }
+    }
+    if (acc && acc.length >= Math.min(28, maxChars * 0.45)) {
+      return acc;
+    }
+  }
+
+  // Fallback: natural clause boundary (; / — / ,) or whole word without trailing connectors
   const sliced = clean.slice(0, maxChars);
-  const lastSpace = sliced.lastIndexOf(' ');
-  const cut = lastSpace > maxChars * 0.55 ? sliced.slice(0, lastSpace) : sliced;
-  return `${cut.replace(/[,;:\-–—]+$/, '').trim()}...`;
+  const clauseIdx = Math.max(
+    sliced.lastIndexOf('; '),
+    sliced.lastIndexOf(' — '),
+    sliced.lastIndexOf(', ')
+  );
+  let cut =
+    clauseIdx >= maxChars * 0.52
+      ? sliced.slice(0, clauseIdx)
+      : (() => {
+          const lastSpace = sliced.lastIndexOf(' ');
+          return lastSpace > maxChars * 0.55 ? sliced.slice(0, lastSpace) : sliced;
+        })();
+
+  const trailingConnectors =
+    /\s+(?:de|da|do|das|dos|e|em|no|na|nos|nas|a|o|as|os|para|por|com|sem|que|ou|ao|of|the|and|for|to|in|with|or|y|del|la|el)$/i;
+  for (let i = 0; i < 3; i++) {
+    cut = cut.replace(/[,;:\-–—(]+$/, '').trim();
+    if (!trailingConnectors.test(cut)) break;
+    cut = cut.replace(trailingConnectors, '').trim();
+  }
+  return cut.replace(/[,;:\-–—(]+$/, '').trim();
 }
 
 /**
@@ -239,7 +283,9 @@ export function buildAnalysisPdfDocument(
     if (!clean) return [];
     doc.setFont(font, bold ? 'bold' : 'normal');
     doc.setFontSize(fontSize);
-    return doc.splitTextToSize(clean, Math.max(14, maxWidth)) as string[];
+    return cleanWrappedPdfLines(
+      doc.splitTextToSize(clean, Math.max(14, maxWidth)) as string[]
+    );
   };
 
   const ensureSpace = (neededMm: number): boolean => {
@@ -1534,8 +1580,12 @@ function condenseMindMapSentence(text: string, maxChars: number): string {
  * zero artificial normative tags on academic/editorial works, full verbatim references).
  */
 export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
-  const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
+  const baseAnalysis = sanitizeNormativeAnalysis(record.analysis);
+  const analysis =
+    scanMode === 'Scan de Livros / Obras'
+      ? refineBookWorkAnalysis(baseAnalysis)
+      : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
   const editorial = buildEditorialSummaryViewModel(record, scanMode);
@@ -1890,13 +1940,17 @@ export function buildMindMapPdfDocument(
   _logoDataUrl: string | null = null,
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
-  const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
+  const baseAnalysis = sanitizeNormativeAnalysis(record.analysis);
+  const analysis =
+    scanMode === 'Scan de Livros / Obras'
+      ? refineBookWorkAnalysis(baseAnalysis)
+      : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
   const editorial = buildEditorialSummaryViewModel(record, scanMode);
   const theme = resolveSlideTheme(record, analysis, scanMode);
-  const mindMap = deriveMindMapData(record);
+  const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
   const includeBrand = options.includeBrand;
   const isPt = lang === 'pt-BR';
   const isEs = lang === 'es';
@@ -1942,7 +1996,7 @@ export function buildMindMapPdfDocument(
     doc.setFont('helvetica', bold ? 'bold' : 'normal');
     doc.setFontSize(fontSize);
     const raw = doc.splitTextToSize(clean, Math.max(12, maxWidth)) as string[];
-    return raw.map((l) => l.trim()).filter(Boolean);
+    return cleanWrappedPdfLines(raw);
   };
 
   const fitSingleLineScale = (

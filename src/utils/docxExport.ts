@@ -34,6 +34,7 @@ import {
   sanitizeNormativeAnalysis,
   sanitizePdfExportText,
 } from './textSanitizer';
+import { refineBookWorkAnalysis } from './bookWorkProfile';
 import {
   buildCleanExportFilename,
   DEFAULT_EXPORT_OPTIONS,
@@ -913,8 +914,12 @@ export function buildAnalysisDocxDocument(
     return buildQualifiedSummaryDocxDocument(record, options);
   }
 
-  const analysis = sanitizeNormativeAnalysis(record.analysis);
   const scanMode = resolveScanMode(record);
+  const baseAnalysis = sanitizeNormativeAnalysis(record.analysis);
+  const analysis =
+    scanMode === 'Scan de Livros / Obras'
+      ? refineBookWorkAnalysis(baseAnalysis)
+      : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const labels = getPdfLocaleBundle(lang, scanMode);
   const editorial = buildEditorialSummaryViewModel(record, scanMode);
@@ -923,7 +928,9 @@ export function buildAnalysisDocxDocument(
   const includeBrand = options.includeBrand;
 
   const docTitle = cleanText(
-    analysis.identification.documentAnalyzed || record.fileName
+    editorial.documentTitle ||
+      analysis.identification.documentAnalyzed ||
+      record.fileName
   );
   const deliverableLabel =
     deliverable === 'mindmap'
@@ -1059,7 +1066,7 @@ export function buildAnalysisDocxDocument(
   );
 
   // Verified Numeric Metrics Table (if present in PDF — zero fabricated numbers)
-  const verifiedMetrics = analysis.documentTheme?.verifiedMetrics ?? [];
+  const verifiedMetrics = editorial.verifiedMetrics;
   if (verifiedMetrics.length > 0) {
     children.push(makeSubHeading(labels.dashboardVerifiedMetricsTitle));
     children.push(
@@ -1072,36 +1079,42 @@ export function buildAnalysisDocxDocument(
     children.push(makeSpacer(100));
   }
 
-  if (analysis.executiveSummary) {
-    const ex = analysis.executiveSummary;
-    const execRows: string[][] = [
-      [labels.execLabels[0], ex.normObject],
-      [labels.execLabels[1], ex.appliesTo],
-      [labels.execLabels[2], ex.purpose],
-      [labels.execLabels[3], ex.whatEffectivelyChanges],
-      [labels.execLabels[4], ex.mainDeterminations],
-      [labels.execLabels[5], ex.schoolDecisionsNeeded],
-      [labels.execLabels[6], ex.effectiveDate],
-      [labels.execLabels[7], ex.revokedOrAlteredNorms],
-    ].filter(([, val]) => Boolean(val && val.trim()));
+  const execRows: string[][] =
+    editorial.genre === 'book_work'
+      ? editorial.panoramaRows.map((row) => [row.label, row.value])
+      : analysis.executiveSummary
+        ? [
+            [labels.execLabels[0], analysis.executiveSummary.normObject],
+            [labels.execLabels[1], analysis.executiveSummary.appliesTo],
+            [labels.execLabels[2], analysis.executiveSummary.purpose],
+            [labels.execLabels[3], analysis.executiveSummary.whatEffectivelyChanges],
+            [labels.execLabels[4], analysis.executiveSummary.mainDeterminations],
+            [labels.execLabels[5], analysis.executiveSummary.schoolDecisionsNeeded],
+            [labels.execLabels[6], analysis.executiveSummary.effectiveDate],
+            [labels.execLabels[7], analysis.executiveSummary.revokedOrAlteredNorms],
+          ].filter(([, val]) => Boolean(val && val.trim()))
+        : [];
 
-    if (execRows.length > 0) {
-      children.push(makeSpacer(60));
-      children.push(
-        makeStyledTable(
-          [labels.dashboardOverviewTitle, labels.determinationLabel],
-          execRows,
-          [32, 68]
-        )
-      );
-      children.push(makeSpacer(100));
-    }
+  if (execRows.length > 0) {
+    children.push(makeSpacer(60));
+    children.push(
+      makeStyledTable(
+        [labels.dashboardOverviewTitle, labels.determinationLabel],
+        execRows,
+        [32, 68]
+      )
+    );
+    children.push(makeSpacer(100));
   }
 
   // Section: Determination Map & Ranked Priorities
   children.push(makeSectionHeading(`${sectionNum++}.`, labels.sec2));
-  if (analysis.determinationMap && analysis.determinationMap.length > 0) {
-    const detRows = analysis.determinationMap.map((d) => [
+  const activeDeterminations =
+    editorial.genre === 'book_work'
+      ? editorial.determinations
+      : (analysis.determinationMap ?? []);
+  if (activeDeterminations.length > 0) {
+    const detRows = activeDeterminations.map((d) => [
       isNormativeGenre
         ? `${getLocalizedClassification(d.classification, lang)}\n${d.provision}`
         : d.provision,

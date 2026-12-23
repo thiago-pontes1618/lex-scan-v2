@@ -428,6 +428,13 @@ export interface BookDilemmaItem {
   reference: string;
 }
 
+export interface BookStructuralMeta {
+  mappedPartsCount: number;
+  maxReferencedChapter?: number;
+  hasPaginationDivergence: boolean;
+  unifiedScopeLabel: string;
+}
+
 export interface BookWorkProfile {
   workTitle: string;
   authorOrInstitution?: string;
@@ -438,6 +445,7 @@ export interface BookWorkProfile {
   mainCharactersOrActors: BookCharacterOrActorItem[];
   centralDilemmas: BookDilemmaItem[];
   paginationDivergenceNote?: string;
+  structuralMeta?: BookStructuralMeta;
 }
 
 export interface NormativeAnalysis {
