@@ -430,7 +430,10 @@ export interface BookDilemmaItem {
 
 export interface BookStructuralMeta {
   mappedPartsCount: number;
+  maxReferencedPart?: number;
   maxReferencedChapter?: number;
+  editionPageRange?: string;
+  pdfPageRange?: string;
   hasPaginationDivergence: boolean;
   unifiedScopeLabel: string;
 }

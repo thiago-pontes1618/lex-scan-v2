@@ -23,6 +23,7 @@ import {
 } from './textSanitizer';
 import {
   buildBookEditorialEnrichment,
+  normalizeBookEntityKey,
   refineBookWorkAnalysis,
 } from './bookWorkProfile';
 
@@ -1711,6 +1712,7 @@ export function buildEditorialSummaryViewModel(
   // Section 2: Core findings / axes / pillars / parts & chapters / determinations
   const determinations: LegalDetermination[] = [];
   const seenDetTexts: string[] = [];
+  const seenBookDetKeys = new Set<string>();
   const rawDeterminations: LegalDetermination[] = bookEnrichment
     ? [...bookEnrichment.extraDeterminations, ...(analysis.determinationMap ?? [])]
     : (analysis.determinationMap ?? []);
@@ -1718,6 +1720,13 @@ export function buildEditorialSummaryViewModel(
     const det = cleanCompleteProse(d.determination);
     if (!det || isBoilerplateOrEmpty(det)) continue;
     if (isRedundantAgainst(det, seenDetTexts, 0.82)) continue;
+    if (genre === 'book_work') {
+      const detEntityKey = normalizeBookEntityKey(
+        `${d.responsible || ''} ${det.split(':')[0] || det.slice(0, 64)}`
+      );
+      if (detEntityKey && seenBookDetKeys.has(detEntityKey)) continue;
+      if (detEntityKey) seenBookDetKeys.add(detEntityKey);
+    }
     seenDetTexts.push(det);
 
     const impact = cleanCompleteProse(d.practicalImpact);
@@ -1765,6 +1774,7 @@ export function buildEditorialSummaryViewModel(
   // Section 3: Agents / Authors / Characters / Concepts / Institutions
   const agents: AgentResponsibility[] = [];
   const seenAgents: string[] = [];
+  const seenBookEntityIdx = new Map<string, number>();
   const rawAgents: AgentResponsibility[] = bookEnrichment
     ? [...bookEnrichment.extraAgents, ...(analysis.agentResponsibilities ?? [])]
     : (analysis.agentResponsibilities ?? []);
@@ -1774,13 +1784,32 @@ export function buildEditorialSummaryViewModel(
     if (!agentName || !attr || isBoilerplateOrEmpty(agentName) || isBoilerplateOrEmpty(attr)) {
       continue;
     }
+    const formattedRef = formatTraceableReference(a.legalBasis, strings);
+    if (genre === 'book_work') {
+      const entityKey = normalizeBookEntityKey(agentName);
+      if (entityKey && seenBookEntityIdx.has(entityKey)) {
+        const existingIdx = seenBookEntityIdx.get(entityKey)!;
+        const existing = agents[existingIdx];
+        if (
+          formattedRef &&
+          formattedRef !== strings.unverifiableLocationNotice &&
+          (!existing.legalBasis || existing.legalBasis === strings.unverifiableLocationNotice)
+        ) {
+          agents[existingIdx] = { ...existing, legalBasis: formattedRef };
+        }
+        continue;
+      }
+      if (entityKey) {
+        seenBookEntityIdx.set(entityKey, agents.length);
+      }
+    }
     const key = `${agentName} ${attr}`;
     if (isRedundantAgainst(key, seenAgents, 0.82)) continue;
     seenAgents.push(key);
     agents.push({
       agent: agentName,
       attributions: attr,
-      legalBasis: formatTraceableReference(a.legalBasis, strings),
+      legalBasis: formattedRef,
     });
   }
 
@@ -1873,6 +1902,7 @@ export function buildEditorialSummaryViewModel(
   // Section 6: Limitations / Central Dilemmas / Critical Risks, Related References & Gaps
   const criticalRisks: CriticalRiskItem[] = [];
   const seenRisks: string[] = [];
+  const seenBookRiskKeys = new Set<string>();
   const rawRisks: CriticalRiskItem[] = bookEnrichment
     ? [...bookEnrichment.extraRisks, ...(analysis.criticalRisks ?? [])]
     : (analysis.criticalRisks ?? []);
@@ -1880,6 +1910,11 @@ export function buildEditorialSummaryViewModel(
     const riskTxt = cleanCompleteProse(r.riskIdentified);
     if (!riskTxt || isBoilerplateOrEmpty(riskTxt)) continue;
     if (isRedundantAgainst(riskTxt, seenRisks, 0.8)) continue;
+    if (genre === 'book_work') {
+      const rKey = normalizeBookEntityKey(riskTxt);
+      if (rKey && seenBookRiskKeys.has(rKey)) continue;
+      if (rKey) seenBookRiskKeys.add(rKey);
+    }
     seenRisks.push(riskTxt);
     const safest = cleanCompleteProse(r.safestInterpretation);
     const rec = cleanCompleteProse(r.recommendedAction);

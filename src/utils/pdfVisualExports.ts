@@ -777,8 +777,14 @@ export function buildDashboardPdfDocument(
     {
       label: dashStrings.kpiFindings,
       value:
-        editorial.genre === 'book_work' && bookMeta?.maxReferencedChapter
-          ? `Cap. 1–${bookMeta.maxReferencedChapter}`
+        editorial.genre === 'book_work' && bookMeta
+          ? bookMeta.maxReferencedPart && bookMeta.maxReferencedChapter
+            ? `${bookMeta.maxReferencedPart} ${isPt || isEs ? 'partes' : 'parts'} · Cap. 1–${bookMeta.maxReferencedChapter}`
+            : bookMeta.maxReferencedChapter
+              ? `Cap. 1–${bookMeta.maxReferencedChapter}`
+              : bookMeta.maxReferencedPart
+                ? `${bookMeta.maxReferencedPart} ${isPt || isEs ? 'partes' : 'parts'}`
+                : String(determinations.length)
           : String(determinations.length),
       context:
         editorial.genre === 'book_work' && bookMeta?.unifiedScopeLabel

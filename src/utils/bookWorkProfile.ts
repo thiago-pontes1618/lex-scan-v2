@@ -40,8 +40,24 @@ const EDITION_VS_PDF_PAIR_REGEX =
 const CHAPTER_NUMBER_REF_REGEX =
   /\b(?:cap[ií]tulos?|caps?\.?|chapters?|ch\.?)\s*(\d{1,3})(?:\s*(?:e|a|y|and|[-–—])\s*(\d{1,3}))?/gi;
 
-const CLAIMED_CHAPTER_TOTAL_REGEX =
-  /\b(\d{1,3})\s+(cap[ií]tulos|chapters)\b/gi;
+const PART_NUMBER_REF_REGEX =
+  /\b(?:parte|part|livro|book)\s+([IVXLCDM]{1,5}|\d{1,2})\b/gi;
+
+const WRITTEN_OR_NUMERIC_COUNT_PATTERN =
+  '(?:\\d{1,3}|(?:vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|veinte|treinta|cuarenta|cincuenta)\\s*(?:e|y)\\s*(?:um|uma|dois|duas|tr[eê]s|quatro|cinco|seis|sete|oito|nove|uno|una|dos|cuatro|siete|nueve)|(?:twenty|thirty|forty|fifty)[\\s-](?:one|two|three|four|five|six|seven|eight|nine)|veinti(?:[uú]n|d[oó]s|tr[eé]s|cuatro|cinco|s[eé]is|siete|ocho|nueve)|dezesseis|dezessete|dezoito|dezenove|diecis[eé]is|diecisiete|dieciocho|diecinueve|sixteen|seventeen|eighteen|nineteen|quatorze|catorze|quinze|quince|eleven|twelve|thirteen|fourteen|fifteen|onze|doze|treze|once|doce|trece|vinte|trinta|quarenta|cinquenta|veinte|treinta|twenty|thirty|forty|fifty|um|uma|dois|duas|tr[eê]s|tres|quatro|cuatro|cinco|seis|sete|siete|oito|ocho|nove|nueve|dez|diez|one|two|three|four|five|six|seven|eight|nine|ten)';
+
+const CLAIMED_CHAPTER_TOTAL_REGEX = new RegExp(
+  `\\b(${WRITTEN_OR_NUMERIC_COUNT_PATTERN})\\s+(cap[ií]tulos|chapters)\\b`,
+  'gi'
+);
+
+const CLAIMED_PART_TOTAL_REGEX = new RegExp(
+  `\\b(${WRITTEN_OR_NUMERIC_COUNT_PATTERN})\\s+(partes|parts)\\b`,
+  'gi'
+);
+
+const STANDALONE_PAGE_NUMBER_REGEX =
+  /\b(?:pp?\.|p[aá]gs?\.?|p[aá]ginas?|pages?)\s*(\d{1,4})(?:\s*(?:[-–—]|a|to)\s*(\d{1,4}))?/gi;
 
 const BOOK_TRUNCATION_OR_GAP_REGEX =
   /(?:truncad|leitura\s+parcial|extra[cç][aã]o\s+parcial|modo\s+progressivo\s+essencial|trecho\s+limitado|parcialmente\s+analisad|cortad[oa]\s+por\s+limite|lacuna\s+de\s+leitura|p[aá]ginas?\s+n[aã]o\s+lidas?|truncated|partial\s+(?:extraction|reading|analysis)|excerpt\s+only|reading\s+gap)/i;
@@ -60,12 +76,101 @@ const RAW_LATEX_CORRUPTION_REGEX =
   /(?<!\b(?:[Rr]|[Uu][Ss]))\$[^$\n]{1,100}\$|\\(?:circ|frac|text|textbf|mathrm|degree)\b|\^\s*\{|\\[()[\]]|\d+[eEyY]~\d+/g;
 
 const RAW_OCR_CORRUPTION_REGEX =
-  /[\u0391-\u03C9\u0410-\u044F]|(?:^|[\s(\-–—:;])0\s+['"“‘][A-Za-zÀ-ÿ]{2,}|(?:\(\s*|\s)\.\s*\d{1,4}\b|\b\d{1,4}\)(?=\s*(?:[,.;:]|$))/g;
+  /[\u0391-\u03C9\u0410-\u044F]|[\u2610-\u2612\u25A1\u25A2]|(?:^|[\s(\-–—:;])0\s+['"“‘][A-Za-zÀ-ÿ]{2,}|[A-Za-zÀ-ÿ0-9]\|(?=[\s,.;:!?)\]]|$)|(?:\(\s*|\s)\.\s*\d{1,4}\b|\b\d{1,4}\)(?=\s*(?:[,.;:]|$))|\bIsc-fejex\.com\.br\b|\bFJx\b/g;
+
+const ROMAN_TO_INT: Record<string, number> = {
+  I: 1,
+  II: 2,
+  III: 3,
+  IV: 4,
+  V: 5,
+  VI: 6,
+  VII: 7,
+  VIII: 8,
+  IX: 9,
+  X: 10,
+  XI: 11,
+  XII: 12,
+};
+
+const CARDINAL_WORD_MAP: Record<string, number> = {
+  um: 1, uma: 1, uno: 1, una: 1, one: 1,
+  dois: 2, duas: 2, dos: 2, two: 2,
+  tres: 3, three: 3,
+  quatro: 4, cuatro: 4, four: 4,
+  cinco: 5, five: 5,
+  seis: 6, six: 6,
+  sete: 7, siete: 7, seven: 7,
+  oito: 8, ocho: 8, eight: 8,
+  nove: 9, nueve: 9, nine: 9,
+  dez: 10, diez: 10, ten: 10,
+  onze: 11, once: 11, eleven: 11,
+  doze: 12, doce: 12, twelve: 12,
+  treze: 13, trece: 13, thirteen: 13,
+  quatorze: 14, catorze: 14, catorce: 14, fourteen: 14,
+  quinze: 15, quince: 15, fifteen: 15,
+  dezesseis: 16, dieciseis: 16, sixteen: 16,
+  dezessete: 17, diecisiete: 17, seventeen: 17,
+  dezoito: 18, dieciocho: 18, eighteen: 18,
+  dezenove: 19, diecinueve: 19, nineteen: 19,
+  vinte: 20, veinte: 20, twenty: 20,
+  veintiun: 21, veintidos: 22, veintitres: 23, veinticuatro: 24,
+  veinticinco: 25, veintiseis: 26, veintisiete: 27, veintiocho: 28, veintinueve: 29,
+  trinta: 30, treinta: 30, thirty: 30,
+  quarenta: 40, cuarenta: 40, forty: 40,
+  cinquenta: 50, cincuenta: 50, fifty: 50,
+  sessenta: 60, setenta: 70, oitenta: 80, noventa: 90,
+};
+
+function parseCardinalOrRomanToken(raw: string): number | null {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[-–—]/g, ' ')
+    .replace(/\s+/g, ' ');
+  if (!cleaned) return null;
+  if (/^\d{1,3}$/.test(cleaned)) {
+    const n = Number(cleaned);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  const upper = cleaned.toUpperCase();
+  if (ROMAN_TO_INT[upper]) return ROMAN_TO_INT[upper];
+  if (CARDINAL_WORD_MAP[cleaned]) return CARDINAL_WORD_MAP[cleaned];
+  const compound = cleaned.match(/^([a-z]+)\s+(?:(?:e|y)\s+)?([a-z]+)$/);
+  if (compound) {
+    const tens = CARDINAL_WORD_MAP[compound[1]];
+    const ones = CARDINAL_WORD_MAP[compound[2]];
+    if (tens && tens >= 20 && ones && ones < 10) {
+      return tens + ones;
+    }
+  }
+  return null;
+}
+
+/**
+ * Produces a canonical normalized key for Book/Work entity deduplication
+ * (characters, actors, voices, chapters, axes) so variants such as
+ * "Thessa", "Thessa|", and "Thessa (protagonista)" collapse cleanly to "thessa".
+ */
+export function normalizeBookEntityKey(raw: string): string {
+  return raw
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[|•·–—\-:;.,!?'"“”‘’]/g, ' ')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/^(?:o|a|os|as|the|el|la|los|las)\s+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 export interface RawBookPackageFlaws {
   latexCount: number;
   ocrCount: number;
   abruptCutCount: number;
+  partContradiction?: boolean;
   chapterContradiction?: boolean;
   paginationContradiction?: boolean;
 }
@@ -451,6 +556,7 @@ export function sanitizeBookWorkProfile(
 
 interface ReconciliationResult {
   analysis: NormativeAnalysis;
+  hadPartContradiction: boolean;
   hadChapterContradiction: boolean;
   hadPaginationContradiction: boolean;
 }
@@ -458,9 +564,9 @@ interface ReconciliationResult {
 /**
  * Reconciles structural metadata across ALL fields of a Book/Work package so every
  * format (Summary, Dashboard, Mind Map, Infographic, Slides, DOCX, PPTX, WhatsApp, UI)
- * shares one coherent part/chapter count and pagination notice — eliminating
- * contradictory claims like "21 capítulos" when Cap. 28 is cited, or "coincidência
- * integral" when edition vs. PDF pagination actually diverges.
+ * shares one coherent part count, chapter count, page range, and pagination notice —
+ * eliminating contradictory claims (including written-out numbers such as
+ * "duas partes e vinte e seis capítulos" when Parte III or Cap. 28 is cited).
  */
 function reconcileBookStructuralMetadata(
   analysis: NormativeAnalysis,
@@ -468,7 +574,24 @@ function reconcileBookStructuralMetadata(
 ): ReconciliationResult {
   const allText = collectAllBookStrings(analysis).join('\n');
 
-  // 1. Discover highest chapter number actually cited anywhere in the analysis
+  // 1a. Discover highest part number cited anywhere in the analysis (Parte I/II/III or Parte 1/2/3)
+  let maxReferencedPart = 0;
+  const distinctPartLabels = new Set<number>();
+  PART_NUMBER_REF_REGEX.lastIndex = 0;
+  let partMatch: RegExpExecArray | null;
+  while ((partMatch = PART_NUMBER_REF_REGEX.exec(allText)) !== null) {
+    const parsedPart = parseCardinalOrRomanToken(partMatch[1]);
+    if (parsedPart && parsedPart > 0 && parsedPart <= 20) {
+      maxReferencedPart = Math.max(maxReferencedPart, parsedPart);
+      distinctPartLabels.add(parsedPart);
+    }
+  }
+  PART_NUMBER_REF_REGEX.lastIndex = 0;
+  if (distinctPartLabels.size > maxReferencedPart) {
+    maxReferencedPart = distinctPartLabels.size;
+  }
+
+  // 1b. Discover highest chapter number actually cited anywhere in the analysis
   let maxReferencedChapter = 0;
   CHAPTER_NUMBER_REF_REGEX.lastIndex = 0;
   let chMatch: RegExpExecArray | null;
@@ -484,14 +607,27 @@ function reconcileBookStructuralMetadata(
   }
   CHAPTER_NUMBER_REF_REGEX.lastIndex = 0;
 
-  // 2. Discover genuine edition vs. PDF pagination offsets or divergence notes
+  // 2. Discover genuine edition vs. PDF pagination offsets AND derive min/max page ranges
   let observedPairExample = '';
   let observedOffset: number | null = null;
+  let minEditionPage = Number.POSITIVE_INFINITY;
+  let maxEditionPage = 0;
+  let minPdfPage = Number.POSITIVE_INFINITY;
+  let maxPdfPage = 0;
+
   EDITION_VS_PDF_PAIR_REGEX.lastIndex = 0;
   let pairMatch: RegExpExecArray | null;
   while ((pairMatch = EDITION_VS_PDF_PAIR_REGEX.exec(allText)) !== null) {
     const edPage = Number(pairMatch[1]);
     const pdfPage = Number(pairMatch[2]);
+    if (Number.isFinite(edPage) && edPage > 0 && edPage <= 4000) {
+      minEditionPage = Math.min(minEditionPage, edPage);
+      maxEditionPage = Math.max(maxEditionPage, edPage);
+    }
+    if (Number.isFinite(pdfPage) && pdfPage > 0 && pdfPage <= 4000) {
+      minPdfPage = Math.min(minPdfPage, pdfPage);
+      maxPdfPage = Math.max(maxPdfPage, pdfPage);
+    }
     if (Number.isFinite(edPage) && Number.isFinite(pdfPage) && edPage !== pdfPage) {
       if (!observedPairExample) {
         observedPairExample = `p. ${edPage} da edição / p. ${pdfPage} do PDF`;
@@ -500,6 +636,43 @@ function reconcileBookStructuralMetadata(
     }
   }
   EDITION_VS_PDF_PAIR_REGEX.lastIndex = 0;
+
+  // Also scan standalone page references ("p. 13", "pp. 13-193") when edition range was not fully populated
+  STANDALONE_PAGE_NUMBER_REGEX.lastIndex = 0;
+  let pgMatch: RegExpExecArray | null;
+  while ((pgMatch = STANDALONE_PAGE_NUMBER_REGEX.exec(allText)) !== null) {
+    const p1 = Number(pgMatch[1]);
+    const p2 = pgMatch[2] ? Number(pgMatch[2]) : 0;
+    const afterText = allText.slice(
+      pgMatch.index + pgMatch[0].length,
+      pgMatch.index + pgMatch[0].length + 14
+    );
+    const isExplicitPdf = /^\s*(?:do\s+)?pdf\b/i.test(afterText);
+    for (const p of [p1, p2]) {
+      if (!Number.isFinite(p) || p <= 0 || p > 4000) continue;
+      if (isExplicitPdf) {
+        minPdfPage = Math.min(minPdfPage, p);
+        maxPdfPage = Math.max(maxPdfPage, p);
+      } else {
+        minEditionPage = Math.min(minEditionPage, p);
+        maxEditionPage = Math.max(maxEditionPage, p);
+      }
+    }
+  }
+  STANDALONE_PAGE_NUMBER_REGEX.lastIndex = 0;
+
+  const editionPageRange =
+    Number.isFinite(minEditionPage) && maxEditionPage > 0
+      ? minEditionPage === maxEditionPage
+        ? `p. ${minEditionPage}`
+        : `p. ${minEditionPage}–${maxEditionPage}`
+      : undefined;
+  const pdfPageRange =
+    Number.isFinite(minPdfPage) && maxPdfPage > 0
+      ? minPdfPage === maxPdfPage
+        ? `p. ${minPdfPage} (PDF)`
+        : `p. ${minPdfPage}–${maxPdfPage} (PDF)`
+      : undefined;
 
   const hasExplicitDivergence = Boolean(
     analysis.bookProfile?.paginationDivergenceNote ||
@@ -528,6 +701,7 @@ function reconcileBookStructuralMetadata(
     }
   }
 
+  let hadPartContradiction = false;
   let hadChapterContradiction = false;
   let hadPaginationContradiction = false;
 
@@ -535,14 +709,37 @@ function reconcileBookStructuralMetadata(
     if (!raw) return raw;
     let out = raw;
 
-    // Eliminate contradictory chapter count claims (e.g., "21 capítulos" when Cap. 28 is cited)
+    // Eliminate contradictory part-count claims (numeric OR written-out, e.g. "duas partes" when Parte III is cited)
+    if (maxReferencedPart > 0) {
+      CLAIMED_PART_TOTAL_REGEX.lastIndex = 0;
+      out = out.replace(
+        CLAIMED_PART_TOTAL_REGEX,
+        (full, countToken: string) => {
+          const claimed = parseCardinalOrRomanToken(countToken);
+          if (claimed && claimed > 0 && claimed !== maxReferencedPart && claimed < maxReferencedPart) {
+            hadPartContradiction = true;
+            if (lang === 'en') {
+              return `${maxReferencedPart} parts referenced`;
+            }
+            if (lang === 'es') {
+              return `${maxReferencedPart} partes referenciadas`;
+            }
+            return `${maxReferencedPart} partes referenciadas`;
+          }
+          return full;
+        }
+      );
+      CLAIMED_PART_TOTAL_REGEX.lastIndex = 0;
+    }
+
+    // Eliminate contradictory chapter count claims (numeric OR written-out, e.g. "vinte e seis capítulos" / "21 capítulos" when Cap. 28 is cited)
     if (maxReferencedChapter > 0) {
       CLAIMED_CHAPTER_TOTAL_REGEX.lastIndex = 0;
       out = out.replace(
         CLAIMED_CHAPTER_TOTAL_REGEX,
-        (full, numStr: string, word: string) => {
-          const claimed = Number(numStr);
-          if (Number.isFinite(claimed) && claimed > 0 && claimed < maxReferencedChapter) {
+        (full, countToken: string, word: string) => {
+          const claimed = parseCardinalOrRomanToken(countToken);
+          if (claimed && claimed > 0 && claimed < maxReferencedChapter) {
             hadChapterContradiction = true;
             if (lang === 'en') {
               return `chapters cited up to Ch. ${maxReferencedChapter}`;
@@ -584,40 +781,55 @@ function reconcileBookStructuralMetadata(
   const effectiveMappedCount =
     mappedPartsCount > 0 ? mappedPartsCount : (analysis.determinationMap?.length ?? 0);
 
+  const pdfLabelSuffix = lang === 'en' ? 'in PDF' : lang === 'es' ? 'en PDF' : 'no PDF';
+  const pageRangeSuffix = editionPageRange
+    ? pdfPageRange && hasExplicitDivergence
+      ? ` · ${editionPageRange} (${pdfPageRange.replace(/\s*\(PDF\)$/, '')} ${pdfLabelSuffix})`
+      : ` · ${editionPageRange}`
+    : pdfPageRange
+      ? ` · ${pdfPageRange}`
+      : '';
+
   const unifiedScopeLabel = (() => {
+    const partPrefix =
+      maxReferencedPart > 0
+        ? lang === 'en'
+          ? `${maxReferencedPart} parts`
+          : `${maxReferencedPart} partes`
+        : '';
     if (lang === 'en') {
-      if (maxReferencedChapter > 0 && effectiveMappedCount > 0) {
-        return `${effectiveMappedCount} core units mapped (cited up to Ch. ${maxReferencedChapter})`;
-      }
-      if (maxReferencedChapter > 0) {
-        return `Chapters referenced up to Ch. ${maxReferencedChapter}`;
-      }
-      return `${effectiveMappedCount} structural units mapped`;
+      const base =
+        maxReferencedChapter > 0
+          ? partPrefix
+            ? `${partPrefix} · chapters cited up to Ch. ${maxReferencedChapter}`
+            : `${effectiveMappedCount} core units mapped (cited up to Ch. ${maxReferencedChapter})`
+          : partPrefix || `${effectiveMappedCount} structural units mapped`;
+      return `${base}${pageRangeSuffix}`;
     }
     if (lang === 'es') {
-      if (maxReferencedChapter > 0 && effectiveMappedCount > 0) {
-        return `${effectiveMappedCount} ejes/partes mapeados (citas hasta el Cap. ${maxReferencedChapter})`;
-      }
-      if (maxReferencedChapter > 0) {
-        return `Capítulos referenciados hasta el Cap. ${maxReferencedChapter}`;
-      }
-      return `${effectiveMappedCount} unidades estructurales mapeadas`;
+      const base =
+        maxReferencedChapter > 0
+          ? partPrefix
+            ? `${partPrefix} · capítulos referenciados hasta el Cap. ${maxReferencedChapter}`
+            : `${effectiveMappedCount} ejes/partes mapeados (citas hasta el Cap. ${maxReferencedChapter})`
+          : partPrefix || `${effectiveMappedCount} unidades estructurales mapeadas`;
+      return `${base}${pageRangeSuffix}`;
     }
-    if (maxReferencedChapter > 0 && effectiveMappedCount > 0) {
-      return `${effectiveMappedCount} partes/capítulos mapeados em destaque (citas até o Cap. ${maxReferencedChapter})`.replace(
-        'citas até',
-        'referências até'
-      );
-    }
-    if (maxReferencedChapter > 0) {
-      return `Capítulos referenciados até o Cap. ${maxReferencedChapter}`;
-    }
-    return `${effectiveMappedCount} partes/capítulos mapeados`;
+    const base =
+      maxReferencedChapter > 0
+        ? partPrefix
+          ? `${partPrefix} · capítulos referenciados até o Cap. ${maxReferencedChapter}`
+          : `${effectiveMappedCount} partes/capítulos mapeados em destaque (referências até o Cap. ${maxReferencedChapter})`
+        : partPrefix || `${effectiveMappedCount} partes/capítulos mapeados`;
+    return `${base}${pageRangeSuffix}`;
   })();
 
   const structuralMeta: BookStructuralMeta = {
     mappedPartsCount: effectiveMappedCount,
+    ...(maxReferencedPart > 0 ? { maxReferencedPart } : {}),
     ...(maxReferencedChapter > 0 ? { maxReferencedChapter } : {}),
+    ...(editionPageRange ? { editionPageRange } : {}),
+    ...(pdfPageRange ? { pdfPageRange } : {}),
     hasPaginationDivergence: hasExplicitDivergence,
     unifiedScopeLabel,
   };
@@ -672,9 +884,22 @@ function reconcileBookStructuralMetadata(
         ),
         partsAndChapters: analysis.bookProfile.partsAndChapters.map((p) => ({
           ...p,
+          partOrChapter: reconcileText(p.partOrChapter),
           titleOrFocus: reconcileText(p.titleOrFocus),
           synthesis: reconcileText(p.synthesis),
           pageIndication: reconcileText(p.pageIndication),
+        })),
+        mainCharactersOrActors: analysis.bookProfile.mainCharactersOrActors.map((c) => ({
+          ...c,
+          name: reconcileText(c.name),
+          roleInWork: reconcileText(c.roleInWork),
+          reference: reconcileText(c.reference),
+        })),
+        centralDilemmas: analysis.bookProfile.centralDilemmas.map((d) => ({
+          ...d,
+          dilemma: reconcileText(d.dilemma),
+          tensionOrConflict: reconcileText(d.tensionOrConflict),
+          reference: reconcileText(d.reference),
         })),
         ...(canonicalPaginationNote
           ? { paginationDivergenceNote: reconcileText(canonicalPaginationNote) }
@@ -736,6 +961,16 @@ function reconcileBookStructuralMetadata(
       conditionsOrExceptions: reconcileText(d.conditionsOrExceptions),
       whatToDo: reconcileText(d.whatToDo),
     })),
+    ...(analysis.agentResponsibilities
+      ? {
+          agentResponsibilities: analysis.agentResponsibilities.map((a) => ({
+            ...a,
+            agent: reconcileText(a.agent),
+            attributions: reconcileText(a.attributions),
+            legalBasis: reconcileText(a.legalBasis),
+          })),
+        }
+      : {}),
     criticalRisks: (analysis.criticalRisks ?? []).map((r) => ({
       ...r,
       provision: reconcileText(r.provision),
@@ -784,8 +1019,215 @@ function reconcileBookStructuralMetadata(
 
   return {
     analysis: reconciledAnalysis,
+    hadPartContradiction,
     hadChapterContradiction,
     hadPaginationContradiction,
+  };
+}
+
+/**
+ * Deduplicates characters/actors, parts/chapters, dilemmas, agent cards, mind map
+ * branches/items, and verified metrics across a Book/Work package before export.
+ */
+function deduplicateBookEntities(analysis: NormativeAnalysis): NormativeAnalysis {
+  const isRefBetter = (candidate: string, current: string): boolean => {
+    const cClean = candidate.trim();
+    const curClean = current.trim();
+    if (!cClean || UNVERIFIABLE_BOOK_REF_REGEX.test(cClean)) return false;
+    if (!curClean || UNVERIFIABLE_BOOK_REF_REGEX.test(curClean)) return true;
+    return cClean.length > curClean.length;
+  };
+
+  // 1. Deduplicate bookProfile characters/actors, parts/chapters, and dilemmas
+  let nextProfile = analysis.bookProfile;
+  const canonicalCharacterKeys = new Set<string>();
+
+  if (nextProfile) {
+    const actorMap = new Map<string, BookCharacterOrActorItem>();
+    for (const actor of nextProfile.mainCharactersOrActors ?? []) {
+      const key = normalizeBookEntityKey(actor.name);
+      if (!key) continue;
+      canonicalCharacterKeys.add(key);
+      const existing = actorMap.get(key);
+      if (!existing) {
+        actorMap.set(key, { ...actor });
+      } else {
+        // Keep cleaner/more specific display name, richer role, and better reference
+        const mergedRole =
+          actor.roleInWork.length > existing.roleInWork.length
+            ? actor.roleInWork
+            : existing.roleInWork;
+        const mergedRef = isRefBetter(actor.reference, existing.reference)
+          ? actor.reference
+          : existing.reference;
+        actorMap.set(key, {
+          name:
+            existing.name.length <= actor.name.length && !existing.name.includes('(')
+              ? existing.name
+              : actor.name.length < existing.name.length
+                ? actor.name
+                : existing.name,
+          roleInWork: mergedRole,
+          reference: mergedRef,
+        });
+      }
+    }
+
+    const partMap = new Map<string, BookPartChapterItem>();
+    for (const part of nextProfile.partsAndChapters ?? []) {
+      const key =
+        normalizeBookEntityKey(`${part.partOrChapter} ${part.titleOrFocus}`) ||
+        normalizeBookEntityKey(part.partOrChapter);
+      if (!key) continue;
+      const existing = partMap.get(key);
+      if (!existing) {
+        partMap.set(key, { ...part });
+      } else {
+        partMap.set(key, {
+          ...existing,
+          synthesis:
+            part.synthesis.length > existing.synthesis.length
+              ? part.synthesis
+              : existing.synthesis,
+          pageIndication: isRefBetter(part.pageIndication, existing.pageIndication)
+            ? part.pageIndication
+            : existing.pageIndication,
+        });
+      }
+    }
+
+    const dilemmaMap = new Map<string, BookDilemmaItem>();
+    for (const d of nextProfile.centralDilemmas ?? []) {
+      const key = normalizeBookEntityKey(d.dilemma);
+      if (!key) continue;
+      const existing = dilemmaMap.get(key);
+      if (!existing) {
+        dilemmaMap.set(key, { ...d });
+      } else {
+        dilemmaMap.set(key, {
+          ...existing,
+          tensionOrConflict:
+            d.tensionOrConflict.length > existing.tensionOrConflict.length
+              ? d.tensionOrConflict
+              : existing.tensionOrConflict,
+          reference: isRefBetter(d.reference, existing.reference)
+            ? d.reference
+            : existing.reference,
+        });
+      }
+    }
+
+    const dedupedParts = Array.from(partMap.values());
+    nextProfile = {
+      ...nextProfile,
+      partsAndChapters: dedupedParts,
+      mainCharactersOrActors: Array.from(actorMap.values()),
+      centralDilemmas: Array.from(dilemmaMap.values()),
+      ...(nextProfile.structuralMeta
+        ? {
+            structuralMeta: {
+              ...nextProfile.structuralMeta,
+              mappedPartsCount:
+                dedupedParts.length > 0
+                  ? dedupedParts.length
+                  : nextProfile.structuralMeta.mappedPartsCount,
+            },
+          }
+        : {}),
+    };
+  }
+
+  // 2. Deduplicate agentResponsibilities internally AND merge against bookProfile characters
+  const dedupedAgents: AgentResponsibility[] = [];
+  const seenAgentKeys = new Map<string, number>();
+  for (const agent of analysis.agentResponsibilities ?? []) {
+    const key = normalizeBookEntityKey(agent.agent);
+    if (!key) continue;
+    // If already modeled in bookProfile.mainCharactersOrActors, enrich its reference if missing and skip duplicate card
+    if (canonicalCharacterKeys.has(key) && nextProfile) {
+      const matchActor = nextProfile.mainCharactersOrActors.find(
+        (c) => normalizeBookEntityKey(c.name) === key
+      );
+      if (matchActor && isRefBetter(agent.legalBasis, matchActor.reference)) {
+        matchActor.reference = agent.legalBasis;
+      }
+      continue;
+    }
+    const existingIdx = seenAgentKeys.get(key);
+    if (existingIdx === undefined) {
+      seenAgentKeys.set(key, dedupedAgents.length);
+      dedupedAgents.push({ ...agent });
+    } else {
+      const existing = dedupedAgents[existingIdx];
+      dedupedAgents[existingIdx] = {
+        ...existing,
+        attributions:
+          agent.attributions.length > existing.attributions.length
+            ? agent.attributions
+            : existing.attributions,
+        legalBasis: isRefBetter(agent.legalBasis, existing.legalBasis)
+          ? agent.legalBasis
+          : existing.legalBasis,
+      };
+    }
+  }
+
+  // 3. Deduplicate Mind Map branches and sub-items
+  let nextMindMap = analysis.mindMap;
+  if (nextMindMap && Array.isArray(nextMindMap.branches)) {
+    const branchMap = new Map<string, { title: string; items: string[] }>();
+    for (const branch of nextMindMap.branches) {
+      const key = normalizeBookEntityKey(branch.title);
+      if (!key) continue;
+      const existing = branchMap.get(key);
+      if (!existing) {
+        const seenItems = new Set<string>();
+        const cleanItems: string[] = [];
+        for (const it of branch.items ?? []) {
+          const itKey = normalizeBookEntityKey(it);
+          if (!itKey || seenItems.has(itKey)) continue;
+          seenItems.add(itKey);
+          cleanItems.push(it);
+        }
+        branchMap.set(key, { title: branch.title, items: cleanItems });
+      } else {
+        const seenItems = new Set(existing.items.map((it) => normalizeBookEntityKey(it)));
+        for (const it of branch.items ?? []) {
+          const itKey = normalizeBookEntityKey(it);
+          if (!itKey || seenItems.has(itKey)) continue;
+          seenItems.add(itKey);
+          existing.items.push(it);
+        }
+      }
+    }
+    nextMindMap = {
+      ...nextMindMap,
+      branches: Array.from(branchMap.values()),
+    };
+  }
+
+  // 4. Deduplicate verifiedMetrics by canonical label + value
+  let nextTheme = analysis.documentTheme;
+  if (nextTheme && Array.isArray(nextTheme.verifiedMetrics)) {
+    const seenMetrics = new Set<string>();
+    const dedupedMetrics = nextTheme.verifiedMetrics.filter((m) => {
+      const key = `${normalizeBookEntityKey(m.label)}::${normalizeBookEntityKey(m.value)}`;
+      if (!key || seenMetrics.has(key)) return false;
+      seenMetrics.add(key);
+      return true;
+    });
+    nextTheme = {
+      ...nextTheme,
+      verifiedMetrics: dedupedMetrics,
+    };
+  }
+
+  return {
+    ...analysis,
+    ...(nextProfile ? { bookProfile: nextProfile } : {}),
+    ...(nextMindMap ? { mindMap: nextMindMap } : {}),
+    ...(nextTheme ? { documentTheme: nextTheme } : {}),
+    ...(analysis.agentResponsibilities ? { agentResponsibilities: dedupedAgents } : {}),
   };
 }
 
@@ -909,7 +1351,9 @@ export function applyBookWorkIqcrPenalty(
   );
 
   const hasStructuralContradiction = Boolean(
-    context.rawFlaws?.chapterContradiction || context.rawFlaws?.paginationContradiction
+    context.rawFlaws?.partContradiction ||
+      context.rawFlaws?.chapterContradiction ||
+      context.rawFlaws?.paginationContradiction
   );
 
   const renderingDefectCount =
@@ -1254,25 +1698,29 @@ export function refineBookWorkAnalysis(
     executiveSummary: cleanedExecutive,
   };
 
-  // Unify chapter counts and pagination divergence note across ALL sections & formats
+  // Unify part/chapter counts, page ranges, and pagination divergence across ALL sections & formats
   const {
     analysis: reconciled,
+    hadPartContradiction,
     hadChapterContradiction,
     hadPaginationContradiction,
   } = reconcileBookStructuralMetadata(preReconciled, lang);
 
+  // Deduplicate characters/actors, parts/chapters, dilemmas, mind map branches, and metrics
+  const deduped = deduplicateBookEntities(reconciled);
+
   // Ensure unified pagination divergence note is also reflected in attentionAndGaps
-  const existingGaps = reconciled.practicalGuidance?.attentionAndGaps ?? [];
+  const existingGaps = deduped.practicalGuidance?.attentionAndGaps ?? [];
   const hasPaginationGap = existingGaps.some((g) =>
     PAGINATION_DIVERGENCE_REGEX.test(`${g.topic} ${g.detail}`)
   );
   const fallbacks = getBookLocaleFallbacks(lang);
   const nextGaps =
-    reconciled.bookProfile?.paginationDivergenceNote && !hasPaginationGap
+    deduped.bookProfile?.paginationDivergenceNote && !hasPaginationGap
       ? [
           {
             topic: fallbacks.labels.paginationGapTopic,
-            detail: reconciled.bookProfile.paginationDivergenceNote,
+            detail: deduped.bookProfile.paginationDivergenceNote,
             isOmissionOrGap: true,
             documentReference:
               lang === 'en'
@@ -1286,9 +1734,9 @@ export function refineBookWorkAnalysis(
       : existingGaps;
 
   const finalBookAnalysis: NormativeAnalysis = {
-    ...reconciled,
+    ...deduped,
     practicalGuidance: {
-      ...reconciled.practicalGuidance,
+      ...deduped.practicalGuidance,
       attentionAndGaps: nextGaps,
     },
   };
@@ -1297,6 +1745,7 @@ export function refineBookWorkAnalysis(
     ...context,
     rawFlaws: {
       ...detectedFlaws,
+      partContradiction: detectedFlaws.partContradiction || hadPartContradiction,
       chapterContradiction:
         detectedFlaws.chapterContradiction || hadChapterContradiction,
       paginationContradiction:

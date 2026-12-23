@@ -73,25 +73,45 @@ function normalizeVisualHomoglyphsAndOcrNoise(raw: string): string {
   return raw
     // 1. Replace Greek/Cyrillic homoglyphs (e.g. "ΕΙΧΟ" -> "EIXO")
     .replace(VISUAL_HOMOGLYPH_REGEX, (ch) => VISUAL_HOMOGLYPH_MAP[ch] ?? ch)
-    // 2. Repair mid-word OCR hyphenation across line breaks ("filo-\nsofia" -> "filosofia")
+    // 2. Strip empty / decorative checkboxes & ballot boxes ("☐", "☑", "☒", "□", "[ ]") without function
+    .replace(/[\u2610-\u2612\u25A1\u25A2\u2B1B\u2B1C\uD83D\uDD32\uD83D\uDD33]/g, '')
+    .replace(/(^|\n)\s*(?:[•\-–—*]\s*)?\[\s*[xX✓✔]?\s*\]\s+/g, '$1')
+    .replace(/\s*\[\s*\]\s+/g, ' ')
+    // 3. Repair mid-word OCR hyphenation and broken numbering across line breaks
     .replace(/([A-Za-zÀ-ÿ]{3,})-\n([a-zà-ÿ]{2,})/g, '$1$2')
-    // 3. Repair OCR capital "O" misread as digit "0" before quoted words (e.g. "0 'sim'" -> "O 'sim'")
+    .replace(/\b(pp?\.|cap\.?|cap[ií]tulo|parte|se[çc][ãa]o|art\.?)\s*\n+\s*([IVXLCDM0-9]+)/gi, '$1 $2')
+    .replace(/(\bp\.?\s*\d{1,3})\s*\n+\s*(\d{1,3})\b/gi, '$1$2')
+    // 4. Repair OCR capital "O" misread as digit "0" before quoted words (e.g. "0 'sim'" -> "O 'sim'")
     .replace(/(^|[\s(\-–—:;])0(?=\s+['"“‘][A-Za-zÀ-ÿ]{2,})/g, '$1O')
-    // 4. Repair missing "p." in OCR page citations like "( . 151)", ", . 151", "p.. 151", "Cap. 4 . 151", or leading ". 151"
+    // 5. Strip stray OCR vertical pipes attached to words/names/punctuation (e.g. "Thessa|" -> "Thessa")
+    //    while preserving intentional spaced " | " separators (such as "FeJEx · Lex Scan | lsc-fejex.com.br")
+    .replace(/([A-Za-zÀ-ÿ0-9ºª°)'"”’])\|(?=[\s,.;:!?)\]]|$)/g, '$1')
+    .replace(/(^|[\s(\['"“‘])\|(?=[A-Za-zÀ-ÿ0-9])/g, '$1')
+    .replace(/([A-Za-zÀ-ÿ])\|([A-Za-zÀ-ÿ])/g, '$1 $2')
+    .replace(/^\s*\|\s*/gm, '')
+    .replace(/\s*\|\s*$/gm, '')
+    // 6. Repair missing "p." in OCR page citations across all contexts:
+    //    "( . 193)", ", . 193", "— . 193", "/ . 193", "Cap. 26 . 193", "texto . 193", "26 . 193", ") . 193", "p.. 193"
     .replace(/\bp\.{2,}\s*(\d{1,4})\b/gi, 'p. $1')
     .replace(/(\(\s*)\.\s*(\d{1,4})\b/g, '$1p. $2')
-    .replace(/([,;:]\s*)\.\s*(\d{1,4})\b/g, '$1p. $2')
-    .replace(/^\s*\.\s*(\d{1,4})\b/g, 'p. $1')
+    .replace(/([,;:\-\u2013\u2014/·]\s*)\.\s*(\d{1,4})\b/g, '$1p. $2')
+    .replace(/^\s*\.\s*(\d{1,4})\b/gm, 'p. $1')
     .replace(
       /(\b(?:cap\.?|cap[ií]tulo|se[çc][ãa]o|parte|livro|t[ií]tulo|art\.?|vol\.?|tomo)\s*[IVXLCDM0-9]+[^\n,.;:()]{0,24}?)\s+\.\s*(\d{1,4})\b/gi,
       '$1, p. $2'
     )
-    .replace(/([A-Za-zÀ-ÿ]{2,})\s+\.\s*(\d{1,4})\b/g, '$1, p. $2')
-    // 5. Repair stray spaced periods like " . " inside prose
+    .replace(/([A-Za-zÀ-ÿ0-9)])\s+\.\s*(\d{1,4})\b/g, '$1, p. $2')
+    // 7. Repair stray spaced periods like " . " inside prose
     .replace(/\s+\.\s+(?=[A-ZÀ-Ýa-zà-ÿ])/g, '. ')
-    // 6. Normalize brand URL capitalization, institutional product spacing, and strip residual "FJx" shorthand
-    .replace(/\b[IlL]sc-fejex\.com\.br\b/g, 'lsc-fejex.com.br')
-    .replace(/\bFeJEx\s*[·|–—-]\s*LexScan\b/g, 'FeJEx · Lex Scan')
+    // 8. Normalize brand URL capitalization (always lowercase "l"), institutional spacing, and strip residual "FJx"
+    .replace(/\b(?:https?:\/\/)?(?:www\.)?[IlL1|]sc-fejex\.com\.br\b/gi, 'lsc-fejex.com.br')
+    .replace(
+      /\bFeJEx\s*[·|–—-]\s*Lex\s*Scan\s*[·|–—-]\s*lsc-fejex\.com\.br\b/gi,
+      'FeJEx · Lex Scan | lsc-fejex.com.br'
+    )
+    .replace(/\bFeJEx\s*[·|–—-]\s*LexScan\b/gi, 'FeJEx · Lex Scan')
+    .replace(/\(\s*FJx\s*\)/gi, '')
+    .replace(/(?:^|\s)[·|–—-]\s*\bFJx\b/gi, '')
     .replace(/\bFJx\b(?:\s*[·|–—-]\s*)?/gi, '');
 }
 
@@ -395,7 +415,8 @@ export function sanitizePdfExportText(input: string): string {
     .replace(/→/g, '->')
     .replace(/[“”]/g, '"')
     .replace(/[‘’]/g, "'")
-    .replace(/[▪▫▸▹►●○■□◆◇★☆]/g, '-')
+    .replace(/[\u2610-\u2612\u25A1\u25A2\u2B1B\u2B1C]/g, '')
+    .replace(/[▪▫▸▹►●○■◆◇★☆]/g, '-')
   // Strip characters outside WinAnsi / Latin-1 printable range (prevents garbled Helvetica glyphs)
     .replace(/[^\x20-\x7E\xA0-\xFF\u2013\u2014\u2022\u2026]/g, '')
     .replace(/[ \t]+([,.;:!?])/g, '$1')
