@@ -23,8 +23,13 @@ import {
 } from './textSanitizer';
 import {
   buildBookEditorialEnrichment,
+  mergeBookEntityDescriptions,
+  mergeBookEntityReferences,
   normalizeBookEntityKey,
+  pickCanonicalEntityName,
   refineBookWorkAnalysis,
+  resolveCanonicalEntityMatch,
+  splitBookEntityNameAndRole,
 } from './bookWorkProfile';
 
 /**
@@ -479,10 +484,10 @@ const PT_BR_STRINGS: Record<SummaryDocumentGenre, SummaryGenreStrings> = {
     sec7Title: 'Roteiro de Estudo, Debate e Aplicação da Obra',
     sec8Title: 'Auditoria de Fidelidade Editorial à Obra',
     itemLocationLabel: 'Capítulo/Parte e Página (Fonte/PDF)',
-    itemCoreLabel: 'Arco, tese ou ideia central',
+    itemCoreLabel: 'O que ocorre e tese/virada consolidada',
     itemAxisLabel: 'Personagem / Voz / Eixo',
-    itemImpactLabel: 'Sentido e relevância na obra',
-    itemApplicationLabel: 'Desdobramento e leitura prática',
+    itemImpactLabel: 'Reconfiguração de personagens e forças em jogo',
+    itemApplicationLabel: 'Desdobramento e consequência para o arco seguinte',
     itemConditionsLabel: 'Dilemas, nuances e tensões',
     priorityHeadingPrefix: 'Destaque',
     priorityPointLabel: 'Eixo prioritário da obra',
@@ -810,10 +815,10 @@ const EN_STRINGS: Record<SummaryDocumentGenre, SummaryGenreStrings> = {
     sec7Title: 'Practical Study & Application Plan',
     sec8Title: 'Conceptual Fidelity Audit',
     itemLocationLabel: 'Chapter / Section',
-    itemCoreLabel: 'Core principle / idea',
+    itemCoreLabel: 'What occurs & thesis/turning point consolidated',
     itemAxisLabel: 'Axis / Context',
-    itemImpactLabel: 'Conceptual relevance',
-    itemApplicationLabel: 'How to apply in practice',
+    itemImpactLabel: 'Shift in characters & forces at play',
+    itemApplicationLabel: 'Consequence & unfolding for the next arc',
     itemConditionsLabel: 'Nuances, caveats & boundaries',
     priorityHeadingPrefix: 'Highlight',
     priorityPointLabel: 'Priority idea',
@@ -1083,6 +1088,9 @@ const ES_OVERRIDES: Record<SummaryDocumentGenre, Partial<SummaryGenreStrings>> =
     sec6Title: 'Alertas Conceptuales, Matices y Obras Referenciadas',
     sec7Title: 'Plan Práctico de Estudio y Aplicación',
     sec8Title: 'Auditoría de Fidelidad Conceptual a la Obra',
+    itemCoreLabel: 'Qué ocurre y tesis/giro consolidado',
+    itemImpactLabel: 'Reconfiguración de personajes y fuerzas en juego',
+    itemApplicationLabel: 'Desdoblamiento y consecuencia para el arco siguiente',
     unverifiableLocationNotice:
       'Ubicación exacta (capítulo/página) no verificable con seguridad en el documento',
     applicationSynthesisHeading: 'Síntesis de Aplicación y Próximos Pasos',
@@ -1712,44 +1720,109 @@ export function buildEditorialSummaryViewModel(
   // Section 2: Core findings / axes / pillars / parts & chapters / determinations
   const determinations: LegalDetermination[] = [];
   const seenDetTexts: string[] = [];
-  const seenBookDetKeys = new Set<string>();
+  const seenBookDetIdx = new Map<string, number>();
   const rawDeterminations: LegalDetermination[] = bookEnrichment
     ? [...bookEnrichment.extraDeterminations, ...(analysis.determinationMap ?? [])]
     : (analysis.determinationMap ?? []);
   for (const d of rawDeterminations) {
     const det = cleanCompleteProse(d.determination);
     if (!det || isBoilerplateOrEmpty(det)) continue;
-    if (isRedundantAgainst(det, seenDetTexts, 0.82)) continue;
+
+    const impactRaw = cleanCompleteProse(d.practicalImpact);
+    const whatToDoRaw = cleanCompleteProse(d.whatToDo);
+    const conditionsRaw = cleanCompleteProse(d.conditionsOrExceptions);
+    const responsibleRaw = cleanCompleteProse(d.responsible);
+    const formattedProv = formatTraceableReference(d.provision, strings);
+
+    const impactClean =
+      isBoilerplateOrEmpty(impactRaw) || tokenContainment(impactRaw, det) >= 0.82
+        ? ''
+        : impactRaw;
+    const whatToDoClean =
+      isBoilerplateOrEmpty(whatToDoRaw) ||
+      tokenContainment(whatToDoRaw, det) >= 0.82 ||
+      (impactClean ? tokenContainment(whatToDoRaw, impactClean) >= 0.82 : false)
+        ? ''
+        : whatToDoRaw;
+    const conditionsClean = isBoilerplateOrEmpty(conditionsRaw) ? '' : conditionsRaw;
+    const responsibleClean = isBoilerplateOrEmpty(responsibleRaw) ? '' : responsibleRaw;
+
     if (genre === 'book_work') {
+      const partKey = normalizeBookEntityKey(responsibleClean || '');
+      const titleKey = normalizeBookEntityKey(det.split(':')[0] || det.slice(0, 64));
       const detEntityKey = normalizeBookEntityKey(
-        `${d.responsible || ''} ${det.split(':')[0] || det.slice(0, 64)}`
+        `${responsibleClean} ${det.split(':')[0] || det.slice(0, 64)}`
       );
-      if (detEntityKey && seenBookDetKeys.has(detEntityKey)) continue;
-      if (detEntityKey) seenBookDetKeys.add(detEntityKey);
+
+      let matchedExistingIdx: number | undefined;
+      if (detEntityKey && seenBookDetIdx.has(detEntityKey)) {
+        matchedExistingIdx = seenBookDetIdx.get(detEntityKey);
+      } else if (partKey && seenBookDetIdx.has(`part::${partKey}`)) {
+        matchedExistingIdx = seenBookDetIdx.get(`part::${partKey}`);
+      } else if (titleKey && titleKey.length >= 6 && seenBookDetIdx.has(`title::${titleKey}`)) {
+        matchedExistingIdx = seenBookDetIdx.get(`title::${titleKey}`);
+      } else {
+        const fuzzyIdx = determinations.findIndex(
+          (existing) =>
+            tokenContainment(det, existing.determination) >= 0.72 ||
+            tokenContainment(existing.determination, det) >= 0.72
+        );
+        if (fuzzyIdx !== -1) matchedExistingIdx = fuzzyIdx;
+      }
+
+      if (matchedExistingIdx !== undefined) {
+        // FUSE incoming depth (a: event/thesis, b: relational shift, c: next-arc consequence, refs)
+        // into the existing Section 2 card instead of dropping it!
+        const existing = determinations[matchedExistingIdx];
+        const mergedDet = mergeBookEntityDescriptions(existing.determination, det);
+        const mergedImpact = mergeBookEntityDescriptions(
+          existing.practicalImpact,
+          impactClean
+        );
+        const mergedWhatToDo = mergeBookEntityDescriptions(
+          existing.whatToDo,
+          whatToDoClean
+        );
+        const mergedConditions = mergeBookEntityDescriptions(
+          existing.conditionsOrExceptions,
+          conditionsClean
+        );
+        const mergedProv = mergeBookEntityReferences(existing.provision, formattedProv);
+        determinations[matchedExistingIdx] = {
+          ...existing,
+          provision: mergedProv || existing.provision,
+          determination: mergedDet,
+          practicalImpact:
+            mergedImpact && tokenContainment(mergedImpact, mergedDet) < 0.85
+              ? mergedImpact
+              : existing.practicalImpact,
+          whatToDo:
+            mergedWhatToDo && tokenContainment(mergedWhatToDo, mergedDet) < 0.85
+              ? mergedWhatToDo
+              : existing.whatToDo,
+          conditionsOrExceptions: mergedConditions,
+        };
+        seenDetTexts[matchedExistingIdx] = mergedDet;
+        continue;
+      }
+
+      const nextIdx = determinations.length;
+      if (detEntityKey) seenBookDetIdx.set(detEntityKey, nextIdx);
+      if (partKey) seenBookDetIdx.set(`part::${partKey}`, nextIdx);
+      if (titleKey && titleKey.length >= 6) seenBookDetIdx.set(`title::${titleKey}`, nextIdx);
+    } else if (isRedundantAgainst(det, seenDetTexts, 0.82)) {
+      continue;
     }
+
     seenDetTexts.push(det);
-
-    const impact = cleanCompleteProse(d.practicalImpact);
-    const whatToDo = cleanCompleteProse(d.whatToDo);
-    const conditions = cleanCompleteProse(d.conditionsOrExceptions);
-    const responsible = cleanCompleteProse(d.responsible);
-
     determinations.push({
       ...d,
-      provision: formatTraceableReference(d.provision, strings),
+      provision: formattedProv,
       determination: det,
-      responsible: isBoilerplateOrEmpty(responsible) ? '' : responsible,
-      practicalImpact:
-        isBoilerplateOrEmpty(impact) || tokenContainment(impact, det) >= 0.82
-          ? ''
-          : impact,
-      whatToDo:
-        isBoilerplateOrEmpty(whatToDo) ||
-        tokenContainment(whatToDo, det) >= 0.82 ||
-        (impact ? tokenContainment(whatToDo, impact) >= 0.82 : false)
-          ? ''
-          : whatToDo,
-      conditionsOrExceptions: isBoilerplateOrEmpty(conditions) ? '' : conditions,
+      responsible: responsibleClean,
+      practicalImpact: impactClean,
+      whatToDo: whatToDoClean,
+      conditionsOrExceptions: conditionsClean,
     });
   }
 
@@ -1786,22 +1859,52 @@ export function buildEditorialSummaryViewModel(
     }
     const formattedRef = formatTraceableReference(a.legalBasis, strings);
     if (genre === 'book_work') {
-      const entityKey = normalizeBookEntityKey(agentName);
-      if (entityKey && seenBookEntityIdx.has(entityKey)) {
-        const existingIdx = seenBookEntityIdx.get(entityKey)!;
+      const { baseName, inlineRole } = splitBookEntityNameAndRole(agentName);
+      const displayCandidate = baseName || agentName;
+      const formattedInlineRole = inlineRole
+        ? inlineRole.charAt(0).toUpperCase() + inlineRole.slice(1)
+        : '';
+      const enrichedAttr =
+        formattedInlineRole && tokenContainment(formattedInlineRole, attr) < 0.72
+          ? `${formattedInlineRole}. ${attr}`
+          : attr;
+      const rawEntityKey = normalizeBookEntityKey(agentName);
+      if (!rawEntityKey) continue;
+
+      const matchedKey = resolveCanonicalEntityMatch(
+        rawEntityKey,
+        seenBookEntityIdx.keys()
+      );
+      if (matchedKey && seenBookEntityIdx.has(matchedKey)) {
+        // Real canonical consolidation: fuse name, roles/arcs/contributions, and verifiable references
+        const existingIdx = seenBookEntityIdx.get(matchedKey)!;
         const existing = agents[existingIdx];
-        if (
-          formattedRef &&
-          formattedRef !== strings.unverifiableLocationNotice &&
-          (!existing.legalBasis || existing.legalBasis === strings.unverifiableLocationNotice)
-        ) {
-          agents[existingIdx] = { ...existing, legalBasis: formattedRef };
+        const canonicalName = pickCanonicalEntityName(existing.agent, displayCandidate);
+        const preferredKey = normalizeBookEntityKey(canonicalName) || matchedKey;
+        const mergedAttr = mergeBookEntityDescriptions(
+          existing.attributions,
+          enrichedAttr
+        );
+        const mergedRef = mergeBookEntityReferences(existing.legalBasis, formattedRef);
+        agents[existingIdx] = {
+          agent: canonicalName,
+          attributions: mergedAttr,
+          legalBasis: mergedRef || existing.legalBasis,
+        };
+        if (preferredKey !== matchedKey) {
+          seenBookEntityIdx.delete(matchedKey);
+          seenBookEntityIdx.set(preferredKey, existingIdx);
         }
         continue;
       }
-      if (entityKey) {
-        seenBookEntityIdx.set(entityKey, agents.length);
-      }
+
+      seenBookEntityIdx.set(rawEntityKey, agents.length);
+      agents.push({
+        agent: displayCandidate,
+        attributions: enrichedAttr,
+        legalBasis: formattedRef,
+      });
+      continue;
     }
     const key = `${agentName} ${attr}`;
     if (isRedundantAgainst(key, seenAgents, 0.82)) continue;
@@ -2014,8 +2117,9 @@ export function buildEditorialSummaryViewModel(
       : '';
 
   // Section 8: Fidelity & Analytical Audit (genre-adapted labels, no duplicate lines)
+  // EXCLUSIVELY OMITTED from delivered Books/Works documents (internal IQCR stays in server logs/diagnostics only).
   const auditItems: Array<{ label: string; text: string }> = [];
-  if (analysis.legalAudit) {
+  if (analysis.legalAudit && genre !== 'book_work') {
     const rawAudit: Array<[string, string]> = [
       [strings.auditLabels[0], analysis.legalAudit.jointReadingNotes],
       [strings.auditLabels[1], analysis.legalAudit.preferencePossibilityProhibition],

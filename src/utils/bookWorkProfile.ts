@@ -149,21 +149,278 @@ function parseCardinalOrRomanToken(raw: string): number | null {
   return null;
 }
 
+const BOOK_ENTITY_HONORIFIC_PREFIX_REGEX =
+  /^(?:dr\.?|dra\.?|doutor|doutora|sr\.?|sra\.?|senhor|senhora|prof\.?|profa\.?|professor|professora|dom|dona|mestre|comandante|capitao|coronel|general|major|sargento|inspetor|inspetora|detetive|padre|frei|irmao|irma|engenheiro|engenheira|cientista|protagonista|narrador|narradora|mr\.?|mrs\.?|ms\.?|sir|lord|lady|captain|doctor)\s+/i;
+
+const BOOK_ENTITY_INLINE_SPLIT_REGEX = /\s*(?:—|–|\s-\s|[:;/|]|,(?=\s))\s*/;
+
+/**
+ * Extracts clean base entity name and optional inline role/descriptor suffix
+ * (e.g., "Heitor Valença — Engenheiro" -> { baseName: "Heitor Valença", inlineRole: "Engenheiro" }).
+ */
+export function splitBookEntityNameAndRole(raw: string): {
+  baseName: string;
+  inlineRole: string;
+} {
+  const cleaned = String(raw ?? '')
+    .replace(/[|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return { baseName: '', inlineRole: '' };
+
+  let inlineParts: string[] = [];
+  let working = cleaned;
+
+  // Capture parenthetical qualifiers like "(protagonista)" or "(engenheiro)"
+  working = working
+    .replace(/\(([^)]+)\)/g, (_m, inner: string) => {
+      const t = inner.trim();
+      if (t) inlineParts.push(t);
+      return ' ';
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Split off inline descriptors after "—", "–", " - ", ":", ";", "/", ","
+  const splitMatch = working.match(BOOK_ENTITY_INLINE_SPLIT_REGEX);
+  if (splitMatch && splitMatch.index !== undefined && splitMatch.index > 0) {
+    const left = working.slice(0, splitMatch.index).trim();
+    const right = working.slice(splitMatch.index + splitMatch[0].length).trim();
+    if (left.length >= 2) {
+      working = left;
+      if (right) inlineParts.push(right);
+    }
+  }
+
+  const baseName = working.replace(/[,;:\-–—]+$/g, '').trim() || cleaned;
+  const inlineRole = inlineParts.join('; ').trim();
+  return { baseName, inlineRole };
+}
+
 /**
  * Produces a canonical normalized key for Book/Work entity deduplication
  * (characters, actors, voices, chapters, axes) so variants such as
- * "Thessa", "Thessa|", and "Thessa (protagonista)" collapse cleanly to "thessa".
+ * "Heitor Valença", "Heitor Valença — Engenheiro", "Dr. Heitor Valença",
+ * "Heitor Valença (protagonista)", and "Heitor Valença|" all collapse cleanly
+ * to "heitor valenca".
  */
 export function normalizeBookEntityKey(raw: string): string {
-  return raw
-    .replace(/\([^)]*\)/g, ' ')
-    .replace(/[|•·–—\-:;.,!?'"“”‘’]/g, ' ')
+  const { baseName } = splitBookEntityNameAndRole(raw);
+  let norm = baseName
+    .replace(/[|•·–—:;.,!?'"“”‘’()[\]]/g, ' ')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/^(?:o|a|os|as|the|el|la|los|las)\s+/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+
+  // Strip leading articles only if substantive tokens remain
+  const withoutArticle = norm.replace(/^(?:o|a|os|as|the|el|la|los|las)\s+/g, '').trim();
+  if (withoutArticle) norm = withoutArticle;
+
+  // Strip honorific/title prefixes iteratively only if a real name token remains
+  for (let i = 0; i < 2; i++) {
+    const stripped = norm.replace(BOOK_ENTITY_HONORIFIC_PREFIX_REGEX, '').trim();
+    if (stripped && stripped !== norm) {
+      norm = stripped;
+    } else {
+      break;
+    }
+  }
+
+  return norm.replace(/\s+/g, ' ').trim();
+}
+
+function bookTokenSet(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 3)
+  );
+}
+
+function bookTokenContainment(candidate: string, reference: string): number {
+  const cTokens = bookTokenSet(candidate);
+  const rTokens = bookTokenSet(reference);
+  if (cTokens.size === 0 || rTokens.size === 0) return 0;
+  let overlap = 0;
+  cTokens.forEach((tok) => {
+    if (rTokens.has(tok)) overlap += 1;
+  });
+  return overlap / cTokens.size;
+}
+
+/**
+ * Picks the cleanest canonical display name between two variants of the same entity
+ * (preferring full proper name without inline role suffixes, parentheticals, or OCR pipes).
+ */
+export function pickCanonicalEntityName(nameA: string, nameB: string): string {
+  const aBase = splitBookEntityNameAndRole(nameA).baseName;
+  const bBase = splitBookEntityNameAndRole(nameB).baseName;
+  if (!aBase) return bBase || nameB;
+  if (!bBase) return aBase || nameA;
+
+  const scoreName = (n: string): number => {
+    const hasHonorific = BOOK_ENTITY_HONORIFIC_PREFIX_REGEX.test(n);
+    const coreName = hasHonorific
+      ? n.replace(BOOK_ENTITY_HONORIFIC_PREFIX_REGEX, '').trim() || n
+      : n;
+    const coreTokens = coreName.split(/\s+/).filter(Boolean);
+    // Prefer multi-word full canonical names without honorific clutter
+    return (
+      coreTokens.length * 10 -
+      (hasHonorific ? 5 : 0) +
+      Math.min(coreName.length, 40) * 0.1
+    );
+  };
+
+  return scoreName(bBase) > scoreName(aBase) ? bBase : aBase;
+}
+
+/**
+ * Fuses two complementary descriptions (roles, arcs, contributions) into one cohesive
+ * non-redundant paragraph, appending only genuinely new sentences from incomingText.
+ */
+export function mergeBookEntityDescriptions(
+  existingText: string,
+  incomingText: string
+): string {
+  const base = existingText.trim();
+  const inc = incomingText.trim();
+  if (!base) return inc;
+  if (!inc) return base;
+
+  if (bookTokenContainment(inc, base) >= 0.76) return base;
+  if (bookTokenContainment(base, inc) >= 0.85 && inc.length > base.length) return inc;
+
+  const sentences = inc
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  let merged = base;
+  for (const sentence of sentences) {
+    if (bookTokenContainment(sentence, merged) < 0.72) {
+      const separator = /[.!?]$/.test(merged) ? ' ' : '. ';
+      merged = `${merged}${separator}${sentence}`;
+    }
+  }
+  return merged;
+}
+
+/**
+ * Combines verifiable chapter/part/page references from merged entity records,
+ * discarding unverifiable placeholders whenever a real reference exists.
+ */
+export function mergeBookEntityReferences(
+  existingRef: string,
+  incomingRef: string
+): string {
+  const eClean = existingRef.trim();
+  const iClean = incomingRef.trim();
+  const eValid = Boolean(eClean && !UNVERIFIABLE_BOOK_REF_REGEX.test(eClean));
+  const iValid = Boolean(iClean && !UNVERIFIABLE_BOOK_REF_REGEX.test(iClean));
+
+  if (!eValid && !iValid) return eClean || iClean;
+  if (eValid && !iValid) return eClean;
+  if (!eValid && iValid) return iClean;
+
+  const rawSegments = [...eClean.split(/\s*;\s*/), ...iClean.split(/\s*;\s*/)]
+    .map((s) => s.trim())
+    .filter((s) => s && !UNVERIFIABLE_BOOK_REF_REGEX.test(s));
+
+  const kept: string[] = [];
+  for (const seg of rawSegments) {
+    const segNorm = seg
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const existingSubsumingIdx = kept.findIndex((k) => {
+      const kNorm = k
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return kNorm === segNorm || kNorm.includes(segNorm);
+    });
+    if (existingSubsumingIdx !== -1) continue;
+
+    const subsumedExistingIdx = kept.findIndex((k) => {
+      const kNorm = k
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return segNorm.includes(kNorm);
+    });
+    if (subsumedExistingIdx !== -1) {
+      kept[subsumedExistingIdx] = seg;
+    } else {
+      kept.push(seg);
+    }
+  }
+
+  return kept.join('; ');
+}
+
+/**
+ * Resolves an unambiguous alias key when a single-token name (e.g. "heitor") matches
+ * exactly one multi-word canonical entity key (e.g. "heitor valenca") in the active pool.
+ */
+export function resolveCanonicalEntityMatch(
+  candidateKey: string,
+  existingKeys: Iterable<string>
+): string | null {
+  if (!candidateKey) return null;
+  const keyList = Array.from(existingKeys);
+  if (keyList.includes(candidateKey)) return candidateKey;
+
+  const candTokens = candidateKey.split(' ').filter(Boolean);
+
+  // Case 1: single-token name ("heitor") -> matches unique multi-word entity starting/ending with it
+  if (candTokens.length === 1 && candTokens[0].length >= 4) {
+    const matches = keyList.filter((k) => {
+      const kTokens = k.split(' ').filter(Boolean);
+      return (
+        kTokens.length >= 2 &&
+        (kTokens[0] === candTokens[0] || kTokens[kTokens.length - 1] === candTokens[0])
+      );
+    });
+    if (matches.length === 1) return matches[0];
+  }
+
+  // Case 2: multi-word name ("heitor valenca") arriving after a single-token entry ("heitor")
+  if (candTokens.length >= 2) {
+    const singleMatches = keyList.filter((k) => {
+      const kTokens = k.split(' ').filter(Boolean);
+      return (
+        kTokens.length === 1 &&
+        kTokens[0].length >= 4 &&
+        (candTokens[0] === kTokens[0] || candTokens[candTokens.length - 1] === kTokens[0])
+      );
+    });
+    if (singleMatches.length === 1) return singleMatches[0];
+
+    // Case 3: exact multi-word prefix containment (e.g. "heitor valenca" vs "heitor valenca engenheiro")
+    const prefixMatches = keyList.filter((k) => {
+      const kTokens = k.split(' ').filter(Boolean);
+      if (kTokens.length < 2) return false;
+      const shorter = kTokens.length <= candTokens.length ? kTokens : candTokens;
+      const longer = kTokens.length <= candTokens.length ? candTokens : kTokens;
+      return shorter.every((tok, idx) => longer[idx] === tok);
+    });
+    if (prefixMatches.length === 1) return prefixMatches[0];
+  }
+
+  return null;
 }
 
 export interface RawBookPackageFlaws {
@@ -255,6 +512,8 @@ function collectAllBookStrings(analysis: NormativeAnalysis): string[] {
       p.partOrChapter,
       p.titleOrFocus,
       p.synthesis,
+      p.relationalShift ?? '',
+      p.nextArcConsequence ?? '',
       p.pageIndication,
     ]),
     ...(bp?.mainCharactersOrActors ?? []).flatMap((c) => [
@@ -353,14 +612,23 @@ export function cleanBookFieldText(
   let text = sanitizeNormativeText(input, { stripMarkdown: true });
 
   // Repair OCR page artifacts typical of scanned books:
-  // " . 151" -> " p. 151", "( . 42)" -> "(p. 42)", "205)" -> "205", "p.. 32" -> "p. 32"
+  // " . 151" -> " p. 151", "p.. 32" -> "p. 32", and orphan unmatched "205)" -> "205"
   text = text
     .replace(/\bp\.{2,}\s*(\d{1,4})\b/gi, 'p. $1')
     .replace(/(?:^|\s)\.\s*(\d{1,4})\b/g, (m, num: string) =>
       m.startsWith(' ') ? `, p. ${num}` : `p. ${num}`
-    )
-    .replace(/(\b(?:p\.|pp\.|p[aá]g\.?|p[aá]gina)\s*\d{1,4})\s*\)(?!\s*\()/gi, '$1')
-    .replace(/\b(\d{1,4})\)(?=\s*(?:[,.;:]|$))/g, '$1')
+    );
+
+  // Only strip trailing ")" after a page number when parentheses are unbalanced (unmatched orphan ")")
+  const openParens = (text.match(/\(/g) ?? []).length;
+  const closeParens = (text.match(/\)/g) ?? []).length;
+  if (closeParens > openParens) {
+    text = text
+      .replace(/(\b(?:p\.|pp\.|p[aá]g\.?|p[aá]gina)\s*\d{1,4})\s*\)(?!\s*\()/gi, '$1')
+      .replace(/\b(\d{1,4})\)(?=\s*(?:[,.;:]|$))/g, '$1');
+  }
+
+  text = text
     .replace(/,\s*,+/g, ', ')
     .replace(/\s{2,}/g, ' ')
     .trim();
@@ -471,6 +739,14 @@ export function sanitizeBookWorkProfile(
           const synthesis = cleanBookFieldText(item?.synthesis, {
             stripNormativePrefix: true,
           });
+          const relationalShift = cleanBookFieldText(item?.relationalShift, {
+            stripNormativePrefix: true,
+            allowEmpty: true,
+          });
+          const nextArcConsequence = cleanBookFieldText(item?.nextArcConsequence, {
+            stripNormativePrefix: true,
+            allowEmpty: true,
+          });
           const pageIndication = formatBookTraceableRef(
             item?.pageIndication,
             undefined,
@@ -480,6 +756,8 @@ export function sanitizeBookWorkProfile(
             partOrChapter: partOrChapter || titleOrFocus,
             titleOrFocus: titleOrFocus || partOrChapter,
             synthesis,
+            ...(relationalShift ? { relationalShift } : {}),
+            ...(nextArcConsequence ? { nextArcConsequence } : {}),
             pageIndication,
           };
         })
@@ -887,6 +1165,12 @@ function reconcileBookStructuralMetadata(
           partOrChapter: reconcileText(p.partOrChapter),
           titleOrFocus: reconcileText(p.titleOrFocus),
           synthesis: reconcileText(p.synthesis),
+          ...(p.relationalShift
+            ? { relationalShift: reconcileText(p.relationalShift) }
+            : {}),
+          ...(p.nextArcConsequence
+            ? { nextArcConsequence: reconcileText(p.nextArcConsequence) }
+            : {}),
           pageIndication: reconcileText(p.pageIndication),
         })),
         mainCharactersOrActors: analysis.bookProfile.mainCharactersOrActors.map((c) => ({
@@ -1030,46 +1314,48 @@ function reconcileBookStructuralMetadata(
  * branches/items, and verified metrics across a Book/Work package before export.
  */
 function deduplicateBookEntities(analysis: NormativeAnalysis): NormativeAnalysis {
-  const isRefBetter = (candidate: string, current: string): boolean => {
-    const cClean = candidate.trim();
-    const curClean = current.trim();
-    if (!cClean || UNVERIFIABLE_BOOK_REF_REGEX.test(cClean)) return false;
-    if (!curClean || UNVERIFIABLE_BOOK_REF_REGEX.test(curClean)) return true;
-    return cClean.length > curClean.length;
+  // 1. Deduplicate bookProfile characters/actors, parts/chapters, and dilemmas
+  //    using true canonical fusion (merging roles, arcs, contributions, and references).
+  let nextProfile = analysis.bookProfile;
+  const actorMap = new Map<string, BookCharacterOrActorItem>();
+
+  const enrichRoleWithInlineTag = (rawName: string, rawRole: string): string => {
+    const { inlineRole } = splitBookEntityNameAndRole(rawName);
+    const trimmedRole = rawRole.trim();
+    if (!inlineRole) return trimmedRole;
+    const formattedInline =
+      inlineRole.charAt(0).toUpperCase() + inlineRole.slice(1);
+    if (!trimmedRole) return formattedInline;
+    if (bookTokenContainment(inlineRole, trimmedRole) >= 0.72) return trimmedRole;
+    return `${formattedInline}. ${trimmedRole}`;
   };
 
-  // 1. Deduplicate bookProfile characters/actors, parts/chapters, and dilemmas
-  let nextProfile = analysis.bookProfile;
-  const canonicalCharacterKeys = new Set<string>();
-
   if (nextProfile) {
-    const actorMap = new Map<string, BookCharacterOrActorItem>();
     for (const actor of nextProfile.mainCharactersOrActors ?? []) {
-      const key = normalizeBookEntityKey(actor.name);
-      if (!key) continue;
-      canonicalCharacterKeys.add(key);
-      const existing = actorMap.get(key);
+      const rawKey = normalizeBookEntityKey(actor.name);
+      if (!rawKey) continue;
+      const matchedKey = resolveCanonicalEntityMatch(rawKey, actorMap.keys()) ?? rawKey;
+      const cleanName = splitBookEntityNameAndRole(actor.name).baseName || actor.name;
+      const enrichedRole = enrichRoleWithInlineTag(actor.name, actor.roleInWork);
+      const existing = actorMap.get(matchedKey);
       if (!existing) {
-        actorMap.set(key, { ...actor });
-      } else {
-        // Keep cleaner/more specific display name, richer role, and better reference
-        const mergedRole =
-          actor.roleInWork.length > existing.roleInWork.length
-            ? actor.roleInWork
-            : existing.roleInWork;
-        const mergedRef = isRefBetter(actor.reference, existing.reference)
-          ? actor.reference
-          : existing.reference;
-        actorMap.set(key, {
-          name:
-            existing.name.length <= actor.name.length && !existing.name.includes('(')
-              ? existing.name
-              : actor.name.length < existing.name.length
-                ? actor.name
-                : existing.name,
-          roleInWork: mergedRole,
-          reference: mergedRef,
+        actorMap.set(rawKey, {
+          name: cleanName,
+          roleInWork: enrichedRole,
+          reference: actor.reference,
         });
+      } else {
+        const canonicalName = pickCanonicalEntityName(existing.name, actor.name);
+        const preferredKey = normalizeBookEntityKey(canonicalName) || matchedKey;
+        const mergedActor: BookCharacterOrActorItem = {
+          name: canonicalName,
+          roleInWork: mergeBookEntityDescriptions(existing.roleInWork, enrichedRole),
+          reference: mergeBookEntityReferences(existing.reference, actor.reference),
+        };
+        if (preferredKey !== matchedKey) {
+          actorMap.delete(matchedKey);
+        }
+        actorMap.set(preferredKey, mergedActor);
       }
     }
 
@@ -1083,15 +1369,23 @@ function deduplicateBookEntities(analysis: NormativeAnalysis): NormativeAnalysis
       if (!existing) {
         partMap.set(key, { ...part });
       } else {
+        const mergedShift = mergeBookEntityDescriptions(
+          existing.relationalShift ?? '',
+          part.relationalShift ?? ''
+        );
+        const mergedNext = mergeBookEntityDescriptions(
+          existing.nextArcConsequence ?? '',
+          part.nextArcConsequence ?? ''
+        );
         partMap.set(key, {
           ...existing,
-          synthesis:
-            part.synthesis.length > existing.synthesis.length
-              ? part.synthesis
-              : existing.synthesis,
-          pageIndication: isRefBetter(part.pageIndication, existing.pageIndication)
-            ? part.pageIndication
-            : existing.pageIndication,
+          synthesis: mergeBookEntityDescriptions(existing.synthesis, part.synthesis),
+          ...(mergedShift ? { relationalShift: mergedShift } : {}),
+          ...(mergedNext ? { nextArcConsequence: mergedNext } : {}),
+          pageIndication: mergeBookEntityReferences(
+            existing.pageIndication,
+            part.pageIndication
+          ),
         });
       }
     }
@@ -1106,13 +1400,11 @@ function deduplicateBookEntities(analysis: NormativeAnalysis): NormativeAnalysis
       } else {
         dilemmaMap.set(key, {
           ...existing,
-          tensionOrConflict:
-            d.tensionOrConflict.length > existing.tensionOrConflict.length
-              ? d.tensionOrConflict
-              : existing.tensionOrConflict,
-          reference: isRefBetter(d.reference, existing.reference)
-            ? d.reference
-            : existing.reference,
+          tensionOrConflict: mergeBookEntityDescriptions(
+            existing.tensionOrConflict,
+            d.tensionOrConflict
+          ),
+          reference: mergeBookEntityReferences(existing.reference, d.reference),
         });
       }
     }
@@ -1137,38 +1429,60 @@ function deduplicateBookEntities(analysis: NormativeAnalysis): NormativeAnalysis
     };
   }
 
-  // 2. Deduplicate agentResponsibilities internally AND merge against bookProfile characters
+  // 2. Deduplicate agentResponsibilities internally AND fuse against bookProfile characters
   const dedupedAgents: AgentResponsibility[] = [];
   const seenAgentKeys = new Map<string, number>();
   for (const agent of analysis.agentResponsibilities ?? []) {
-    const key = normalizeBookEntityKey(agent.agent);
-    if (!key) continue;
-    // If already modeled in bookProfile.mainCharactersOrActors, enrich its reference if missing and skip duplicate card
-    if (canonicalCharacterKeys.has(key) && nextProfile) {
-      const matchActor = nextProfile.mainCharactersOrActors.find(
-        (c) => normalizeBookEntityKey(c.name) === key
-      );
-      if (matchActor && isRefBetter(agent.legalBasis, matchActor.reference)) {
-        matchActor.reference = agent.legalBasis;
+    const rawKey = normalizeBookEntityKey(agent.agent);
+    if (!rawKey) continue;
+    const enrichedAttr = enrichRoleWithInlineTag(agent.agent, agent.attributions);
+
+    // If already modeled in bookProfile.mainCharactersOrActors, FUSE role/arc/contribution & references into that single card!
+    if (nextProfile && actorMap.size > 0) {
+      const matchedActorKey = resolveCanonicalEntityMatch(rawKey, actorMap.keys());
+      if (matchedActorKey) {
+        const existingActor = actorMap.get(matchedActorKey)!;
+        const canonicalName = pickCanonicalEntityName(existingActor.name, agent.agent);
+        const preferredKey = normalizeBookEntityKey(canonicalName) || matchedActorKey;
+        const fusedActor: BookCharacterOrActorItem = {
+          name: canonicalName,
+          roleInWork: mergeBookEntityDescriptions(existingActor.roleInWork, enrichedAttr),
+          reference: mergeBookEntityReferences(existingActor.reference, agent.legalBasis),
+        };
+        if (preferredKey !== matchedActorKey) {
+          actorMap.delete(matchedActorKey);
+        }
+        actorMap.set(preferredKey, fusedActor);
+        nextProfile = {
+          ...nextProfile,
+          mainCharactersOrActors: Array.from(actorMap.values()),
+        };
+        continue;
       }
-      continue;
     }
-    const existingIdx = seenAgentKeys.get(key);
+
+    const matchedAgentKey = resolveCanonicalEntityMatch(rawKey, seenAgentKeys.keys());
+    const existingIdx = matchedAgentKey ? seenAgentKeys.get(matchedAgentKey) : undefined;
     if (existingIdx === undefined) {
-      seenAgentKeys.set(key, dedupedAgents.length);
-      dedupedAgents.push({ ...agent });
+      seenAgentKeys.set(rawKey, dedupedAgents.length);
+      dedupedAgents.push({
+        agent: splitBookEntityNameAndRole(agent.agent).baseName || agent.agent,
+        attributions: enrichedAttr,
+        legalBasis: agent.legalBasis,
+      });
     } else {
       const existing = dedupedAgents[existingIdx];
+      const canonicalName = pickCanonicalEntityName(existing.agent, agent.agent);
+      const preferredKey = normalizeBookEntityKey(canonicalName) || matchedAgentKey!;
       dedupedAgents[existingIdx] = {
-        ...existing,
-        attributions:
-          agent.attributions.length > existing.attributions.length
-            ? agent.attributions
-            : existing.attributions,
-        legalBasis: isRefBetter(agent.legalBasis, existing.legalBasis)
-          ? agent.legalBasis
-          : existing.legalBasis,
+        agent: canonicalName,
+        attributions: mergeBookEntityDescriptions(existing.attributions, enrichedAttr),
+        legalBasis: mergeBookEntityReferences(existing.legalBasis, agent.legalBasis),
       };
+      if (preferredKey !== matchedAgentKey) {
+        seenAgentKeys.delete(matchedAgentKey!);
+        seenAgentKeys.set(preferredKey, existingIdx);
+      }
     }
   }
 
@@ -1574,20 +1888,54 @@ export function buildBookEditorialEnrichment(
     });
   }
 
+  const detMapPool = analysis.determinationMap ?? [];
+  const findMatchingDet = (part: BookPartChapterItem): LegalDetermination | undefined => {
+    const partKey = normalizeBookEntityKey(part.partOrChapter);
+    const titleKey = normalizeBookEntityKey(part.titleOrFocus);
+    return detMapPool.find((d) => {
+      const provKey = normalizeBookEntityKey(d.provision);
+      const respKey = normalizeBookEntityKey(d.responsible);
+      const detKey = normalizeBookEntityKey(d.determination.split(':')[0] || d.determination);
+      if (partKey && (provKey.includes(partKey) || respKey.includes(partKey))) {
+        return true;
+      }
+      if (titleKey && titleKey.length >= 6 && (detKey.includes(titleKey) || provKey.includes(titleKey))) {
+        return true;
+      }
+      return bookTokenContainment(part.synthesis, d.determination) >= 0.55;
+    });
+  };
+
   const extraDeterminations: LegalDetermination[] = (bp.partsAndChapters ?? []).map(
-    (part) => ({
-      provision: formatBookTraceableRef(part.pageIndication, part.partOrChapter, lang),
-      determination:
+    (part) => {
+      const matchedDet = findMatchingDet(part);
+      const baseSynthesis =
         part.titleOrFocus &&
         !part.synthesis.toLowerCase().startsWith(part.titleOrFocus.toLowerCase())
           ? `${part.titleOrFocus}: ${part.synthesis}`
-          : part.synthesis,
-      classification: 'Não especificado',
-      responsible: part.partOrChapter,
-      practicalImpact: '',
-      whatToDo: '',
-      conditionsOrExceptions: '',
-    })
+          : part.synthesis;
+      const relationalShift = mergeBookEntityDescriptions(
+        part.relationalShift ?? '',
+        matchedDet?.practicalImpact ?? ''
+      );
+      const nextArcConsequence = mergeBookEntityDescriptions(
+        part.nextArcConsequence ?? '',
+        matchedDet?.whatToDo ?? ''
+      );
+      const provisionRef = mergeBookEntityReferences(
+        formatBookTraceableRef(part.pageIndication, part.partOrChapter, lang),
+        matchedDet?.provision ?? ''
+      );
+      return {
+        provision: provisionRef,
+        determination: baseSynthesis,
+        classification: 'Não especificado',
+        responsible: part.partOrChapter,
+        practicalImpact: relationalShift,
+        whatToDo: nextArcConsequence,
+        conditionsOrExceptions: matchedDet?.conditionsOrExceptions ?? '',
+      };
+    }
   );
 
   const extraAgents: AgentResponsibility[] = (bp.mainCharactersOrActors ?? []).map(

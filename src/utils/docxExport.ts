@@ -1162,10 +1162,11 @@ export function buildAnalysisDocxDocument(
   }
 
   // Section: Agents / Concepts / Actors
-  if (
-    analysis.agentResponsibilities &&
-    analysis.agentResponsibilities.length > 0
-  ) {
+  const section3Agents =
+    editorial.genre === 'book_work'
+      ? editorial.agents
+      : (analysis.agentResponsibilities ?? []);
+  if (section3Agents.length > 0) {
     children.push(makeSectionHeading(`${sectionNum++}.`, labels.sec3));
     children.push(
       makeStyledTable(
@@ -1174,7 +1175,7 @@ export function buildAnalysisDocxDocument(
           labels.determinationLabel,
           labels.referenceLabel,
         ],
-        analysis.agentResponsibilities.map((a) => [
+        section3Agents.map((a) => [
           a.agent,
           a.attributions,
           a.legalBasis,
@@ -1392,8 +1393,8 @@ export function buildAnalysisDocxDocument(
     renderMindMapSection(`${sectionNum++}.`);
   }
 
-  // Section: Fidelity Audit & 0-100 Evaluation Matrix
-  if (analysis.legalAudit) {
+  // Section: Fidelity Audit & 0-100 Evaluation Matrix (omitted from delivered Books/Works documents)
+  if (analysis.legalAudit && editorial.genre !== 'book_work') {
     children.push(makeSectionHeading(`${sectionNum++}.`, labels.sec8));
     const auditPairs: Array<[string, string]> = [
       [labels.auditLabels[0], analysis.legalAudit.jointReadingNotes],

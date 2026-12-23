@@ -1249,9 +1249,16 @@ export function buildAnalysisPptxPresentation(
       });
     });
   } else {
+    const isBookWorkPptx =
+      analysis.identification.scanMode === 'Scan de Livros / Obras' ||
+      Boolean(analysis.bookProfile);
     s7.addText(
       clampSentence(
-        analysis.legalAudit?.fidelityValidationSummary ||
+        (!isBookWorkPptx
+          ? analysis.legalAudit?.fidelityValidationSummary
+          : '') ||
+          analysis.documentTheme?.applicationSynthesis ||
+          analysis.documentTheme?.coreThesis ||
           locale.checkOriginalConditionsNote,
         420
       ),
@@ -1300,9 +1307,15 @@ export function buildAnalysisPptxPresentation(
     margin: 0,
   });
 
+  const isBookWorkClosingPptx =
+    analysis.identification.scanMode === 'Scan de Livros / Obras' ||
+    Boolean(analysis.bookProfile);
   const closingSynthesisRaw =
     analysis.documentTheme?.applicationSynthesis ||
-    analysis.legalAudit?.fidelityValidationSummary ||
+    (!isBookWorkClosingPptx
+      ? analysis.legalAudit?.fidelityValidationSummary
+      : '') ||
+    analysis.documentTheme?.coreThesis ||
     locale.slide7ClosingTagline;
   s7.addText(clampSentence(closingSynthesisRaw, 310), {
     x: rightBookendX + 0.26,

@@ -5028,7 +5028,12 @@ export function buildSlidesPdfDocument(
     });
   } else {
     const emptyActBlock = fitCompleteBox(
-      analysis.legalAudit?.fidelityValidationSummary || locale.checkOriginalConditionsNote,
+      (editorial.genre !== 'book_work'
+        ? analysis.legalAudit?.fidelityValidationSummary
+        : '') ||
+        editorial.applicationSynthesis ||
+        editorial.coreThesis ||
+        locale.checkOriginalConditionsNote,
       leftActW,
       78,
       9.4,
@@ -5070,7 +5075,9 @@ export function buildSlidesPdfDocument(
 
   const closingSynthesisRaw =
     editorial.applicationSynthesis ||
-    analysis.legalAudit?.fidelityValidationSummary ||
+    (editorial.genre !== 'book_work'
+      ? analysis.legalAudit?.fidelityValidationSummary
+      : '') ||
     editorial.coreThesis ||
     locale.slide7ClosingTagline;
 

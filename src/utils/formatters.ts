@@ -3,6 +3,10 @@ import {
   APP_SIGNATURE,
   type NormativeAnalysis,
 } from '../types/normative';
+import {
+  buildEditorialSummaryViewModel,
+  SUMMARY_BRAND_SIGNATURE,
+} from './summaryEditorial';
 import { sanitizeNormativeAnalysis } from './textSanitizer';
 
 export function formatFileSize(bytes: number): string {
@@ -28,6 +32,176 @@ export function formatDateTimeBr(isoDate: string): string {
 }
 
 export function buildStructuredMarkdown(rawAnalysis: NormativeAnalysis): string {
+  const isBookWork =
+    rawAnalysis.identification.scanMode === 'Scan de Livros / Obras' ||
+    Boolean(rawAnalysis.bookProfile);
+
+  if (isBookWork) {
+    const vm = buildEditorialSummaryViewModel(
+      {
+        id: 'markdown-export',
+        fileName: rawAnalysis.identification.documentAnalyzed || 'obra.pdf',
+        fileSize: 0,
+        analyzedAt: new Date().toISOString(),
+        scanMode: 'Scan de Livros / Obras',
+        outputLanguage: rawAnalysis.identification.outputLanguage,
+        analysis: rawAnalysis,
+        completedActions: [],
+      },
+      'Scan de Livros / Obras'
+    );
+    const s = vm.strings;
+    const bookLines: string[] = [];
+
+    bookLines.push(`### ${s.summaryTitle} — ${vm.documentTitle}`);
+    bookLines.push(`- **Assinatura:** ${SUMMARY_BRAND_SIGNATURE}`);
+    bookLines.push(`- **${s.genreFieldLabel}:** ${vm.genreDisplayLabel}`);
+    bookLines.push(`- **${s.domainFieldLabel}:** ${vm.domainDisplayLabel}`);
+    bookLines.push(`- **${s.fidelityPrinciple}**`);
+    bookLines.push('');
+
+    bookLines.push(`### 1. ${s.summaryTitle}`);
+    if (vm.coreThesis) {
+      bookLines.push(`**${s.coreThesisEyebrow}:** ${vm.coreThesis}`);
+      bookLines.push('');
+    }
+    if (vm.qualifiedSummary) {
+      bookLines.push(vm.qualifiedSummary);
+      bookLines.push('');
+    }
+    if (vm.panoramaRows.length > 0) {
+      bookLines.push(`**${s.panoramaSubheading}**`);
+      vm.panoramaRows.forEach((row) => {
+        bookLines.push(`- **${row.label}:** ${row.value}`);
+      });
+      bookLines.push('');
+    }
+
+    if (vm.determinations.length > 0 || vm.priorities.length > 0) {
+      bookLines.push(`### 2. ${s.sec2Title}`);
+      vm.determinations.forEach((d, idx) => {
+        const headingParts = [d.responsible, d.provision].filter(Boolean).join(' · ');
+        bookLines.push(`${idx + 1}. **${headingParts || s.itemLocationLabel}**`);
+        bookLines.push(`   - **${s.itemCoreLabel}:** ${d.determination}`);
+        if (d.practicalImpact) {
+          bookLines.push(`   - **${s.itemImpactLabel}:** ${d.practicalImpact}`);
+        }
+        if (d.whatToDo) {
+          bookLines.push(`   - **${s.itemApplicationLabel}:** ${d.whatToDo}`);
+        }
+        if (d.conditionsOrExceptions) {
+          bookLines.push(`   - **${s.itemConditionsLabel}:** ${d.conditionsOrExceptions}`);
+        }
+      });
+      if (vm.priorities.length > 0) {
+        bookLines.push('');
+        bookLines.push(`**${s.sec2PrioritiesSub}**`);
+        vm.priorities.forEach((p, idx) => {
+          bookLines.push(`${idx + 1}. **${p.whatIsPriority}** (${p.documentReference})`);
+          if (p.whyForProfile) {
+            bookLines.push(`   - **${s.priorityRelevanceLabel}:** ${p.whyForProfile}`);
+          }
+        });
+      }
+      bookLines.push('');
+    }
+
+    if (vm.agents.length > 0) {
+      bookLines.push(`### 3. ${s.sec3Title}`);
+      vm.agents.forEach((a) => {
+        bookLines.push(`- **${a.agent}** (${a.legalBasis}): ${a.attributions}`);
+      });
+      bookLines.push('');
+    }
+
+    if (vm.routineChanges.length > 0) {
+      bookLines.push(`### 4. ${s.sec4Title}`);
+      vm.routineChanges.forEach((rc, idx) => {
+        bookLines.push(`${idx + 1}. **${s.guidanceSourceLabel} (${rc.documentReference}):** ${rc.documentProvision}`);
+        if (rc.technicalInterpretation) {
+          bookLines.push(`   - **${s.guidanceReadingLabel}:** ${rc.technicalInterpretation}`);
+        }
+        if (rc.practicalGuidance) {
+          bookLines.push(`   - **${s.guidanceActionLabel}:** ${rc.practicalGuidance}`);
+        }
+      });
+      bookLines.push('');
+    }
+
+    if (vm.deadlinesAndSystems) {
+      const ds = vm.deadlinesAndSystems;
+      bookLines.push(`### 5. ${s.sec5Title}`);
+      if (ds.effectiveStart) {
+        bookLines.push(`- **${s.sec5TimeframeLabel}:** ${ds.effectiveStart}`);
+      }
+      ds.expressDeadlines.forEach((d) => {
+        bookLines.push(`- **${d.item}:** ${d.deadline} (${d.legalBasis})`);
+      });
+      ds.systemsAndPlatforms.forEach((sys) => {
+        bookLines.push(`- **${sys.name}:** ${sys.usage} (${sys.legalBasis})`);
+      });
+      ds.requiredRecords.forEach((rec) => {
+        bookLines.push(`- **${rec.document}** (${rec.legalBasis})`);
+      });
+      bookLines.push('');
+    }
+
+    if (
+      vm.criticalRisks.length > 0 ||
+      vm.relatedReferences.length > 0 ||
+      vm.attentionAndGaps.length > 0
+    ) {
+      bookLines.push(`### 6. ${s.sec6Title}`);
+      vm.criticalRisks.forEach((r, idx) => {
+        bookLines.push(`${idx + 1}. **${r.riskIdentified}** (${r.provision})`);
+        if (r.safestInterpretation) {
+          bookLines.push(`   - **${s.sec6ReadingLabel}:** ${r.safestInterpretation}`);
+        }
+        if (r.recommendedAction) {
+          bookLines.push(`   - **${s.sec6MitigationLabel}:** ${r.recommendedAction}`);
+        }
+      });
+      vm.relatedReferences.forEach((rel) => {
+        bookLines.push(`- **${rel.normMentioned}** (${rel.legalBasis}): ${rel.whatIsInPdf}`);
+      });
+      vm.attentionAndGaps.forEach((gap) => {
+        bookLines.push(`- **${gap.topic}:** ${gap.detail} (${gap.documentReference})`);
+      });
+      bookLines.push('');
+    }
+
+    if (
+      vm.checklist.length > 0 ||
+      vm.actionsAndDeadlines.length > 0 ||
+      vm.applicationSynthesis
+    ) {
+      bookLines.push(`### 7. ${s.sec7Title}`);
+      vm.checklist.forEach((c, idx) => {
+        const meta = [c.responsible, c.deadline, c.legalBasis].filter(Boolean).join(' · ');
+        bookLines.push(`${idx + 1}. ${c.action}${meta ? ` (${meta})` : ''}`);
+      });
+      if (vm.checklist.length === 0) {
+        vm.actionsAndDeadlines.forEach((a, idx) => {
+          bookLines.push(`${idx + 1}. ${a.action} (${a.documentReference})`);
+        });
+      }
+      if (vm.applicationSynthesis) {
+        bookLines.push('');
+        bookLines.push(`**${s.applicationSynthesisHeading}:** ${vm.applicationSynthesis}`);
+      }
+      bookLines.push('');
+    }
+
+    // Section 8 (Audit / IQCR) intentionally omitted from delivered Books/Works text.
+    const cleanWhatsapp = sanitizeNormativeAnalysis(rawAnalysis).whatsappMessage;
+    if (cleanWhatsapp) {
+      bookLines.push('### Mensagem para WhatsApp');
+      bookLines.push(cleanWhatsapp);
+    }
+
+    return bookLines.join('\n');
+  }
+
   const analysis = sanitizeNormativeAnalysis(rawAnalysis);
   const lines: string[] = [];
 

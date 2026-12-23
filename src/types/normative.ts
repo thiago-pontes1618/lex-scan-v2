@@ -413,6 +413,8 @@ export interface BookPartChapterItem {
   partOrChapter: string;
   titleOrFocus: string;
   synthesis: string;
+  relationalShift?: string;
+  nextArcConsequence?: string;
   pageIndication: string;
 }
 
