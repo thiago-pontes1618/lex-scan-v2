@@ -36,6 +36,7 @@ import {
   sanitizeNormativeAnalysis,
   sanitizeWhatsAppText,
 } from '../utils/textSanitizer';
+import { refineBookWorkAnalysis } from '../utils/bookWorkProfile';
 import {
   deriveMindMapData,
   exportAnalysisToPdf,
@@ -76,15 +77,17 @@ export function ReportView({
   onNewAnalysis,
   onRefineWithFocus,
 }: ReportViewProps) {
-  const analysis = useMemo(
-    () => sanitizeNormativeAnalysis(record.analysis),
-    [record.analysis]
-  );
-
   const scanMode =
     record.scanMode ??
-    analysis.identification.scanMode ??
+    record.analysis.identification.scanMode ??
     'Scan de Normativas Legais';
+
+  const analysis = useMemo(() => {
+    const base = sanitizeNormativeAnalysis(record.analysis);
+    return scanMode === 'Scan de Livros / Obras'
+      ? refineBookWorkAnalysis(base)
+      : base;
+  }, [record.analysis, scanMode]);
 
   const outputLanguage =
     record.outputLanguage ??
@@ -591,8 +594,46 @@ export function ReportView({
             <span>{formatFileSize(record.fileSize)}</span>
           </div>
           <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-            {analysis.identification.documentAnalyzed}
+            {analysis.bookProfile?.workTitle || analysis.identification.documentAnalyzed}
           </h1>
+          {scanMode === 'Scan de Livros / Obras' && analysis.bookProfile && (
+            <div className="space-y-2 pt-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
+                {analysis.bookProfile.authorOrInstitution && (
+                  <span>
+                    <strong className="font-semibold text-slate-800 dark:text-slate-100">
+                      Autor / Instituição:
+                    </strong>{' '}
+                    {analysis.bookProfile.authorOrInstitution}
+                  </span>
+                )}
+                {analysis.bookProfile.literaryGenre && (
+                  <span>
+                    <strong className="font-semibold text-slate-800 dark:text-slate-100">
+                      Gênero:
+                    </strong>{' '}
+                    {analysis.bookProfile.literaryGenre}
+                  </span>
+                )}
+                {analysis.bookProfile.partsAndChapters.length > 0 && (
+                  <span>
+                    <strong className="font-semibold text-slate-800 dark:text-slate-100">
+                      Partes / Capítulos mapeados:
+                    </strong>{' '}
+                    {analysis.bookProfile.partsAndChapters.length}
+                  </span>
+                )}
+              </div>
+              {analysis.bookProfile.paginationDivergenceNote && (
+                <div className="rounded-lg border border-amber-300/80 bg-amber-50/85 px-3 py-2 text-xs leading-relaxed text-amber-950 dark:border-amber-500/35 dark:bg-amber-950/30 dark:text-amber-100">
+                  <strong className="font-semibold">
+                    Nota de paginação (Obra vs. PDF):
+                  </strong>{' '}
+                  {analysis.bookProfile.paginationDivergenceNote}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </section>
 

@@ -75,7 +75,8 @@ function normalizeVisualHomoglyphsAndOcrNoise(raw: string): string {
     .replace(VISUAL_HOMOGLYPH_REGEX, (ch) => VISUAL_HOMOGLYPH_MAP[ch] ?? ch)
     // 2. Repair mid-word OCR hyphenation across line breaks ("filo-\nsofia" -> "filosofia")
     .replace(/([A-Za-zÀ-ÿ]{3,})-\n([a-zà-ÿ]{2,})/g, '$1$2')
-    // 3. Repair missing "p." in OCR page citations like "( . 151)", ", . 151", or leading ". 151"
+    // 3. Repair missing "p." in OCR page citations like "( . 151)", ", . 151", "p.. 151", or leading ". 151"
+    .replace(/\bp\.{2,}\s*(\d{1,4})\b/gi, 'p. $1')
     .replace(/(\(\s*)\.\s*(\d{1,4})\b/g, '$1p. $2')
     .replace(/([,;:]\s*)\.\s*(\d{1,4})\b/g, '$1p. $2')
     .replace(/^\s*\.\s*(\d{1,4})\b/g, 'p. $1')
@@ -543,6 +544,62 @@ export function sanitizeNormativeAnalysis(
         sanitizedDocumentTheme.verifiedMetrics.length > 0)
         ? sanitizedDocumentTheme
         : undefined,
+    bookProfile: analysis.bookProfile
+      ? {
+          workTitle: cleanPlain(analysis.bookProfile.workTitle),
+          ...(analysis.bookProfile.authorOrInstitution
+            ? {
+                authorOrInstitution: cleanPlain(
+                  analysis.bookProfile.authorOrInstitution
+                ),
+              }
+            : {}),
+          literaryGenre: cleanPlain(analysis.bookProfile.literaryGenre),
+          centralPremiseOrThesis: cleanPlain(
+            analysis.bookProfile.centralPremiseOrThesis
+          ),
+          narrativeOrArgumentativeArc: cleanPlain(
+            analysis.bookProfile.narrativeOrArgumentativeArc
+          ),
+          partsAndChapters: Array.isArray(analysis.bookProfile.partsAndChapters)
+            ? analysis.bookProfile.partsAndChapters
+                .map((p) => ({
+                  partOrChapter: cleanPlain(p.partOrChapter),
+                  titleOrFocus: cleanPlain(p.titleOrFocus),
+                  synthesis: cleanPlain(p.synthesis),
+                  pageIndication: cleanPlain(p.pageIndication),
+                }))
+                .filter((p) => Boolean(p.partOrChapter && p.synthesis))
+            : [],
+          mainCharactersOrActors: Array.isArray(
+            analysis.bookProfile.mainCharactersOrActors
+          )
+            ? analysis.bookProfile.mainCharactersOrActors
+                .map((c) => ({
+                  name: cleanPlain(c.name),
+                  roleInWork: cleanPlain(c.roleInWork),
+                  reference: cleanPlain(c.reference),
+                }))
+                .filter((c) => Boolean(c.name && c.roleInWork))
+            : [],
+          centralDilemmas: Array.isArray(analysis.bookProfile.centralDilemmas)
+            ? analysis.bookProfile.centralDilemmas
+                .map((d) => ({
+                  dilemma: cleanPlain(d.dilemma),
+                  tensionOrConflict: cleanPlain(d.tensionOrConflict),
+                  reference: cleanPlain(d.reference),
+                }))
+                .filter((d) => Boolean(d.dilemma && d.tensionOrConflict))
+            : [],
+          ...(analysis.bookProfile.paginationDivergenceNote
+            ? {
+                paginationDivergenceNote: cleanPlain(
+                  analysis.bookProfile.paginationDivergenceNote
+                ),
+              }
+            : {}),
+        }
+      : undefined,
     mindMap:
       sanitizedMindMap &&
       sanitizedMindMap.centralTopic &&

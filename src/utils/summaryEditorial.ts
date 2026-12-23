@@ -1,5 +1,6 @@
 import type {
   AgentResponsibility,
+  BookWorkProfile,
   ConcreteLanguage,
   CriticalRiskItem,
   DeadlinesAndSystems,
@@ -20,6 +21,10 @@ import {
   sanitizeNormativeAnalysis,
   sanitizePdfExportText,
 } from './textSanitizer';
+import {
+  buildBookEditorialEnrichment,
+  refineBookWorkAnalysis,
+} from './bookWorkProfile';
 
 /**
  * Standardized institutional brand signature for the Qualified Executive Summary
@@ -324,6 +329,9 @@ export function detectSummaryDocumentGenre(
 
   // Light tie-breaking bias from user-selected scanMode (Books mode gets stronger literary guard
   // so books mentioning words like "lei" or "constituição" stay framed as book_work)
+  if (analysis.bookProfile) {
+    scores.book_work += 6;
+  }
   if (scanMode === 'Scan de Artigos') {
     scores.academic_scientific += 1;
   } else if (scanMode === 'Scan de Livros / Obras') {
@@ -1581,6 +1589,7 @@ export interface EditorialSummaryViewModel {
   genre: SummaryDocumentGenre;
   isNormativeGenre: boolean;
   strings: SummaryGenreStrings;
+  bookProfile?: BookWorkProfile;
   documentTitle: string;
   runningHeaderTitle: string;
   genreDisplayLabel: string;
@@ -1611,25 +1620,37 @@ export function buildEditorialSummaryViewModel(
   record: SavedAnalysisRecord,
   scanMode: ScanMode
 ): EditorialSummaryViewModel {
-  const analysis = sanitizeNormativeAnalysis(record.analysis);
+  const baseAnalysis = sanitizeNormativeAnalysis(record.analysis);
   const lang = resolveRecordLanguage(record);
-  const genre = detectSummaryDocumentGenre(record, analysis, scanMode);
+  const genre = detectSummaryDocumentGenre(record, baseAnalysis, scanMode);
+  const analysis =
+    genre === 'book_work' || scanMode === 'Scan de Livros / Obras'
+      ? refineBookWorkAnalysis(baseAnalysis)
+      : baseAnalysis;
+  const bookEnrichment =
+    genre === 'book_work' ? buildBookEditorialEnrichment(analysis, lang) : null;
   const strings = getSummaryGenreStrings(lang, genre);
   const isNormativeGenre = genre === 'normative_legal';
 
   const documentTitle = cleanCompleteProse(
-    analysis.identification.documentAnalyzed || record.fileName
+    bookEnrichment?.preferredTitle ||
+      analysis.identification.documentAnalyzed ||
+      record.fileName
   );
   const runningHeaderTitle = buildCleanRunningHeaderTitle(documentTitle, 74);
 
   const genreDisplayLabel = cleanCompleteProse(
-    analysis.documentTheme?.documentNature || strings.genreBadge
+    bookEnrichment?.preferredGenreLabel ||
+      analysis.documentTheme?.documentNature ||
+      strings.genreBadge
   );
   const domainDisplayLabel = cleanCompleteProse(
     analysis.documentTheme?.domainArea || ''
   );
 
-  const coreThesis = cleanCompleteProse(analysis.documentTheme?.coreThesis);
+  const coreThesis = cleanCompleteProse(
+    bookEnrichment?.preferredCoreThesis || analysis.documentTheme?.coreThesis
+  );
   const qualifiedSummary = stripDuplicateOpeningThesis(
     analysis.identification.qualifiedSummary,
     coreThesis
@@ -1648,6 +1669,18 @@ export function buildEditorialSummaryViewModel(
 
   // Panorama rows (genre-adapted labels, zero boilerplate, zero redundant echoes)
   const panoramaRows: Array<{ label: string; value: string }> = [];
+  const seenPanoramaValues: string[] = [...seenOpeningTexts];
+
+  if (bookEnrichment) {
+    for (const row of bookEnrichment.leadingPanoramaRows) {
+      const val = cleanCompleteProse(row.value);
+      if (!val || isBoilerplateOrEmpty(val)) continue;
+      if (isRedundantAgainst(val, seenPanoramaValues, 0.85)) continue;
+      panoramaRows.push({ label: row.label, value: val });
+      seenPanoramaValues.push(val);
+    }
+  }
+
   if (analysis.executiveSummary) {
     const ex = analysis.executiveSummary;
     const rawPairs: Array<[string, string, boolean]> = [
@@ -1661,7 +1694,6 @@ export function buildEditorialSummaryViewModel(
       [strings.panoramaLabels[7], ex.revokedOrAlteredNorms, true],
     ];
 
-    const seenPanoramaValues: string[] = [...seenOpeningTexts];
     for (const [label, rawVal, optionalWhenEmpty] of rawPairs) {
       const val = cleanCompleteProse(rawVal);
       if (isBoilerplateOrEmpty(val)) {
@@ -1676,10 +1708,13 @@ export function buildEditorialSummaryViewModel(
     }
   }
 
-  // Section 2: Core findings / axes / pillars / determinations (cleaned & traceable)
+  // Section 2: Core findings / axes / pillars / parts & chapters / determinations
   const determinations: LegalDetermination[] = [];
   const seenDetTexts: string[] = [];
-  for (const d of analysis.determinationMap ?? []) {
+  const rawDeterminations: LegalDetermination[] = bookEnrichment
+    ? [...bookEnrichment.extraDeterminations, ...(analysis.determinationMap ?? [])]
+    : (analysis.determinationMap ?? []);
+  for (const d of rawDeterminations) {
     const det = cleanCompleteProse(d.determination);
     if (!det || isBoilerplateOrEmpty(det)) continue;
     if (isRedundantAgainst(det, seenDetTexts, 0.82)) continue;
@@ -1727,10 +1762,13 @@ export function buildEditorialSummaryViewModel(
     });
   }
 
-  // Section 3: Agents / Authors / Concepts / Institutions
+  // Section 3: Agents / Authors / Characters / Concepts / Institutions
   const agents: AgentResponsibility[] = [];
   const seenAgents: string[] = [];
-  for (const a of analysis.agentResponsibilities ?? []) {
+  const rawAgents: AgentResponsibility[] = bookEnrichment
+    ? [...bookEnrichment.extraAgents, ...(analysis.agentResponsibilities ?? [])]
+    : (analysis.agentResponsibilities ?? []);
+  for (const a of rawAgents) {
     const agentName = cleanCompleteProse(a.agent);
     const attr = cleanCompleteProse(a.attributions);
     if (!agentName || !attr || isBoilerplateOrEmpty(agentName) || isBoilerplateOrEmpty(attr)) {
@@ -1832,10 +1870,13 @@ export function buildEditorialSummaryViewModel(
     }
   }
 
-  // Section 6: Limitations / Critical Risks, Related References & Gaps
+  // Section 6: Limitations / Central Dilemmas / Critical Risks, Related References & Gaps
   const criticalRisks: CriticalRiskItem[] = [];
   const seenRisks: string[] = [];
-  for (const r of analysis.criticalRisks ?? []) {
+  const rawRisks: CriticalRiskItem[] = bookEnrichment
+    ? [...bookEnrichment.extraRisks, ...(analysis.criticalRisks ?? [])]
+    : (analysis.criticalRisks ?? []);
+  for (const r of rawRisks) {
     const riskTxt = cleanCompleteProse(r.riskIdentified);
     if (!riskTxt || isBoilerplateOrEmpty(riskTxt)) continue;
     if (isRedundantAgainst(riskTxt, seenRisks, 0.8)) continue;
@@ -1962,6 +2003,7 @@ export function buildEditorialSummaryViewModel(
     genre,
     isNormativeGenre,
     strings,
+    ...(bookEnrichment?.bookProfile ? { bookProfile: bookEnrichment.bookProfile } : {}),
     documentTitle,
     runningHeaderTitle,
     genreDisplayLabel,

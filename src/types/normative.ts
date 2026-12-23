@@ -409,6 +409,37 @@ export interface DocumentThemeProfile {
   verifiedMetrics: DocumentMetricItem[];
 }
 
+export interface BookPartChapterItem {
+  partOrChapter: string;
+  titleOrFocus: string;
+  synthesis: string;
+  pageIndication: string;
+}
+
+export interface BookCharacterOrActorItem {
+  name: string;
+  roleInWork: string;
+  reference: string;
+}
+
+export interface BookDilemmaItem {
+  dilemma: string;
+  tensionOrConflict: string;
+  reference: string;
+}
+
+export interface BookWorkProfile {
+  workTitle: string;
+  authorOrInstitution?: string;
+  literaryGenre: string;
+  centralPremiseOrThesis: string;
+  narrativeOrArgumentativeArc: string;
+  partsAndChapters: BookPartChapterItem[];
+  mainCharactersOrActors: BookCharacterOrActorItem[];
+  centralDilemmas: BookDilemmaItem[];
+  paginationDivergenceNote?: string;
+}
+
 export interface NormativeAnalysis {
   isNormative: true;
   identification: {
@@ -420,6 +451,7 @@ export interface NormativeAnalysis {
     qualifiedSummary: string;
   };
   documentTheme?: DocumentThemeProfile;
+  bookProfile?: BookWorkProfile;
   mindMap?: MindMapData;
   executiveSummary?: ExecutiveSummaryDetails;
   determinationMap?: LegalDetermination[];
