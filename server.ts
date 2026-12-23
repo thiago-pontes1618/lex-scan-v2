@@ -41,6 +41,7 @@ import {
   type ScanMode,
 } from './src/types/normative.ts';
 import {
+  enforceHonestIqcrAudit,
   normalizeChecklistTemporality,
   normalizeLegalClassification,
   sanitizeNormativeAnalysis,
@@ -228,10 +229,11 @@ Mapeie com naturalidade e rigor os componentes pertinentes ao gênero do documen
   * Verifique se 100% do texto está no idioma escolhido (${languageDirective}), sem mistura de idiomas, sem LaTeX, sem markdown bruto e sem confusão do símbolo "§" com o dígito "3".
   * Corrija imediatamente qualquer inconsistência ANTES de produzir a saída final.
 
-10. AVALIAÇÃO FINAL DE QUALIDADE 0–100 (OBRIGATÓRIA EM "legalAudit.fidelityValidationSummary"):
-- Após concluir a auditoria silenciosa, registre em "legalAudit.fidelityValidationSummary" (100% no idioma de saída escolhido, em texto limpo sem LaTeX nem markdown) a validação final de fidelidade ao PDF acompanhada da Avaliação Final 0–100 conforme os 9 critérios oficiais do Modelo 360°:
+10. AVALIAÇÃO FINAL DE QUALIDADE 0–100 / AUDITORIA IQCR HONESTA (OBRIGATÓRIA EM "legalAudit.fidelityValidationSummary"):
+- Após concluir a auditoria silenciosa, registre em "legalAudit.fidelityValidationSummary" (100% no idioma de saída escolhido, em texto limpo sem LaTeX — JAMAIS escreva "$100/100$" — nem markdown) a validação final de fidelidade ao PDF acompanhada da Avaliação Final 0–100 conforme os 9 critérios oficiais do Modelo 360°:
   * Fidelidade (0–20) | Completude (0–15) | Precisão técnica (0–15) | Profundidade (0–10) | Organização (0–10) | Clareza (0–10) | Rastreabilidade (0–10) | Aplicabilidade (0–5) | Qualidade editorial (0–5).
-- Apresente a pontuação total ("X/100"), o detalhamento objetivo dos 9 critérios (traduzidos para o idioma de saída), uma justificativa concisa e eventual declaração de limitações/omissões da fonte (ex.: trechos ilegíveis, anexos externos ou ausência de prazos).
+- REGRA DE HONESTIDADE IQCR (PROIBIÇÃO DE AUTOAVALIAÇÃO INFLADA 100/100): É TERMINANTEMENTE PROIBIDO atribuir nota "100/100" sempre que houver (a) truncamento ou leitura parcial do documento, (b) qualquer citação ambígua ou localização não verificável com segurança, (c) divergência entre a paginação impressa/editorial da obra e a paginação do arquivo PDF, ou (d) lacunas/trechos ilegíveis/anexos externos ausentes. Nesses casos, deduza pontos de forma realista em Rastreabilidade e/ou Completude (ex.: 86/100 a 95/100) e declare objetivamente o motivo da dedução.
+- Apresente a pontuação total ("X/100" em texto puro), o detalhamento objetivo dos 9 critérios (traduzidos para o idioma de saída), uma justificativa concisa e eventual declaração de limitações/omissões da fonte (ex.: trechos ilegíveis, anexos externos, divergência de paginação ou ausência de prazos).
 
 11. REGRA FINAL DE ACEITAÇÃO E HIGIENE EDITORIAL (PROIBIÇÃO ABSOLUTA DE LATEX):
 - SEMPRE analise integralmente qualquer arquivo PDF válido e legível enviado pelo usuário, de acordo com o modo de leitura selecionado (${scanMode}). NUNCA recuse nem bloqueie o documento alegando falta de caráter normativo, jurídico ou administrativo. Defina sempre "isNormative": true.
@@ -280,29 +282,36 @@ Mapeie com naturalidade e rigor os componentes pertinentes ao gênero do documen
    - "relatedNormatives": principais obras, marcos teóricos, leis ou estudos referenciados no PDF.
    - "implementationChecklist": passos práticos ou roteiro de aplicação/estudo/pesquisa derivado do documento.
    - "legalAudit": Auditoria Técnica 360° de coerência e fidelidade (leitura integrada entre problema, método e resultados; distinção entre evidência empírica, hipótese e recomendação; finalidade dos instrumentos metodológicos; controle contra generalizações indevidas; e "fidelityValidationSummary" contendo validação final de fidelidade + Avaliação Final 0–100 nos 9 critérios oficiais).`
-        : `MODO ATIVO NA INTERFACE: SCAN DE LIVROS / OBRAS (APLICANDO O MODELO 360° A LIVROS TÉCNICOS, OBRAS LITERÁRIAS, MANUAIS, PLANOS E GUIAS EXTENSOS)
-1. RIGOR CONCEITUAL, FIDELIDADE À OBRA E ADAPTAÇÃO AO GÊNERO:
-   - Leia integralmente o PDF anexado (sumário, prefácio, capítulos, conceitos-chave, frameworks, enredo/personagens quando obra literária, exemplos, notas e conclusões).
-   - Preserve com fidelidade o pensamento do autor, a progressão argumentativa ou narrativa e os conceitos originais sem distorções, simplificações indevidas nem invenções.
-2. COMO PREENCHER AS CAMADAS ESTRUTURADAS PARA LIVROS / OBRAS (100% NO IDIOMA DE SAÍDA):
-   - "identification": título da obra (com autor/edição/ano, se constarem no PDF), "detectedLanguage" e síntese executiva qualificada cobrindo a essência e arquitetura geral da obra com referências a capítulos/seções/páginas.
+        : `MODO ATIVO NA INTERFACE: SCAN DE LIVROS / OBRAS (APLICANDO O MODELO 360° A LIVROS, OBRAS LITERÁRIAS, FILOSÓFICAS, ENSAIOS, MANUAIS E GUIAS EXTENSOS)
+1. ENQUADRAMENTO LITERÁRIO, FILOSÓFICO E EDITORIAL (ZERO JARGÃO DE NORMA LEGAL):
+   - Leia integralmente o PDF anexado (sumário, prefácio, prólogo, partes, capítulos, arcos narrativos ou argumentativos, personagens/vozes, evolução temática, dilemas/conflitos centrais, notas e epílogo/conclusões).
+   - Preserve integralmente o enquadramento literário, filosófico, histórico ou ensaístico da obra: destaque tese central, arcos e partes estruturais, personagens/vozes/interlocutores, evolução temática ao longo dos capítulos e dilemas/conflitos/tensões.
+   - NUNCA force rótulos ou linguagem de ato normativo/jurídico (PROIBIDO usar expressões artificiais como "determinações obrigatórias", "vigência", "vedado", "dispositivo legal", "revogação" ou "compliance" ao analisar uma obra literária, filosófica ou de referência).
+   - Preserve com fidelidade o pensamento e o estilo do autor sem distorções, simplificações excessivas nem invenções.
+2. RASTREABILIDADE EXPLÍCITA DE DUPLO NÍVEL (CAPÍTULO/PARTE vs. PÁGINA DA FONTE/PDF):
+   - Em TODAS as citações e referências ("provision", "legalBasis", "documentReference", "verifiedMetrics.reference"), diferencie explicitamente: (a) Capítulo / Parte / Seção da obra e (b) Página da edição/fonte e/ou Página do PDF ([Página N]), por exemplo: "Parte II, Cap. 4 (p. 88 da edição / p. 94 do PDF)" ou "Cap. III (p. 42 do PDF)".
+   - Quando a numeração impressa da obra divergir da numeração de páginas do arquivo PDF, registre explicitamente essa divergência (e reflita-a honestamente na auditoria IQCR, vedando 100/100).
+   - Quando a localização exata de capítulo/parte ou página NÃO puder ser confirmada com segurança no trecho analisado, declare explicitamente essa limitação no idioma de saída (ex. em pt-BR: "Referência exata de capítulo/página não confirmável com segurança no trecho analisado") em vez de estimar ou adivinhar números.
+3. COMO PREENCHER AS CAMADAS ESTRUTURADAS PARA LIVROS / OBRAS (100% NO IDIOMA DE SAÍDA):
+   - "identification": título da obra (com autor/edição/ano, se constarem no PDF), "detectedLanguage" e síntese executiva qualificada cobrindo a essência, o gênero literário/filosófico e a arquitetura geral da obra com referências explícitas a capítulos/partes e páginas da fonte/PDF.
+   - "documentTheme": defina "documentNature" de forma genuinamente literária/editorial (ex.: "Obra Filosófica", "Romance Literário", "Ensaio", "Livro Técnico / Manual") e "contentArchetype" como "Narrativo / Argumentativo" ou "Filosófico / Literário".
    - "executiveSummary":
-     * "normObject": tema central, gênero e proposta da obra;
-     * "appliesTo": leitores, áreas ou contextos a que a obra se destina;
-     * "purpose": tese principal, conflito central ou propósito formativo/prático do autor;
-     * "whatEffectivelyChanges": grandes viradas conceituais, ideias centrais, arcos temáticos ou contribuições da obra;
-     * "mainDeterminations": principais capítulos, pilares teóricos, frameworks ou núcleos estruturantes apresentados;
-     * "schoolDecisionsNeeded": aprendizados acionáveis, reflexões ou mudanças práticas propostas pela obra;
-     * "effectiveDate": edição, ano ou contexto histórico da obra (se constar no PDF);
-     * "revokedOrAlteredNorms": tradições, obras ou modelos anteriores debatidos ou superados pelo autor.
-   - "determinationMap": pilares centrais, capítulos, temas ou princípios estruturantes da obra (em "provision", cite o capítulo/parte/seção/página; em "determination", formule o princípio, ideia ou eixo central; em "practicalImpact" e "whatToDo", traduza a relevância e aplicação prática; em "conditionsOrExceptions", registre nuances, ressalvas e limites apontados pelo autor).
-   - "agentResponsibilities": conceitos-chave, personagens/vozes centrais, papéis ou escolas de pensamento destacados na obra e sua função.
-   - "practicalGuidance": aprendizados práticos por eixo (separando o que o autor apresenta em "documentProvision", a leitura analítica/conceitual em "technicalInterpretation" e como aplicar na prática em "practicalGuidance").
-   - "deadlinesAndSystems": fases, métodos, frameworks, ferramentas, estruturas e roteiros apresentados na obra (ou declaração de não aplicável quando for obra puramente literária).
-   - "criticalRisks": alertas, armadilhas conceituais, conflitos, paradoxos ou erros comuns combatidos ou evidenciados na obra.
-   - "relatedNormatives": autores, teorias, obras ou documentos de referência citados ao longo do PDF.
-   - "implementationChecklist": plano prático de estudo, discussão ou aplicação dos ensinamentos centrais da obra.
-   - "legalAudit": Auditoria Técnica 360° de fidelidade à obra (articulação entre capítulos e tese/arco global; distinção entre elementos expressos, interpretação crítica e recomendações; finalidade de cada modelo/recurso; controle contra simplificações excessivas; e "fidelityValidationSummary" contendo validação final de fidelidade + Avaliação Final 0–100 nos 9 critérios oficiais).`;
+     * "normObject": tema central, gênero e proposta literária/filosófica da obra;
+     * "appliesTo": público leitor, universo temático e contextos de diálogo da obra;
+     * "purpose": tese principal, conflito central ou propósito autoral;
+     * "whatEffectivelyChanges": evolução temática, arcos narrativos/argumentativos e grandes viradas da obra;
+     * "mainDeterminations": partes, capítulos e núcleos estruturantes apresentados ao longo da obra;
+     * "schoolDecisionsNeeded": reflexões centrais, sentidos práticos e apropriações propostas pela obra;
+     * "effectiveDate": edição, ano, contexto histórico ou observação sobre paginação da edição vs. PDF (se constar no PDF);
+     * "revokedOrAlteredNorms": tradições, escolas, autores ou obras anteriores debatidas ou tensionadas pelo autor.
+   - "determinationMap": arcos, partes, capítulos, teses ou núcleos estruturantes da obra (em "provision", cite Capítulo/Parte + página da fonte/PDF ou declare a limitação; em "determination", formule a tese, arco ou virada temática; em "classification", use apenas "Não especificado" ou "Recomendado" quando houver recomendação explícita do autor, sem jargão jurídico no texto; em "responsible", indique personagem, voz, interlocutor ou eixo temático quando pertinente; em "practicalImpact" e "whatToDo", traduza o sentido na obra e o desdobramento reflexivo/prático; em "conditionsOrExceptions", registre dilemas, tensões, paradoxos e ressalvas do autor).
+   - "agentResponsibilities": personagens, vozes narrativas, figuras históricas, conceitos-chave ou escolas de pensamento destacados na obra e seu papel na evolução temática.
+   - "practicalGuidance": leitura analítica por eixo (separando o que consta na obra em "documentProvision", a leitura crítica/conceitual em "technicalInterpretation" e a reflexão ou aplicação em "practicalGuidance").
+   - "deadlinesAndSystems": fases da progressão da obra, estruturas/métodos/frameworks ou recursos estilísticos/conceituais (deixe arrays vazios [] quando não se aplicarem a uma obra puramente literária/filosófica, sem forçar prazos artificiais).
+   - "criticalRisks": dilemas centrais, conflitos éticos/narrativos, paradoxos, tensões interpretativas ou limites do trecho/edição analisada.
+   - "relatedNormatives": autores, correntes filosóficas, movimentos literários ou obras citadas ao longo do PDF.
+   - "implementationChecklist": roteiro de estudo, debate crítico ou apropriação reflexiva da obra (deixe conciso e fiel ao gênero, sem burocracia normativa).
+   - "legalAudit": Auditoria Editorial 360° de fidelidade à obra (articulação entre partes, capítulos, arcos e tese global; distinção entre texto original, leitura crítica e desdobramentos; função das vozes/personagens/conceitos; controle contra reducionismos e jargões jurídicos; e "fidelityValidationSummary" contendo validação final de fidelidade + Avaliação IQCR honesta 0–100 nos 9 critérios oficiais, vedando 100/100 se houver truncamento, citação não confirmável ou divergência de paginação).`;
 
   const sharedTail = `
 
@@ -336,15 +345,19 @@ function buildProgressiveSystemInstruction(
   outputLanguage: OutputLanguage
 ): string {
   const languageDirective = getLanguagePromptDirective(outputLanguage);
+  const bookGuard =
+    scanMode === 'Scan de Livros / Obras'
+      ? `\n- ENQUADRAMENTO DE LIVROS/OBRAS: Preserve integralmente o enquadramento literário/filosófico (tese, arcos/partes, personagens/vozes, evolução temática e dilemas/conflitos), sem rótulos de norma legal. Diferencie explicitamente capítulo/parte e página da fonte/PDF; se a referência exata não puder ser confirmada no trecho analisado, declare essa limitação em vez de estimar.`
+      : '';
   return `Você é o motor especialista do aplicativo ${APP_PRODUCT_NAME} (${FEJEX_BRAND_NAME}) operando em MODO PROGRESSIVO ESSENCIAL (alta velocidade com rigor total do Modelo 360°).
 - Modo de leitura: ${scanMode}.
 - Idioma obrigatório (100% integral, zero mistura): ${languageDirective}. Defina "identification.detectedLanguage" como "pt-BR", "en", "es", "fr", "de" ou "it".
 - Fidelidade absoluta à fonte: jamais invente fatos, números, datas, artigos, páginas, prazos ou conclusões ausentes no documento; declare explicitamente lacunas ou ausência de localização exata.
 - Nunca transforme recomendação em obrigação nem faculdade em dever.
-- Adequação ao gênero real do documento (evite jargão jurídico artificial em textos científicos/acadêmicos/executivos).
+- Adequação ao gênero real do documento (evite jargão jurídico artificial em textos literários/filosóficos/científicos/acadêmicos/executivos).${bookGuard}
 - Escreva frases sempre completas com início, meio e fim (PROIBIDO cortar frases ou referências com reticências "..." ou "…").
 - Zero LaTeX e zero markdown bruto (nunca use $, $$, \\, ^, _, {, }, **, ### e nunca confunda "§" com "3").
-- Defina sempre "isNormative": true e preencha exclusivamente os campos do esquema JSON essencial com alta densidade, clareza e rastreabilidade real (citando páginas [Página N], artigos ou seções quando presentes).
+- Defina sempre "isNormative": true e preencha exclusivamente os campos do esquema JSON essencial com alta densidade, clareza e rastreabilidade real (citando páginas [Página N], capítulos/partes, artigos ou seções quando presentes).
 - Na "whatsappMessage", use linhas em branco entre blocos, bullets (•), emojis objetivos, aviso de conferência na fonte oficial e assinatura final "${APP_SIGNATURE}".`;
 }
 
@@ -1555,8 +1568,13 @@ async function createServer() {
           );
         }
 
+        const booksDirectiveNote =
+          scanMode === 'Scan de Livros / Obras'
+            ? ` DIRETRIZ ESPECÍFICA DE LIVROS/OBRAS: preserve integralmente o enquadramento literário/filosófico (tese, arcos/partes, personagens/vozes, evolução temática e dilemas/conflitos) sem forçar rótulos de norma legal (como "obrigatório", "vigência" ou "determinação normativa") e diferencie explicitamente capítulo/parte e página da fonte/PDF — declarando a limitação quando a referência exata não for confirmável no trecho analisado.`
+            : '';
+
         promptLines.push(
-          `Aplique integralmente o PROMPT-MESTRE — LEXSCAN FEJEX (Modelo 360°) na leitura completa do PDF anexado do início ao fim no modo "${scanMode}". NUNCA recuse o PDF (defina isNormative: true). Redija 100% de TODO o conteúdo em "${languageDirective}" (ZERO mistura de idiomas, ZERO notação LaTeX — nunca use $...$, $$...$$, \\text{}, \\frac{}{}, ^, _, {, }, \\ e nunca confunda "§" com "3"). Execute todas as etapas obrigatórias: (1) Identificação documental e classificação automática de gênero em "documentTheme.documentNature" e "documentTheme.contentArchetype", adaptando integralmente vocabulário e estrutura ao gênero real do texto (artigo/TCC científico, livro/obra, relatório ou norma) e evitando rótulos artificiais de norma quando o material for acadêmico, científico, literário ou executivo; (2) Abertura em pirâmide invertida pela tese/essência central em "documentTheme.coreThesis" e desdobramento elegante e não redundante em "identification.qualifiedSummary", com parágrafos curtos (\\n\\n), bullets objetivos (• ) e frases sempre completas com início, meio e fim — JAMAIS corte frases, dados, percentuais, autores ou achados com reticências ("..."); (3) Rastreabilidade precisa citando seção, capítulo, tabela/figura e página real APENAS quando sustentados pelo PDF — se a localização exata não for verificável com segurança, declare explicitamente no idioma de saída em vez de estimar —, extraindo em "verifiedMetrics" APENAS dados numéricos explícitos na fonte ou [] se ausentes; (4) Separação clara entre o que consta na fonte, interpretação técnica e aplicação prática, declarando explicitamente lacunas, ambiguidades, limitações ou remissões externas sem inventar fatos nem repetir ideias entre seções; (5) Calibração de densidade conforme os entregáveis pré-selecionados (${selectedFormatNames}) mantendo prosa completa, clara e escaneável no Resumo Executivo Qualificado e concisão visual em mindMap, dashboard, infográfico, slides e whatsappMessage; (6) Auditoria silenciosa pré-entrega confrontando todo o rascunho com o PDF original e registro da Avaliação Final 0–100 (Fidelidade 20, Completude 15, Precisão técnica 15, Profundidade 10, Organização 10, Clareza 10, Rastreabilidade 10, Aplicabilidade 5, Qualidade editorial 5) em "legalAudit.fidelityValidationSummary". Preencha todas as camadas estruturadas (identification com detectedLanguage, documentTheme, mindMap com 4 a 6 ramos temáticos personalizados e 2 a 4 subtópicos objetivos cada, executiveSummary, determinationMap, agentResponsibilities, deadlinesAndSystems, criticalRisks, relatedNormatives, implementationChecklist, priorities, practicalGuidance, legalAudit e whatsappMessage 100% no idioma de saída com linhas em branco entre blocos, bullets, emojis coerentes, aviso de conferência na fonte oficial e assinatura final ${APP_SIGNATURE}).`
+          `Aplique integralmente o PROMPT-MESTRE — LEXSCAN FEJEX (Modelo 360°) na leitura completa do PDF anexado do início ao fim no modo "${scanMode}". NUNCA recuse o PDF (defina isNormative: true). Redija 100% de TODO o conteúdo em "${languageDirective}" (ZERO mistura de idiomas, ZERO notação LaTeX — nunca use $...$, $$...$$, $100/100$, \\text{}, \\frac{}{}, ^, _, {, }, \\ e nunca confunda "§" com "3").${booksDirectiveNote} Execute todas as etapas obrigatórias: (1) Identificação documental e classificação automática de gênero em "documentTheme.documentNature" e "documentTheme.contentArchetype", adaptando integralmente vocabulário e estrutura ao gênero real do texto (artigo/TCC científico, livro/obra, relatório ou norma) e evitando rótulos artificiais de norma quando o material for acadêmico, científico, literário ou executivo; (2) Abertura em pirâmide invertida pela tese/essência central em "documentTheme.coreThesis" e desdobramento elegante e não redundante em "identification.qualifiedSummary", com parágrafos curtos (\\n\\n), bullets objetivos (• ) e frases sempre completas com início, meio e fim — JAMAIS corte frases, dados, percentuais, autores ou achados com reticências ("..."); (3) Rastreabilidade precisa citando seção, capítulo/parte, tabela/figura e página real (diferenciando página da edição vs. página do PDF quando relevante) APENAS quando sustentados pelo PDF — se a localização exata não for verificável com segurança, declare explicitamente no idioma de saída em vez de estimar —, extraindo em "verifiedMetrics" APENAS dados numéricos explícitos na fonte ou [] se ausentes; (4) Separação clara entre o que consta na fonte, interpretação técnica e aplicação prática, declarando explicitamente lacunas, ambiguidades, limitações ou remissões externas sem inventar fatos nem repetir ideias entre seções; (5) Calibração de densidade conforme os entregáveis pré-selecionados (${selectedFormatNames}) mantendo prosa completa, clara e escaneável no Resumo Executivo Qualificado e concisão visual em mindMap, dashboard, infográfico, slides e whatsappMessage; (6) Auditoria silenciosa pré-entrega confrontando todo o rascunho com o PDF original e registro da Avaliação Final IQCR 0–100 honesta (Fidelidade 20, Completude 15, Precisão técnica 15, Profundidade 10, Organização 10, Clareza 10, Rastreabilidade 10, Aplicabilidade 5, Qualidade editorial 5) em "legalAudit.fidelityValidationSummary" — PROIBIDO atribuir 100/100 se houver truncamento, citação ambígua/não verificável ou divergência de paginação. Preencha todas as camadas estruturadas (identification com detectedLanguage, documentTheme, mindMap com 4 a 6 ramos temáticos personalizados e 2 a 4 subtópicos objetivos cada, executiveSummary, determinationMap, agentResponsibilities, deadlinesAndSystems, criticalRisks, relatedNormatives, implementationChecklist, priorities, practicalGuidance, legalAudit e whatsappMessage 100% no idioma de saída com linhas em branco entre blocos, bullets, emojis coerentes, aviso de conferência na fonte oficial e assinatura final ${APP_SIGNATURE}).`
         );
 
         const estimatedPages =
@@ -2037,7 +2055,13 @@ async function createServer() {
           ),
         };
 
-        const sanitizedAnalysis = sanitizeNormativeAnalysis(normalized);
+        const sanitizedAnalysis = enforceHonestIqcrAudit(
+          sanitizeNormativeAnalysis(normalized),
+          {
+            wasTruncated: localExtraction.wasTruncated,
+            isProgressivePartial,
+          }
+        );
         sanitizedAnalysis.whatsappMessage = ensureWhatsAppCompleteness(
           sanitizedAnalysis.whatsappMessage,
           effectiveLanguage

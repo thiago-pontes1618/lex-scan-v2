@@ -36,6 +36,10 @@ import {
   triggerBlobDownload,
   type DocumentExportOptions,
 } from './exportTypes';
+import {
+  buildCleanRunningHeaderTitle,
+  buildEditorialSummaryViewModel,
+} from './summaryEditorial';
 
 const SLIDE_W = 10; // 16:9 widescreen width in inches
 const SLIDE_H = 5.625; // 16:9 widescreen height in inches
@@ -251,15 +255,17 @@ export function buildAnalysisPptxPresentation(
   const slideBgHex = rgbToHex(theme.slideBg);
   const surfaceHex = rgbToHex(theme.surface);
   const borderHex = rgbToHex(theme.border);
-  const accentOnDarkHex = safeHex(theme.accentOnDark, theme.dominant, 4.5);
+  const accentOnDarkHex = safeHex(theme.accentOnDark, theme.dominant, 4.8);
   const accentOnLightHex = safeHex(theme.accentOnLight, theme.slideBg, 4.5);
   const supportOnLightHex = safeHex(theme.supportOnLight, theme.slideBg, 4.5);
   const inkHex = safeHex(theme.ink, theme.slideBg, 7.0);
   const bodyHex = safeHex(theme.body, theme.slideBg, 4.5);
   const mutedHex = safeHex(theme.muted, theme.slideBg, 4.5);
   const coverTitleHex = safeHex(theme.coverTitle, theme.dominant, 7.0);
-  const coverSubHex = safeHex(theme.coverSubtitle, theme.dominant, 4.5);
-  const coverMutedHex = safeHex(theme.coverMuted, theme.dominant, 3.5);
+  const coverSubHex = safeHex(theme.coverSubtitle, theme.dominant, 4.8);
+  const coverMutedHex = safeHex(theme.coverMuted, theme.dominant, 3.8);
+  const editorial = buildEditorialSummaryViewModel(record, scanMode);
+  const isNormativeGenre = editorial.isNormativeGenre;
   const alertBgHex = rgbToHex(theme.alertSurface);
   const alertBorderHex = rgbToHex(theme.alertBorder);
   const alertHeadHex = safeHex(theme.alertHeading, theme.alertSurface, 4.5);
@@ -345,51 +351,61 @@ export function buildAnalysisPptxPresentation(
   };
 
   // =========================================================================
-  // SLIDE 1: CLEAN EDITORIAL COVER (NO SIDEBAR, NO CLUTTERED BRAND BANNER)
+  // SLIDE 1: CLEAN EDITORIAL COVER (NO SIDEBAR, GUARANTEED READABLE)
   // =========================================================================
   const cover = pptx.addSlide();
   cover.background = { color: dominantHex };
   drawCoverArtShapes(pptx, cover, theme);
 
-  const coverKicker =
-    analysis.documentTheme?.domainArea ||
-    analysis.documentTheme?.documentNature ||
-    locale.scanModeLabel;
-  const coverSubtitleRaw =
-    analysis.documentTheme?.coreThesis ||
-    analysis.documentTheme?.thematicFocus ||
-    analysis.executiveSummary?.purpose ||
-    analysis.identification.qualifiedSummary;
+  const safeCoverTitle =
+    clean(editorial.documentTitle || docTitle) ||
+    clean(record.fileName.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ')) ||
+    clean(locale.slidesCoverEyebrowPrefix);
 
-  // Minimalist horizontal accent rule
+  const coverKicker =
+    clean(
+      editorial.domainDisplayLabel && editorial.genreDisplayLabel
+        ? `${editorial.genreDisplayLabel} · ${editorial.domainDisplayLabel}`
+        : editorial.domainDisplayLabel || editorial.genreDisplayLabel || locale.scanModeLabel
+    ) || clean(locale.scanModeLabel);
+
+  const coverSubtitleRaw =
+    clean(editorial.coreThesis) ||
+    clean(analysis.documentTheme?.thematicFocus) ||
+    clean(analysis.executiveSummary?.purpose) ||
+    clean(editorial.qualifiedSummary) ||
+    clean(editorial.strings.fidelityPrinciple);
+
+  // Minimalist horizontal accent rule (no right metadata sidebar)
   cover.addShape(pptx.ShapeType.rect, {
     x: 0.78,
-    y: 1.52,
-    w: 0.85,
-    h: 0.05,
+    y: 1.44,
+    w: 0.9,
+    h: 0.055,
     fill: { color: accentOnDarkHex },
     line: { color: accentOnDarkHex, width: 0 },
   });
 
-  cover.addText(clampSentence(coverKicker, 68), {
+  cover.addText(buildCleanRunningHeaderTitle(coverKicker, 74), {
     x: 0.78,
-    y: 1.68,
+    y: 1.62,
     w: 6.3,
-    h: 0.3,
+    h: 0.34,
     fontSize: 11,
     fontFace: fonts.body,
     bold: true,
     color: accentOnDarkHex,
     valign: 'top',
     margin: 0,
+    fit: 'shrink',
   });
 
-  cover.addText(clampSentence(docTitle, 130), {
+  cover.addText(safeCoverTitle, {
     x: 0.78,
-    y: 2.04,
+    y: 2.02,
     w: 6.45,
-    h: 1.45,
-    fontSize: 28,
+    h: 1.52,
+    fontSize: 26,
     fontFace: fonts.heading,
     bold: true,
     color: coverTitleHex,
@@ -398,12 +414,12 @@ export function buildAnalysisPptxPresentation(
     fit: 'shrink',
   });
 
-  cover.addText(clampSentence(coverSubtitleRaw, 230), {
+  cover.addText(clampSentence(coverSubtitleRaw, 260), {
     x: 0.78,
-    y: 3.55,
-    w: 6.2,
-    h: 1.15,
-    fontSize: 12.5,
+    y: 3.62,
+    w: 6.25,
+    h: 1.2,
+    fontSize: 12.2,
     fontFace: fonts.body,
     color: coverSubHex,
     valign: 'top',
@@ -796,22 +812,43 @@ export function buildAnalysisPptxPresentation(
       chunk.forEach((d, rowIdx) => {
         const rowFill = rowIdx % 2 === 1 ? surfaceHex : slideBgHex;
         const rowBgRgb = rowIdx % 2 === 1 ? theme.surface : theme.slideBg;
-        const clsColor = safeHex(getClassificationRgb(d.classification), rowBgRgb, 4.5);
+        const clsColor = isNormativeGenre
+          ? safeHex(getClassificationRgb(d.classification), rowBgRgb, 4.5)
+          : safeHex(theme.supportOnLight, rowBgRgb, 4.5);
         const clsLabel = getLocalizedClassification(d.classification, lang);
+        const practiceBase =
+          clean(d.whatToDo) ||
+          clean(d.practicalImpact) ||
+          clean(d.conditionsOrExceptions) ||
+          clean(locale.defaultAsIndicated);
+        const respText = clean(d.responsible);
+        const practiceCombined =
+          respText && !/^(?:-|—|n[aã]o\s+especificad)/i.test(respText)
+            ? `${practiceBase} (${respText})`
+            : practiceBase;
 
         tableRows.push([
           {
-            text: [
-              { text: `${clean(clsLabel)}\n`, options: { bold: true, color: clsColor, fontSize: 8.5 } },
-              { text: clampSentence(d.provision, 54), options: { color: safeHex(theme.muted, rowBgRgb, 4.5), fontSize: 8.5 } },
-            ],
-            options: { fill: { color: rowFill }, valign: 'top' },
+            text: isNormativeGenre
+              ? [
+                  { text: `${clean(clsLabel)}\n`, options: { bold: true, color: clsColor, fontSize: 8.5 } },
+                  { text: clean(d.provision) || '—', options: { color: safeHex(theme.muted, rowBgRgb, 4.5), fontSize: 8.4 } },
+                ]
+              : clean(d.provision) || '—',
+            options: {
+              bold: !isNormativeGenre,
+              fontSize: 8.5,
+              fontFace: fonts.body,
+              color: isNormativeGenre ? safeHex(theme.muted, rowBgRgb, 4.5) : clsColor,
+              fill: { color: rowFill },
+              valign: 'top',
+            },
           },
           {
-            text: clampSentence(d.determination, 155),
+            text: clampSentence(d.determination, 165) || '—',
             options: {
               bold: true,
-              fontSize: 9.5,
+              fontSize: 9.2,
               fontFace: fonts.body,
               color: safeHex(theme.ink, rowBgRgb, 4.5),
               fill: { color: rowFill },
@@ -819,12 +856,9 @@ export function buildAnalysisPptxPresentation(
             },
           },
           {
-            text: clampSentence(
-              `${d.whatToDo || d.practicalImpact || locale.defaultAsIndicated}${d.responsible ? ` (${d.responsible})` : ''}`,
-              145
-            ),
+            text: clampSentence(practiceCombined, 155) || '—',
             options: {
-              fontSize: 9.2,
+              fontSize: 9.0,
               fontFace: fonts.body,
               color: safeHex(theme.body, rowBgRgb, 4.5),
               fill: { color: rowFill },
@@ -834,12 +868,16 @@ export function buildAnalysisPptxPresentation(
         ]);
       });
 
+      const bodyRowCount = Math.max(1, tableRows.length - 1);
+      const dynamicBodyRowH = Number(Math.min(1.05, 3.44 / bodyRowCount).toFixed(2));
+      const rowHeights = [0.38, ...Array(bodyRowCount).fill(dynamicBodyRowH)];
+
       s4.addTable(tableRows, {
         x: MARGIN_X,
         y: 1.12,
         w: CONTENT_W,
-        colW: [1.9, 3.7, 3.3],
-        rowH: [0.36, 0.86, 0.86, 0.86, 0.86].slice(0, tableRows.length),
+        colW: [1.95, 3.65, 3.3],
+        rowH: rowHeights,
         border: { pt: 0.6, color: borderHex },
         margin: [0.06, 0.08, 0.06, 0.08],
         valign: 'top',

@@ -11,8 +11,89 @@ export interface SanitizeTextOptions {
 }
 
 /**
- * Eliminates LaTeX/math notation residues (e.g., $1^{\circ}$, $2^{a}$, $3^{a}$, ^{...}, _{...}, \, {, })
- * and normalizes Brazilian Portuguese legal citations and punctuation.
+ * Maps visually confusable Greek and Cyrillic uppercase/lowercase homoglyphs
+ * produced by faulty PDF/OCR encodings (e.g., "ΕΙΧΟ" -> "EIXO") back to standard
+ * Latin characters so WinAnsi PDF rendering never deletes them.
+ */
+const VISUAL_HOMOGLYPH_MAP: Record<string, string> = {
+  // Greek uppercase
+  '\u0391': 'A', // Α
+  '\u0392': 'B', // Β
+  '\u0395': 'E', // Ε
+  '\u0396': 'Z', // Ζ
+  '\u0397': 'H', // Η
+  '\u0399': 'I', // Ι
+  '\u039A': 'K', // Κ
+  '\u039C': 'M', // Μ
+  '\u039D': 'N', // Ν
+  '\u039F': 'O', // Ο
+  '\u03A1': 'P', // Ρ
+  '\u03A4': 'T', // Τ
+  '\u03A5': 'Y', // Υ
+  '\u03A7': 'X', // Χ
+  // Greek lowercase lookalikes
+  '\u03B1': 'a', // α
+  '\u03B5': 'e', // ε
+  '\u03B9': 'i', // ι
+  '\u03BA': 'k', // κ
+  '\u03BD': 'v', // ν
+  '\u03BF': 'o', // ο
+  '\u03C1': 'p', // ρ
+  '\u03C4': 't', // τ
+  '\u03C5': 'u', // υ
+  '\u03C7': 'x', // χ
+  // Cyrillic uppercase lookalikes
+  '\u0410': 'A', // А
+  '\u0412': 'B', // В
+  '\u0415': 'E', // Е
+  '\u041A': 'K', // К
+  '\u041C': 'M', // М
+  '\u041D': 'H', // Н
+  '\u041E': 'O', // О
+  '\u0420': 'P', // Р
+  '\u0421': 'C', // С
+  '\u0422': 'T', // Т
+  '\u0425': 'X', // Х
+  // Cyrillic lowercase lookalikes
+  '\u0430': 'a', // а
+  '\u0435': 'e', // е
+  '\u043E': 'o', // о
+  '\u0440': 'p', // р
+  '\u0441': 'c', // с
+  '\u0443': 'y', // у
+  '\u0445': 'x', // х
+};
+
+const VISUAL_HOMOGLYPH_REGEX = new RegExp(
+  `[${Object.keys(VISUAL_HOMOGLYPH_MAP).join('')}]`,
+  'g'
+);
+
+function normalizeVisualHomoglyphsAndOcrNoise(raw: string): string {
+  return raw
+    // 1. Replace Greek/Cyrillic homoglyphs (e.g. "ΕΙΧΟ" -> "EIXO")
+    .replace(VISUAL_HOMOGLYPH_REGEX, (ch) => VISUAL_HOMOGLYPH_MAP[ch] ?? ch)
+    // 2. Repair mid-word OCR hyphenation across line breaks ("filo-\nsofia" -> "filosofia")
+    .replace(/([A-Za-zÀ-ÿ]{3,})-\n([a-zà-ÿ]{2,})/g, '$1$2')
+    // 3. Repair missing "p." in OCR page citations like "( . 151)", ", . 151", or leading ". 151"
+    .replace(/(\(\s*)\.\s*(\d{1,4})\b/g, '$1p. $2')
+    .replace(/([,;:]\s*)\.\s*(\d{1,4})\b/g, '$1p. $2')
+    .replace(/^\s*\.\s*(\d{1,4})\b/g, 'p. $1')
+    .replace(
+      /(\b(?:cap\.?|cap[ií]tulo|se[çc][ãa]o|parte|livro|t[ií]tulo|art\.?|vol\.?|tomo)\s*[IVXLCDM0-9]+[^\n,.;:()]{0,20}?)\s+\.\s*(\d{1,4})\b/gi,
+      '$1, p. $2'
+    )
+    // 4. Repair stray spaced periods like " . " inside prose
+    .replace(/\s+\.\s+(?=[A-ZÀ-Ýa-zà-ÿ0-9])/g, '. ')
+    // 5. Normalize brand URL capitalization and strip residual "FJx" shorthand if ever emitted
+    .replace(/\b[IlL]sc-fejex\.com\.br\b/g, 'lsc-fejex.com.br')
+    .replace(/\bFJx\b(?:\s*[·|–—-]\s*)?/g, '');
+}
+
+/**
+ * Eliminates LaTeX/math notation residues (e.g., $1^{\circ}$, $2^{a}$, $3^{a}$, $100/100$, ^{...}, _{...}, \, {, }),
+ * normalizes OCR/encoding noise (Greek homoglyphs, stray ". 151", broken numbering),
+ * and standardizes Brazilian Portuguese citations and punctuation.
  */
 export function sanitizeNormativeText(
   input: string,
@@ -21,18 +102,25 @@ export function sanitizeNormativeText(
   const { preserveLineBreaks = false, stripMarkdown = false } = options;
   if (!input) return '';
 
-  let text = String(input).replace(/\r\n?/g, '\n');
+  let text = normalizeVisualHomoglyphsAndOcrNoise(
+    String(input).replace(/\r\n?/g, '\n')
+  );
 
-  // 0. Normalize accidental double-escaped backslashes before LaTeX commands (e.g. \\circ -> \circ)
-  text = text.replace(/\\\\(?=[A-Za-z§%&_,;:!()[\]])/g, '\\');
+  // 0. Normalize accidental double-escaped backslashes before LaTeX commands (e.g. \\circ -> \circ, \\$ -> \$)
+  text = text.replace(/\\\\(?=[A-Za-z§%&_,;:!()[\]$])/g, '\\');
 
-  // 1. Unwrap LaTeX display/inline math delimiters without breaking currency (e.g., R$ 100,00 / US$ 50)
-  for (let pass = 0; pass < 2; pass++) {
+  // 1. Unwrap LaTeX display/inline math delimiters (including \$100/100\$ and $100/100$)
+  //    without breaking genuine currency values (e.g., R$ 100,00 / US$ 50)
+  for (let pass = 0; pass < 3; pass++) {
     text = text
       .replace(/\$\$([\s\S]*?)\$\$/g, '$1')
       .replace(/\\\(([\s\S]*?)\\\)/g, '$1')
       .replace(/\\\[([\s\S]*?)\\\]/g, '$1')
-      .replace(/(?<!\b(?:[Rr]|[Uu][Ss]))\$([^$\n]+?)\$/g, '$1');
+      .replace(/\\\$([^$\n]{1,120}?)\\\$/g, '$1')
+      .replace(
+        /(?<!\b(?:[Rr]|[Uu][Ss]|[Cc][Aa]|[Aa][Uu]|[Nn][Zz]))\$([^$\n]{1,140}?)\$/g,
+        '$1'
+      );
   }
 
   // 2. Convert LaTeX fractions, roots, and formatting macros to plain readable text (run twice for nested macros)
@@ -128,9 +216,19 @@ export function sanitizeNormativeText(
   // 5. Eliminate ALL remaining LaTeX/math artifact characters (^, {, }, \, stray $, _)
   text = text
     .replace(/\\\$/g, '$')
-    .replace(/(?<!\b(?:[Rr]|[Uu][Ss]))\$(?!\s*\d[\d.,]*\b)/g, '')
-    .replace(/(?<!\b(?:[Rr]|[Uu][Ss]))\$(?=\s*(?:\d+[ºª°]|§|art|Art|[A-Za-z]))/g, '')
-    .replace(/(?<!\b(?:[Rr]|[Uu][Ss]))(?<=[ºª°%a-zA-Z0-9])\$/g, '')
+    // Second pass after unescaping \$ so \$100/100\$ is completely stripped
+    .replace(
+      /(?<!\b(?:[Rr]|[Uu][Ss]|[Cc][Aa]|[Aa][Uu]|[Nn][Zz]))\$([^$\n]{1,140}?)\$/g,
+      '$1'
+    )
+    // Strip unpaired math-like $ before fractions/scores/percentages/ordinals (e.g. "$100/100", "$95%", "$1º")
+    .replace(
+      /(?<!\b(?:[Rr]|[Uu][Ss]|[Cc][Aa]|[Aa][Uu]|[Nn][Zz]))\$(?=\s*\d+(?:\s*\/\s*\d+|\s*%|\s*[ºª°]|\s*[=<>±×]))/g,
+      ''
+    )
+    .replace(/(?<!\b(?:[Rr]|[Uu][Ss]|[Cc][Aa]|[Aa][Uu]|[Nn][Zz]))\$(?!\s*\d[\d.,]*\b)/g, '')
+    .replace(/(?<!\b(?:[Rr]|[Uu][Ss]|[Cc][Aa]|[Aa][Uu]|[Nn][Zz]))\$(?=\s*(?:\d+[ºª°]|§|art|Art|[A-Za-z]))/g, '')
+    .replace(/(?<!\b(?:[Rr]|[Uu][Ss]|[Cc][Aa]|[Aa][Uu]|[Nn][Zz]))(?<=[ºª°%a-zA-Z0-9])\$/g, '')
     .replace(/\\/g, '')
     .replace(/\^/g, '')
     .replace(/[{}]/g, '')
@@ -421,7 +519,7 @@ export function sanitizeNormativeAnalysis(
       }
     : undefined;
 
-  return {
+  const sanitized: NormativeAnalysis = {
     isNormative: true,
     identification: {
       documentAnalyzed: cleanPlain(analysis.identification.documentAnalyzed),
@@ -613,6 +711,180 @@ export function sanitizeNormativeAnalysis(
         : [],
     },
     whatsappMessage: sanitizeWhatsAppText(analysis.whatsappMessage),
+  };
+
+  return enforceHonestIqcrAudit(sanitized);
+}
+
+export interface IqcrAuditContext {
+  wasTruncated?: boolean;
+  isProgressivePartial?: boolean;
+}
+
+const UNVERIFIABLE_REF_SIGNAL =
+  /^(?:-|—|–|n\/a)?$|(?:n[aã]o\s+(?:verific[aá]vel|especificad|informad|identificad|consta|confirm[aá]vel)|sem\s+numera[cç][aã]o|conferir\s+(?:texto\s+)?integral|trecho\s+sem\s+numera|unverifiable|not\s+(?:specified|stated|verified)|unnumbered|no\s+(?:especificado|verificable)|non\s+(?:pr[eé]cis[eé]|v[eé]rifiable)|nicht\s+(?:angegeben|verifizierbar))/i;
+
+const PAGINATION_DIVERGENCE_SIGNAL =
+  /(?:pagina[cç][aã]o.{0,32}(?:diverg|distint|diferent|n[aã]o\s+coincid|ausent)|p[aá]gina.{0,28}(?:do\s+pdf|original|impressa|edi[cç][aã]o).{0,28}(?:diverg|distint|diferent|n[aã]o\s+coincid)|sem\s+numera[cç][aã]o\s+de\s+p[aá]gina|pagination.{0,28}(?:diverg|mismatch|differ)|page\s+number.{0,28}(?:mismatch|absent|unnumbered))/i;
+
+const TRUNCATION_SIGNAL =
+  /(?:truncad|leitura\s+parcial|extra[cç][aã]o\s+parcial|modo\s+progressivo\s+essencial|trecho\s+limitado|parcialmente\s+analisad|cortad[oa]\s+por\s+limite|truncated|partial\s+(?:extraction|reading|analysis)|excerpt\s+only)/i;
+
+const PERFECT_SCORE_REGEX = /\b100\s*\/\s*100\b/g;
+
+/**
+ * Enforces an honest IQCR (0-100) self-audit score: prohibits an inflated "100/100"
+ * whenever the analyzed payload exhibits truncation/partial extraction, ambiguous or
+ * unverifiable references, ellipsis cuts, or divergence between source and PDF pagination.
+ */
+export function enforceHonestIqcrAudit(
+  analysis: NormativeAnalysis,
+  context: IqcrAuditContext = {}
+): NormativeAnalysis {
+  if (!analysis.legalAudit?.fidelityValidationSummary) {
+    return analysis;
+  }
+
+  const summary = analysis.legalAudit.fidelityValidationSummary;
+  if (!PERFECT_SCORE_REGEX.test(summary)) {
+    PERFECT_SCORE_REGEX.lastIndex = 0;
+    return analysis;
+  }
+  PERFECT_SCORE_REGEX.lastIndex = 0;
+
+  const isTruncated = Boolean(
+    context.wasTruncated ||
+      context.isProgressivePartial ||
+      analysis.processingMeta?.isPartial ||
+      TRUNCATION_SIGNAL.test(summary) ||
+      TRUNCATION_SIGNAL.test(analysis.processingMeta?.reason ?? '')
+  );
+
+  // Collect all cited references across the structured analysis
+  const allRefs: string[] = [
+    ...(analysis.determinationMap ?? []).map((d) => d.provision ?? ''),
+    ...(analysis.priorities ?? []).map((p) => p.documentReference ?? ''),
+    ...(analysis.agentResponsibilities ?? []).map((a) => a.legalBasis ?? ''),
+    ...(analysis.criticalRisks ?? []).map((r) => r.provision ?? ''),
+    ...(analysis.implementationChecklist ?? []).map((c) => c.legalBasis ?? ''),
+    ...(analysis.practicalGuidance?.routineChanges ?? []).map((rc) => rc.documentReference ?? ''),
+    ...(analysis.documentTheme?.verifiedMetrics ?? []).map((m) => m.reference ?? ''),
+  ];
+
+  let unverifiableRefCount = 0;
+  let ellipsisArtifactCount = 0;
+  for (const ref of allRefs) {
+    const trimmed = ref.trim();
+    if (!trimmed || UNVERIFIABLE_REF_SIGNAL.test(trimmed)) {
+      unverifiableRefCount += 1;
+    }
+    if (/(?:\.{3,}|…)/.test(trimmed)) {
+      ellipsisArtifactCount += 1;
+    }
+  }
+
+  const proseFields: string[] = [
+    analysis.identification.qualifiedSummary ?? '',
+    analysis.documentTheme?.coreThesis ?? '',
+    ...(analysis.determinationMap ?? []).map((d) => d.determination ?? ''),
+    ...(analysis.priorities ?? []).map((p) => p.whatIsPriority ?? ''),
+  ];
+  for (const txt of proseFields) {
+    if (/(?:\.{3,}|…)\s*$/.test(txt.trim())) {
+      ellipsisArtifactCount += 1;
+    }
+  }
+
+  const auditCorpus = [
+    summary,
+    analysis.legalAudit.jointReadingNotes ?? '',
+    analysis.legalAudit.classificationControlNotes ?? '',
+    ...(analysis.practicalGuidance?.attentionAndGaps ?? []).map(
+      (g) => `${g.topic} ${g.detail}`
+    ),
+    ...allRefs,
+  ].join(' ');
+
+  const hasPaginationDivergence = PAGINATION_DIVERGENCE_SIGNAL.test(auditCorpus);
+  const hasAmbiguousCitations = unverifiableRefCount > 0 || ellipsisArtifactCount > 0;
+
+  if (!isTruncated && !hasAmbiguousCitations && !hasPaginationDivergence) {
+    return analysis;
+  }
+
+  // Calibrate honest score ceiling according to detected limitations
+  let calibratedScore = 96;
+  if (isTruncated) {
+    calibratedScore = Math.min(calibratedScore, 88);
+  }
+  if (hasPaginationDivergence) {
+    calibratedScore = Math.min(calibratedScore, 92);
+  }
+  if (ellipsisArtifactCount > 0) {
+    calibratedScore = Math.min(calibratedScore, 90);
+  }
+  if (unverifiableRefCount >= 3) {
+    calibratedScore = Math.min(calibratedScore, 91);
+  } else if (unverifiableRefCount >= 1) {
+    calibratedScore = Math.min(calibratedScore, 94);
+  }
+  if (isTruncated && (hasAmbiguousCitations || hasPaginationDivergence)) {
+    calibratedScore = Math.min(calibratedScore, 85);
+  }
+
+  const lang =
+    analysis.identification.detectedLanguage ??
+    (analysis.identification.outputLanguage && analysis.identification.outputLanguage !== 'auto'
+      ? analysis.identification.outputLanguage
+      : 'pt-BR');
+
+  const reasons: string[] = [];
+  if (lang === 'en') {
+    if (isTruncated) reasons.push('partial reading or source text truncation');
+    if (hasPaginationDivergence) reasons.push('divergence between source and PDF pagination');
+    if (ellipsisArtifactCount > 0) reasons.push('abrupt text or citation truncation');
+    if (unverifiableRefCount > 0) {
+      reasons.push('references whose exact location could not be fully verified');
+    }
+  } else if (lang === 'es') {
+    if (isTruncated) reasons.push('lectura parcial o truncamiento del texto fuente');
+    if (hasPaginationDivergence) reasons.push('divergencia entre paginación de la obra y del PDF');
+    if (ellipsisArtifactCount > 0) reasons.push('cortes abruptos en texto o citas');
+    if (unverifiableRefCount > 0) {
+      reasons.push('referencias cuya localización exacta no fue verificable');
+    }
+  } else {
+    if (isTruncated) reasons.push('leitura parcial ou truncamento do texto extraído');
+    if (hasPaginationDivergence) {
+      reasons.push('divergência entre paginação editorial da fonte e numeração do PDF');
+    }
+    if (ellipsisArtifactCount > 0) reasons.push('cortes abruptos de texto ou citação');
+    if (unverifiableRefCount > 0) {
+      reasons.push('referências com localização exata não verificável no trecho analisado');
+    }
+  }
+
+  const updatedSummaryBase = summary.replace(PERFECT_SCORE_REGEX, `${calibratedScore}/100`);
+  const calibrationNote =
+    lang === 'en'
+      ? `IQCR audit calibrated to ${calibratedScore}/100 (maximum score disallowed due to ${reasons.join('; ')}).`
+      : lang === 'es'
+        ? `Auditoría IQCR calibrada en ${calibratedScore}/100 (puntuación máxima no procedente debido a ${reasons.join('; ')}).`
+        : `Auditoria IQCR calibrada em ${calibratedScore}/100 (nota máxima integral vedada devido a ${reasons.join('; ')}).`;
+
+  const alreadyHasCalibrationNote =
+    /Auditoria IQCR calibrada|IQCR audit calibrated|Auditoría IQCR calibrada/i.test(
+      updatedSummaryBase
+    );
+
+  return {
+    ...analysis,
+    legalAudit: {
+      ...analysis.legalAudit,
+      fidelityValidationSummary: alreadyHasCalibrationNote
+        ? updatedSummaryBase
+        : `${updatedSummaryBase.replace(/\.\s*$/, '')}. ${calibrationNote}`,
+    },
   };
 }
 

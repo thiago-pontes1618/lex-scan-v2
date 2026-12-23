@@ -260,7 +260,7 @@ function drawStandardFooter(
 
 export function buildDashboardPdfDocument(
   record: SavedAnalysisRecord,
-  logoDataUrl: string | null = null,
+  _logoDataUrl: string | null = null,
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
   const analysis = sanitizeNormativeAnalysis(record.analysis);
@@ -579,12 +579,8 @@ export function buildDashboardPdfDocument(
   doc.setFillColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
   doc.rect(0, bannerH, pageWidth, 1.1, 'F');
 
-  const activeLogo = includeBrand ? logoDataUrl : null;
-  if (activeLogo) {
-    doc.addImage(activeLogo, 'JPEG', marginX, 3.6, 21.5, 14.8);
-  }
-
-  const hdrX = activeLogo ? marginX + 25.5 : marginX;
+  // Clean typographic brand header (zero compressed monogram image)
+  const hdrX = marginX;
   const rightMetaW = 86;
   const hdrTitleMaxW = pageWidth - marginX - hdrX - rightMetaW - 6;
 
@@ -595,7 +591,7 @@ export function buildDashboardPdfDocument(
 
   if (includeBrand) {
     drawDashSingle(
-      `${SUMMARY_BRAND_SIGNATURE}  ·  ${locale.dashboardTitle}`,
+      `${SUMMARY_BRAND_SIGNATURE} · ${locale.dashboardTitle}`,
       hdrX,
       7.4,
       7.6,
@@ -899,14 +895,18 @@ export function buildDashboardPdfDocument(
   if (contextItems.length > 0 && gridAvailH >= 14) {
     const cellGapX = 5;
     const cellGapY = 2.6;
-    const cellW = (leftOverviewW - 9 - cellGapX) / 2;
+    const fullGridW = leftOverviewW - 9;
+    const halfCellW = (fullGridW - cellGapX) / 2;
     const rowsNeeded = contextItems.length > 2 ? 2 : 1;
     const cellH = (gridAvailH - (rowsNeeded - 1) * cellGapY) / rowsNeeded;
 
     contextItems.forEach((item, idx) => {
-      const col = idx % 2;
+      const isSingleRowFull = contextItems.length === 1;
+      const isOddLastFull = contextItems.length === 3 && idx === 2;
+      const col = isSingleRowFull || isOddLastFull ? 0 : idx % 2;
       const row = Math.floor(idx / 2);
-      const cx = marginX + 4.5 + col * (cellW + cellGapX);
+      const cellW = isSingleRowFull || isOddLastFull ? fullGridW : halfCellW;
+      const cx = marginX + 4.5 + col * (halfCellW + cellGapX);
       const cy = gridTopY + row * (cellH + cellGapY);
 
       drawDashSingle(
@@ -924,9 +924,9 @@ export function buildDashboardPdfDocument(
       const valBlock = fitCompleteDashBox(
         item.value,
         cellW,
-        Math.max(6, cellH - 4.4),
+        Math.max(6, cellH - 4.8),
         7.2,
-        6.3,
+        6.2,
         false,
         0.43
       );
@@ -1023,42 +1023,55 @@ export function buildDashboardPdfDocument(
   const barStepY = Math.min(8.4, Math.max(6.4, barsAvailH / Math.max(1, chartBars.length)));
 
   let barY = cursorY + 12.2;
-  chartBars.forEach((bar) => {
-    drawDashSingle(
-      bar.label,
-      rightChartX + 4.5,
-      barY + 3.0,
-      7.1,
-      COLOR_BODY,
-      CARD_WHITE,
+  if (chartBars.length === 0) {
+    const emptyChartBlock = fitCompleteDashBox(
+      locale.noMetricsInPdfNote,
+      rightChartW - 9,
+      Math.max(10, barsAvailH - 2),
+      7.2,
+      6.4,
       false,
-      labelColW,
-      'left',
-      6.1
+      0.44
     );
+    drawDashBlock(emptyChartBlock, rightChartX + 4.5, barY + 2, COLOR_SUBTLE, CARD_WHITE, false, 0.44);
+  } else {
+    chartBars.forEach((bar) => {
+      drawDashSingle(
+        bar.label,
+        rightChartX + 4.5,
+        barY + 3.0,
+        7.1,
+        COLOR_BODY,
+        CARD_WHITE,
+        false,
+        labelColW,
+        'left',
+        6.1
+      );
 
-    doc.setFillColor(241, 245, 249);
-    doc.roundedRect(barTrackX, barY, barTrackW, 4.1, 1.1, 1.1, 'F');
+      doc.setFillColor(241, 245, 249);
+      doc.roundedRect(barTrackX, barY, barTrackW, 4.1, 1.1, 1.1, 'F');
 
-    const fillW = Math.max(3.5, (bar.count / maxBarVal) * barTrackW);
-    doc.setFillColor(bar.color[0], bar.color[1], bar.color[2]);
-    doc.roundedRect(barTrackX, barY, fillW, 4.1, 1.1, 1.1, 'F');
+      const fillW = Math.max(3.5, (bar.count / maxBarVal) * barTrackW);
+      doc.setFillColor(bar.color[0], bar.color[1], bar.color[2]);
+      doc.roundedRect(barTrackX, barY, fillW, 4.1, 1.1, 1.1, 'F');
 
-    drawDashSingle(
-      bar.displayValue,
-      rightChartX + rightChartW - 4.5,
-      barY + 3.0,
-      7.0,
-      COLOR_INK,
-      CARD_WHITE,
-      true,
-      valColW,
-      'right',
-      6.0
-    );
+      drawDashSingle(
+        bar.displayValue,
+        rightChartX + rightChartW - 4.5,
+        barY + 3.0,
+        7.0,
+        COLOR_INK,
+        CARD_WHITE,
+        true,
+        valColW,
+        'right',
+        6.0
+      );
 
-    barY += barStepY;
-  });
+      barY += barStepY;
+    });
+  }
 
   // Complete integrity note at bottom of chart card (ZERO "...")
   const noteTopY = cursorY + row2H - noteBlockH + 0.8;
@@ -1438,7 +1451,7 @@ export function buildDashboardPdfDocument(
 
 export function buildInfographicPdfDocument(
   record: SavedAnalysisRecord,
-  logoDataUrl: string | null = null,
+  _logoDataUrl: string | null = null,
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
   const analysis = sanitizeNormativeAnalysis(record.analysis);
@@ -1942,24 +1955,15 @@ export function buildInfographicPdfDocument(
   doc.setFillColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
   doc.rect(0, headerH, pageWidth, 1.3, 'F');
 
-  let headerTextX = marginX;
-  if (includeBrand && logoDataUrl) {
-    try {
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(marginX, 4.4, 12, 12, 2.2, 2.2, 'F');
-      doc.addImage(logoDataUrl, 'JPEG', marginX + 0.9, 5.3, 10.2, 10.2);
-      headerTextX = marginX + 15;
-    } catch {
-      headerTextX = marginX;
-    }
-  }
+  // Clean typographic brand header (zero compressed monogram image)
+  const headerTextX = marginX;
 
   // Standardized brand signature in header when brand is active (strictly lowercase "l")
   const headerEyebrow = includeBrand
     ? SUMMARY_BRAND_SIGNATURE
     : stripEllipsisArtifacts(editorial.genreDisplayLabel).toUpperCase();
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.1);
+  doc.setFontSize(7.2);
   doc.setTextColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
   doc.text(headerEyebrow, headerTextX, 8.6);
 
@@ -2555,13 +2559,30 @@ export function buildInfographicPdfDocument(
     const stageStartY = step.stageBlock.lines.length > 1 ? y + 5.2 : y + 7.1;
     drawInfoBlock(step.stageBlock, sx + 10.4, stageStartY, badgeTextOnWhite, true);
 
-    // Concise complete action sentence
+    // Concise complete action sentence — strictly bounded above ref divider so lines never overlap
     const detailY = y + Math.max(12.2, step.topHeaderH + 2.4);
-    drawInfoBlock(step.detailBlock, sx + 3.1, detailY, theme.body, false);
+    const refTop =
+      step.refBlock.lines.length > 0
+        ? y + stepH - step.refBlock.totalHeight - 1.6
+        : y + stepH - 2.4;
+    const safeDetailH = Math.max(8, refTop - (step.refBlock.lines.length > 0 ? 3.4 : 0.8) - detailY);
+    const boundedDetailBlock =
+      step.detailBlock.totalHeight > safeDetailH + 0.2
+        ? fitCompleteInfoBox(
+            step.st.detail,
+            stepW - 6.2,
+            safeDetailH,
+            Math.max(5.8, step.detailBlock.fontSize - 0.3),
+            5.6,
+            false,
+            0.42,
+            true
+          )
+        : step.detailBlock;
+    drawInfoBlock(boundedDetailBlock, sx + 3.1, detailY, theme.body, false);
 
     // Anchored complete source reference footer inside step card
     if (step.refBlock.lines.length > 0) {
-      const refTop = y + stepH - step.refBlock.totalHeight - 1.6;
       doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
       doc.setLineWidth(0.22);
       doc.line(sx + 3.1, refTop - 2.3, sx + stepW - 3.1, refTop - 2.3);
@@ -3410,7 +3431,7 @@ export function buildSlidesPdfDocument(
   };
 
   // =========================================================================
-  // SLIDE 1: CLEAN EDITORIAL COVER (ZERO RIGHT SIDEBAR, ZERO BRAND CLUTTER)
+  // SLIDE 1: CLEAN EDITORIAL COVER (ZERO RIGHT SIDEBAR, GUARANTEED READABLE)
   // =========================================================================
   doc.setFillColor(theme.dominant[0], theme.dominant[1], theme.dominant[2]);
   doc.rect(0, 0, slideW, slideH, 'F');
@@ -3422,91 +3443,109 @@ export function buildSlidesPdfDocument(
   const coverX = 24;
   const coverMaxW = 174;
 
-  const coverTitleText = stripEllipsisArtifacts(editorial.documentTitle || record.fileName);
-  const coverKickerText = stripEllipsisArtifacts(
-    editorial.domainDisplayLabel && editorial.genreDisplayLabel
-      ? `${editorial.genreDisplayLabel} · ${editorial.domainDisplayLabel}`
-      : editorial.domainDisplayLabel || editorial.genreDisplayLabel || locale.scanModeLabel
+  // Guaranteed non-empty high-contrast cover colors over dark thematic background
+  const safeCoverAccent = ensureReadableTextColor(theme.accentOnDark, theme.dominant, 4.8);
+  const safeCoverTitle = ensureReadableTextColor(theme.coverTitle, theme.dominant, 7.0);
+  const safeCoverSubtitle = ensureReadableTextColor(theme.coverSubtitle, theme.dominant, 4.8);
+
+  const fallbackFileTitle = sanitizePdfExportText(
+    record.fileName.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ')
   );
+  const coverTitleText =
+    stripEllipsisArtifacts(editorial.documentTitle) ||
+    stripEllipsisArtifacts(analysis.identification.documentAnalyzed) ||
+    fallbackFileTitle ||
+    sanitizePdfExportText(locale.slidesCoverEyebrowPrefix);
+
+  const coverKickerText =
+    stripEllipsisArtifacts(
+      editorial.domainDisplayLabel && editorial.genreDisplayLabel
+        ? `${editorial.genreDisplayLabel} · ${editorial.domainDisplayLabel}`
+        : editorial.domainDisplayLabel || editorial.genreDisplayLabel || locale.scanModeLabel
+    ) || sanitizePdfExportText(locale.scanModeLabel);
+
   const coverSubtitleSource =
-    editorial.coreThesis ||
-    analysis.documentTheme?.thematicFocus ||
-    analysis.executiveSummary?.purpose ||
-    editorial.qualifiedSummary;
+    stripEllipsisArtifacts(editorial.coreThesis) ||
+    stripEllipsisArtifacts(analysis.documentTheme?.thematicFocus ?? '') ||
+    stripEllipsisArtifacts(analysis.executiveSummary?.purpose ?? '') ||
+    stripEllipsisArtifacts(editorial.qualifiedSummary) ||
+    stripEllipsisArtifacts(editorial.strings.fidelityPrinciple);
 
-  const coverKickerLines = wrapFullLines(coverKickerText, coverMaxW, 8.4, theme.bodyFont, true);
-  const kickerLh = Number((8.4 * 0.46).toFixed(2));
-  const kickerH = Math.max(4, coverKickerLines.length * kickerLh);
+  const coverKickerLines = wrapFullLines(coverKickerText, coverMaxW, 8.6, theme.bodyFont, true);
+  const kickerLh = Number((8.6 * 0.46).toFixed(2));
+  const kickerH = Math.max(4.5, coverKickerLines.length * kickerLh);
 
-  // Complete main title — auto-scales cleanly so long titles NEVER get cut
+  // Complete main title — auto-scales cleanly so long titles NEVER get cut or overflow
   const coverTitleBlock = fitCompleteBox(
     coverTitleText,
     coverMaxW,
-    50,
-    23.5,
-    15.5,
+    52,
+    24.0,
+    14.5,
     theme.headingFont,
     true,
-    0.45
+    0.46
   );
 
   // Concise objective subtitle — complete sentence(s), ZERO "..."
   const coverSubBlock = fitCompleteBox(
     coverSubtitleSource,
     coverMaxW - 4,
-    28,
+    34,
     10.4,
-    8.6,
+    8.4,
     theme.bodyFont,
     false,
     0.5
   );
 
   const totalHeroH =
-    6.5 + // accent bar + gap
+    7.0 + // accent bar + gap
     kickerH +
     7.5 +
     coverTitleBlock.totalHeight +
-    5.5 +
+    6.5 +
     coverSubBlock.totalHeight;
 
-  const heroStartY = Math.max(30, Math.min(54, Math.round((slideH - totalHeroH) / 2)));
+  // Vertically center hero block while strictly respecting top/bottom safe zones
+  const maxSafeStartY = Math.max(22, slideH - 22 - totalHeroH);
+  const heroStartY = Math.max(24, Math.min(50, Math.min(maxSafeStartY, Math.round((slideH - totalHeroH) / 2))));
 
-  // Minimalist horizontal accent rule
-  doc.setFillColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
-  doc.rect(coverX, heroStartY, 24, 1.3, 'F');
+  // Crisp left framing accent rule (no right metadata sidebar)
+  doc.setFillColor(safeCoverAccent[0], safeCoverAccent[1], safeCoverAccent[2]);
+  doc.rect(coverX, heroStartY, 26, 1.4, 'F');
 
   // Quiet thematic domain/genre kicker
   const afterKickerY = drawThemedLines(
     coverKickerLines,
     coverX,
-    heroStartY + 8.0,
-    8.4,
-    theme.accentOnDark,
+    heroStartY + 8.2,
+    8.6,
+    safeCoverAccent,
     theme.dominant,
     theme.bodyFont,
     true,
     0.46
   );
 
-  // Main Presentation Title (complete, bold, high contrast)
+  // Main Presentation Title (guaranteed visible, bold, WCAG AAA contrast)
   const afterCoverTitleY = drawFittedBlock(
     coverTitleBlock,
     coverX,
     afterKickerY + 6.5,
-    theme.coverTitle,
+    safeCoverTitle,
     theme.dominant,
     theme.headingFont,
     true,
-    0.45
+    0.46
   );
 
-  // Concise Contextual Subtitle (complete sentences, zero truncation)
+  // Concise Contextual Subtitle (complete sentences, guaranteed visible)
   drawFittedBlock(
     coverSubBlock,
     coverX,
-    afterCoverTitleY + 4.5,
-    theme.coverSubtitle,
+    afterCoverTitleY + 5.0,
+    safeCoverSubtitle,
     theme.dominant,
     theme.bodyFont,
     false,
@@ -3991,7 +4030,8 @@ export function buildSlidesPdfDocument(
       rowH: number;
     }
 
-    const measuredRows: MeasuredMatrixRow[] = allDets.map((d) => {
+    const rawDetMap = analysis.determinationMap ?? [];
+    const measuredRows: MeasuredMatrixRow[] = allDets.map((d, detIdx) => {
       const clsColor = editorial.isNormativeGenre
         ? ensureReadableTextColor(getClassificationRgb(d.classification), theme.slideBg, 4.5)
         : theme.supportOnLight;
@@ -4001,29 +4041,37 @@ export function buildSlidesPdfDocument(
         : d.provision;
 
       // Full wrapped reference — NEVER truncated with "..."
-      const refLines = wrapFullLines(refHeaderText, leftColW - 6, 7.6, theme.bodyFont, true);
-      const refLh = Number((7.6 * 0.44).toFixed(2));
+      const refLines = wrapFullLines(refHeaderText, leftColW - 7, 7.5, theme.bodyFont, true);
+      const refLh = Number((7.5 * 0.44).toFixed(2));
 
       // Complete finding/determination synthesis
       const detBlock = fitCompleteBox(
         d.determination,
-        leftColW - 6,
+        leftColW - 7,
         24,
-        8.6,
-        7.6,
+        8.5,
+        7.4,
         theme.bodyFont,
         true,
         0.46
       );
 
-      // Complete practical implication / application synthesis
-      const practiceText = d.whatToDo || d.practicalImpact || locale.defaultAsIndicated;
+      // Complete practical implication / application synthesis (never empty when raw data exists)
+      const rawFallback = rawDetMap[detIdx];
+      const practiceText =
+        d.whatToDo ||
+        d.practicalImpact ||
+        d.conditionsOrExceptions ||
+        stripEllipsisArtifacts(rawFallback?.whatToDo) ||
+        stripEllipsisArtifacts(rawFallback?.practicalImpact) ||
+        stripEllipsisArtifacts(rawFallback?.conditionsOrExceptions) ||
+        locale.defaultAsIndicated;
       const pracBlock = fitCompleteBox(
         practiceText,
-        rightColW4 - 4,
+        rightColW4 - 6,
         24,
-        8.3,
-        7.4,
+        8.2,
+        7.3,
         theme.bodyFont,
         false,
         0.46
@@ -4032,18 +4080,18 @@ export function buildSlidesPdfDocument(
       const ownerLines = d.responsible
         ? wrapFullLines(
             `${editorial.strings.sec5OwnerLabel}: ${d.responsible}`,
-            rightColW4 - 4,
-            7.1,
+            rightColW4 - 6,
+            7.0,
             theme.bodyFont,
             false
           )
         : [];
-      const ownerLh = Number((7.1 * 0.44).toFixed(2));
+      const ownerLh = Number((7.0 * 0.44).toFixed(2));
 
-      const leftH = refLines.length * refLh + 1.8 + detBlock.totalHeight;
+      const leftH = refLines.length * refLh + 2.0 + detBlock.totalHeight;
       const rightH =
         pracBlock.totalHeight + (ownerLines.length > 0 ? 2.0 + ownerLines.length * ownerLh : 0);
-      const rowH = Math.max(19, Math.max(leftH, rightH) + 7.2);
+      const rowH = Math.max(19.5, Math.max(leftH, rightH) + 8.0);
 
       return {
         refLines,
@@ -4124,6 +4172,12 @@ export function buildSlidesPdfDocument(
 
       let ry = matrixStartY;
       pageRows.forEach((row, rIdx) => {
+        const rowBg: RgbColor = rIdx % 2 === 1 ? theme.surface : theme.slideBg;
+        if (rIdx % 2 === 1) {
+          doc.setFillColor(rowBg[0], rowBg[1], rowBg[2]);
+          doc.rect(marginX, ry, contentW, row.rowH, 'F');
+        }
+
         if (rIdx > 0) {
           doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
           doc.setLineWidth(0.26);
@@ -4133,7 +4187,7 @@ export function buildSlidesPdfDocument(
         // Perfectly aligned vertical column divider inside row
         doc.setDrawColor(theme.border[0], theme.border[1], theme.border[2]);
         doc.setLineWidth(0.24);
-        doc.line(dividerX, ry + 2.6, dividerX, ry + row.rowH - 2.6);
+        doc.line(dividerX, ry + 2.4, dividerX, ry + row.rowH - 2.4);
 
         // Aligned baseline top for both columns
         const rowContentTopY = ry + 5.6;
@@ -4143,9 +4197,9 @@ export function buildSlidesPdfDocument(
           row.refLines,
           marginX + 3.5,
           rowContentTopY,
-          7.6,
+          7.5,
           row.refColor,
-          theme.slideBg,
+          rowBg,
           theme.bodyFont,
           true,
           0.44
@@ -4155,7 +4209,7 @@ export function buildSlidesPdfDocument(
           marginX + 3.5,
           afterRefY + 1.8,
           theme.ink,
-          theme.slideBg,
+          rowBg,
           theme.bodyFont,
           true,
           0.46
@@ -4164,10 +4218,10 @@ export function buildSlidesPdfDocument(
         // Right Column: Complete practical implication + optional wrapped owner
         const afterPracY = drawFittedBlock(
           row.pracBlock,
-          marginX + rightColOffset + 2,
+          marginX + rightColOffset + 2.5,
           rowContentTopY,
           theme.body,
-          theme.slideBg,
+          rowBg,
           theme.bodyFont,
           false,
           0.46
@@ -4176,11 +4230,11 @@ export function buildSlidesPdfDocument(
         if (row.ownerLines.length > 0) {
           drawThemedLines(
             row.ownerLines,
-            marginX + rightColOffset + 2,
+            marginX + rightColOffset + 2.5,
             afterPracY + 1.8,
-            7.1,
+            7.0,
             theme.muted,
-            theme.slideBg,
+            rowBg,
             theme.bodyFont,
             false,
             0.44

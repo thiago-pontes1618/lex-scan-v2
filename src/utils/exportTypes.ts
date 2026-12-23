@@ -24,7 +24,7 @@ export const DEFAULT_EXPORT_OPTIONS: DocumentExportOptions = {
 
 export const EXPORT_BRAND_MARK = 'FeJEx · Lex Scan';
 export const EXPORT_BRAND_URL = 'lsc-fejex.com.br';
-export const EXPORT_BRAND_FOOTER = `${EXPORT_BRAND_MARK}  |  ${EXPORT_BRAND_URL}`;
+export const EXPORT_BRAND_FOOTER = `${EXPORT_BRAND_MARK} | ${EXPORT_BRAND_URL}`;
 
 export function rgbToHex([r, g, b]: [number, number, number]): string {
   return [r, g, b]

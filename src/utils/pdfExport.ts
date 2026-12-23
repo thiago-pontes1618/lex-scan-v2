@@ -538,26 +538,72 @@ export function buildAnalysisPdfDocument(
   };
 
   /**
-   * Renders a clean, fully wrapped editorial table (zero "..." cell truncation).
+   * Renders a clean, fully wrapped editorial table (zero "..." cell truncation):
+   * - Automatically prunes optional columns that are empty across every row (redistributing widths cleanly).
+   * - Preserves explicit line breaks inside cells and renders "—" for individual blank cells.
+   * - Safely handles pagination so rows never collide with headers or page footers.
    */
   const addEditorialTable = (
     headers: string[],
     rows: string[][],
     colPcts: number[]
   ) => {
-    if (rows.length === 0) return;
-    const colWidths = colPcts.map((pct) => (contentWidth * pct) / 100);
+    if (rows.length === 0 || headers.length === 0) return;
+
+    // Detect and omit columns that have zero meaningful content across ALL rows
+    const activeColIndices: number[] = [];
+    for (let c = 0; c < headers.length; c++) {
+      const hasAnyValue = rows.some((r) => {
+        const cleaned = sanitizePdfExportText(r[c] ?? '').trim();
+        return Boolean(cleaned && cleaned !== '-' && cleaned !== '—' && cleaned !== '–');
+      });
+      if (hasAnyValue || c === 0) {
+        activeColIndices.push(c);
+      }
+    }
+
+    const activeHeaders = activeColIndices.map((c) => headers[c]);
+    const activeRows = rows.map((r) => activeColIndices.map((c) => r[c] ?? ''));
+    const rawPctSum = activeColIndices.reduce((acc, c) => acc + (colPcts[c] ?? 100 / headers.length), 0);
+    const colWidths = activeColIndices.map((c) => {
+      const pct = colPcts[c] ?? 100 / headers.length;
+      return (contentWidth * (rawPctSum > 0 ? pct / rawPctSum : 1 / activeColIndices.length));
+    });
+
     const cellPadX = 2.6;
-    const cellPadY = 2.1;
+    const cellPadY = 2.2;
     const headerFontSize = 8.2;
-    const bodyFontSize = 8.5;
+    const bodyFontSize = 8.4;
     const headerLh = lineHeightFor(headerFontSize);
     const bodyLh = lineHeightFor(bodyFontSize);
 
+    const wrapCellLines = (rawCell: string, maxW: number, bold: boolean): string[] => {
+      const safeW = Math.max(12, maxW);
+      const rawParts = String(rawCell ?? '')
+        .split(/\n+/)
+        .map((part) => sanitizePdfExportText(part))
+        .filter(Boolean);
+      if (rawParts.length === 0) return ['—'];
+      const out: string[] = [];
+      for (const part of rawParts) {
+        const wrapped = measureWrappedLines(part, safeW, bodyFontSize, bold);
+        if (wrapped.length > 0) {
+          out.push(...wrapped);
+        }
+      }
+      return out.length > 0 ? out : ['—'];
+    };
+
     const drawHeaderRow = () => {
-      const headerWrapped = headers.map((h, i) =>
-        measureWrappedLines(h, colWidths[i] - cellPadX * 2, headerFontSize, true)
-      );
+      const headerWrapped = activeHeaders.map((h, i) => {
+        const lines = measureWrappedLines(
+          h,
+          Math.max(12, colWidths[i] - cellPadX * 2),
+          headerFontSize,
+          true
+        );
+        return lines.length > 0 ? lines : [sanitizePdfExportText(h) || '—'];
+      });
       const maxHeaderLines = Math.max(1, ...headerWrapped.map((l) => l.length));
       const rowH = maxHeaderLines * headerLh + cellPadY * 2;
       ensureSpace(rowH + 10);
@@ -580,14 +626,9 @@ export function buildAnalysisPdfDocument(
 
     drawHeaderRow();
 
-    rows.forEach((cells, rowIdx) => {
+    activeRows.forEach((cells, rowIdx) => {
       const wrapped = cells.map((cell, i) =>
-        measureWrappedLines(
-          cell,
-          colWidths[i] - cellPadX * 2,
-          bodyFontSize,
-          i === 0
-        )
+        wrapCellLines(cell, colWidths[i] - cellPadX * 2, i === 0)
       );
       const maxLines = Math.max(1, ...wrapped.map((l) => l.length));
       const rowH = maxLines * bodyLh + cellPadY * 2;
@@ -1846,7 +1887,7 @@ const MIND_MAP_PALETTES: BranchPalette[] = [
  */
 export function buildMindMapPdfDocument(
   record: SavedAnalysisRecord,
-  logoDataUrl: string | null = null,
+  _logoDataUrl: string | null = null,
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
 ): jsPDF {
   const analysis = sanitizeNormativeAnalysis(record.analysis);
@@ -1857,7 +1898,6 @@ export function buildMindMapPdfDocument(
   const theme = resolveSlideTheme(record, analysis, scanMode);
   const mindMap = deriveMindMapData(record);
   const includeBrand = options.includeBrand;
-  const activeLogo = includeBrand ? logoDataUrl : null;
   const isPt = lang === 'pt-BR';
   const isEs = lang === 'es';
 
@@ -2186,24 +2226,15 @@ export function buildMindMapPdfDocument(
       doc.setFillColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
       doc.rect(0, headerH, pageWidth, 1.15, 'F');
 
-      let hdrX = marginX;
-      if (activeLogo) {
-        try {
-          doc.setFillColor(255, 255, 255);
-          doc.roundedRect(marginX, 4.1, 11.2, 11.2, 2.0, 2.0, 'F');
-          doc.addImage(activeLogo, 'JPEG', marginX + 0.8, 4.9, 9.6, 9.6);
-          hdrX = marginX + 14.2;
-        } catch {
-          hdrX = marginX;
-        }
-      }
+      // Clean typographic brand header (no compressed monogram badge)
+      const hdrX = marginX;
 
       // Discreet standardized signature when brand is active; neutral genre eyebrow when off
       const topEyebrow = includeBrand
         ? SUMMARY_BRAND_SIGNATURE
         : stripMindMapEllipses(editorial.genreDisplayLabel).toUpperCase();
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.9);
+      doc.setFontSize(7.1);
       doc.setTextColor(theme.accentOnDark[0], theme.accentOnDark[1], theme.accentOnDark[2]);
       doc.text(topEyebrow, hdrX, 7.9);
 
@@ -2252,7 +2283,7 @@ export function buildMindMapPdfDocument(
       doc.setFontSize(8.0);
       doc.setTextColor(dominantOnWhite[0], dominantOnWhite[1], dominantOnWhite[2]);
       const contLeft = includeBrand
-        ? `${SUMMARY_BRAND_SIGNATURE}  ·  ${locale.mindMapContinuation}`
+        ? `${SUMMARY_BRAND_SIGNATURE} · ${locale.mindMapContinuation}`
         : locale.mindMapContinuation;
       doc.text(sanitizePdfExportText(contLeft), marginX, 9.2);
 

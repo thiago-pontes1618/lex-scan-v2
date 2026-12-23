@@ -294,7 +294,12 @@ export function ensureReadableTextColor(
     return candidate;
   }
   const bgLum = relativeLuminance(background);
-  return bgLum < 0.35 ? [255, 255, 255] : [17, 24, 39];
+  // Pick pure white on dark surfaces or deep ink on light surfaces for maximum legibility
+  const primaryFallback: RgbColor = bgLum < 0.35 ? [255, 255, 255] : [17, 24, 39];
+  if (contrastRatio(primaryFallback, background) >= minRatio) {
+    return primaryFallback;
+  }
+  return bgLum < 0.5 ? [255, 255, 255] : [0, 0, 0];
 }
 
 /**
@@ -481,7 +486,8 @@ export function drawCoverMinimalistArt(
     }
 
     case 'editorial-lines': {
-      // Book-plate curatorial framing: open hairline margin frame + floating top-right accent block
+      // Book-plate curatorial framing: crisp hairline margin frame + floating top-right accent block
+      // Strictly non-filled over typography zone so title & subtitle remain 100% legible
       doc.setDrawColor(sr, sg, sb);
       doc.setLineWidth(0.32);
       doc.rect(14, 12, slideW - 28, slideH - 24, 'S');
@@ -511,6 +517,10 @@ export function drawCoverMinimalistArt(
       break;
     }
   }
+
+  // Explicitly reset text color to high-contrast cover title so downstream text never inherits dark fill/stroke state
+  const [tr, tg, tb] = ensureReadableTextColor(theme.coverTitle, theme.dominant, 7.0);
+  doc.setTextColor(tr, tg, tb);
 }
 
 /**

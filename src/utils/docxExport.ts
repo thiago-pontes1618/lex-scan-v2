@@ -43,6 +43,7 @@ import {
   type DocumentExportOptions,
 } from './exportTypes';
 import {
+  buildCleanRunningHeaderTitle,
   buildEditorialSummaryViewModel,
   SUMMARY_BRAND_HEADER,
   SUMMARY_BRAND_SIGNATURE,
@@ -244,12 +245,67 @@ function makeStyledTable(
     color: COLOR_BORDER,
   };
 
+  // Prune optional columns that have zero non-empty content across all rows
+  const activeColIndices: number[] = [];
+  for (let c = 0; c < headers.length; c++) {
+    const hasValue = rows.some((r) => {
+      const cleaned = cleanText(r[c] ?? '').trim();
+      return Boolean(cleaned && cleaned !== '-' && cleaned !== '—' && cleaned !== '–');
+    });
+    if (hasValue || c === 0) {
+      activeColIndices.push(c);
+    }
+  }
+
+  const activeHeaders = activeColIndices.map((c) => headers[c]);
+  const activeRows = rows.map((r) => activeColIndices.map((c) => r[c] ?? ''));
+  const rawPctSum = activeColIndices.reduce(
+    (acc, c) => acc + (colWidthsPct[c] ?? Math.floor(100 / Math.max(1, headers.length))),
+    0
+  );
+  const normalizedPcts = activeColIndices.map((c) => {
+    const base = colWidthsPct[c] ?? Math.floor(100 / Math.max(1, headers.length));
+    return rawPctSum > 0
+      ? Math.max(10, Math.round((base / rawPctSum) * 100))
+      : Math.floor(100 / Math.max(1, activeColIndices.length));
+  });
+
+  const buildCellParagraphs = (rawVal: string, colIdx: number): Paragraph[] => {
+    const lines = String(rawVal ?? '')
+      .split(/\n+/)
+      .map((line) => cleanText(line))
+      .filter(Boolean);
+    const safeLines = lines.length > 0 ? lines : ['—'];
+    return safeLines.map(
+      (line, lineIdx) =>
+        new Paragraph({
+          spacing: {
+            before: lineIdx === 0 ? 0 : 40,
+            after: 0,
+            line: 252,
+          },
+          children: [
+            new TextRun({
+              text: line,
+              bold: colIdx === 0 && lineIdx === 0,
+              size: 18,
+              color: colIdx === 0 && lineIdx === 0 ? COLOR_INK : COLOR_BODY,
+              font: FONT_FAMILY,
+            }),
+          ],
+        })
+    );
+  };
+
   const headerRow = new TableRow({
     tableHeader: true,
-    children: headers.map(
+    children: activeHeaders.map(
       (header, idx) =>
         new TableCell({
-          width: { size: colWidthsPct[idx] ?? Math.floor(100 / headers.length), type: WidthType.PERCENTAGE },
+          width: {
+            size: normalizedPcts[idx] ?? Math.floor(100 / Math.max(1, activeHeaders.length)),
+            type: WidthType.PERCENTAGE,
+          },
           shading: {
             fill: COLOR_NAVY,
             type: ShadingType.CLEAR,
@@ -267,7 +323,7 @@ function makeStyledTable(
               spacing: { before: 0, after: 0 },
               children: [
                 new TextRun({
-                  text: cleanText(header),
+                  text: cleanText(header) || '—',
                   bold: true,
                   size: 18,
                   color: 'FFFFFF',
@@ -280,14 +336,17 @@ function makeStyledTable(
     ),
   });
 
-  const bodyRows = rows.map(
+  const bodyRows = activeRows.map(
     (cells, rowIdx) =>
       new TableRow({
         cantSplit: true,
         children: cells.map(
           (val, colIdx) =>
             new TableCell({
-              width: { size: colWidthsPct[colIdx] ?? Math.floor(100 / headers.length), type: WidthType.PERCENTAGE },
+              width: {
+                size: normalizedPcts[colIdx] ?? Math.floor(100 / Math.max(1, activeHeaders.length)),
+                type: WidthType.PERCENTAGE,
+              },
               shading:
                 rowIdx % 2 === 1
                   ? { fill: COLOR_SOFT_BG, type: ShadingType.CLEAR, color: 'auto' }
@@ -299,20 +358,7 @@ function makeStyledTable(
                 left: tableBorder,
                 right: tableBorder,
               },
-              children: [
-                new Paragraph({
-                  spacing: { before: 0, after: 0, line: 252 },
-                  children: [
-                    new TextRun({
-                      text: cleanText(val),
-                      bold: colIdx === 0,
-                      size: 18,
-                      color: colIdx === 0 ? COLOR_INK : COLOR_BODY,
-                      font: FONT_FAMILY,
-                    }),
-                  ],
-                }),
-              ],
+              children: buildCellParagraphs(val, colIdx),
             })
         ),
       })
@@ -871,6 +917,8 @@ export function buildAnalysisDocxDocument(
   const scanMode = resolveScanMode(record);
   const lang = resolveRecordLanguage(record);
   const labels = getPdfLocaleBundle(lang, scanMode);
+  const editorial = buildEditorialSummaryViewModel(record, scanMode);
+  const isNormativeGenre = editorial.isNormativeGenre;
   const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
   const includeBrand = options.includeBrand;
 
@@ -1054,9 +1102,11 @@ export function buildAnalysisDocxDocument(
   children.push(makeSectionHeading(`${sectionNum++}.`, labels.sec2));
   if (analysis.determinationMap && analysis.determinationMap.length > 0) {
     const detRows = analysis.determinationMap.map((d) => [
-      `${getLocalizedClassification(d.classification, lang)}\n${d.provision}`,
+      isNormativeGenre
+        ? `${getLocalizedClassification(d.classification, lang)}\n${d.provision}`
+        : d.provision,
       `${d.determination}${d.practicalImpact ? `\n\n${labels.practicalImpactLabel}: ${d.practicalImpact}` : ''}`,
-      `${d.whatToDo || labels.defaultAsIndicated}${d.conditionsOrExceptions ? `\n\n${labels.conditionsLabel}: ${d.conditionsOrExceptions}` : ''}`,
+      `${d.whatToDo || d.practicalImpact || labels.defaultAsIndicated}${d.conditionsOrExceptions ? `\n\n${labels.conditionsLabel}: ${d.conditionsOrExceptions}` : ''}`,
       d.responsible,
     ]);
     children.push(
@@ -1278,7 +1328,9 @@ export function buildAnalysisDocxDocument(
           labels.referenceLabel,
         ],
         analysis.implementationChecklist.map((c) => [
-          `${getLocalizedTemporality(c.temporality, lang)}\n${c.deadline}`,
+          isNormativeGenre
+            ? `${getLocalizedTemporality(c.temporality, lang)}\n${c.deadline}`
+            : c.deadline || getLocalizedTemporality(c.temporality, lang),
           c.action,
           c.responsible,
           c.complianceEvidence,
@@ -1353,7 +1405,7 @@ export function buildAnalysisDocxDocument(
     },
     children: [
       new TextRun({
-        text: docTitle.length > 82 ? `${docTitle.slice(0, 79).trimEnd()}...` : docTitle,
+        text: buildCleanRunningHeaderTitle(docTitle, 80),
         size: 16,
         color: COLOR_SUBTLE,
         font: FONT_FAMILY,
