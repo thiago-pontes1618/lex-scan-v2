@@ -25,7 +25,10 @@ import {
   sanitizeNormativeAnalysis,
   sanitizePdfExportText,
 } from './textSanitizer';
-import { refineBookWorkAnalysis } from './bookWorkProfile';
+import {
+  collectProtectedBookTokens,
+  runBookQualityGate,
+} from './bookValidationGate';
 import {
   buildCleanExportFilename,
   DEFAULT_EXPORT_OPTIONS,
@@ -315,15 +318,15 @@ export function buildAnalysisPdfDocument(
   const protectedPdfNames: string[] =
     vm.genre === 'book_work'
       ? Array.from(
-          new Set(
-            [
-              vm.bookProfile?.authorOrInstitution ?? '',
-              ...(vm.bookProfile?.mainCharactersOrActors ?? []).map((c) => c.name ?? ''),
-              ...(vm.agents ?? []).map((a) => a.agent ?? ''),
-            ]
-              .map((n) => sanitizePdfExportText(n).trim())
-              .filter((n) => n.length >= 3)
-          )
+          new Set([
+            ...collectProtectedBookTokens({
+              ...record.analysis,
+              bookProfile: vm.bookProfile,
+            }),
+            ...(vm.agents ?? [])
+              .map((a) => sanitizePdfExportText(a.agent ?? '').trim())
+              .filter((n) => n.length >= 3),
+          ])
         )
       : [];
 
@@ -1700,11 +1703,11 @@ export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
   const baseAnalysis = sanitizeNormativeAnalysis(record.analysis);
   const analysis =
     scanMode === 'Scan de Livros / Obras'
-      ? refineBookWorkAnalysis(baseAnalysis)
+      ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
       : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
-  const editorial = buildEditorialSummaryViewModel(record, scanMode);
+  const editorial = buildEditorialSummaryViewModel({ ...record, analysis }, scanMode);
   const fb = locale.mindMapFallbackBranches;
   const isPt = lang === 'pt-BR';
   const isEs = lang === 'es';
@@ -1787,7 +1790,8 @@ export function deriveMindMapData(record: SavedAnalysisRecord): MindMapData {
           const dedupKey = parsed.text.toLowerCase().slice(0, 56);
           if (seenItems.has(dedupKey)) continue;
           seenItems.add(dedupKey);
-          const conciseBody = condenseMindMapSentence(parsed.text, 168);
+          const maxBookBodyLen = editorial.genre === 'book_work' ? 230 : 168;
+          const conciseBody = condenseMindMapSentence(parsed.text, maxBookBodyLen);
           const ref = parsed.ref || enrichRefConservatively(parsed.text);
           items.push(formatNodeWithRef(conciseBody, ref));
           if (items.length >= 4) break;
@@ -2060,13 +2064,17 @@ export function buildMindMapPdfDocument(
   const baseAnalysis = sanitizeNormativeAnalysis(record.analysis);
   const analysis =
     scanMode === 'Scan de Livros / Obras'
-      ? refineBookWorkAnalysis(baseAnalysis)
+      ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
       : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
-  const editorial = buildEditorialSummaryViewModel(record, scanMode);
+  const editorial = buildEditorialSummaryViewModel({ ...record, analysis }, scanMode);
   const theme = resolveSlideTheme(record, analysis, scanMode);
   const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
+  const protectedBookTokens =
+    scanMode === 'Scan de Livros / Obras'
+      ? collectProtectedBookTokens(analysis)
+      : [];
   const includeBrand = options.includeBrand;
   const isPt = lang === 'pt-BR';
   const isEs = lang === 'es';
@@ -2109,9 +2117,13 @@ export function buildMindMapPdfDocument(
   ): string[] => {
     const clean = stripMindMapEllipses(text);
     if (!clean) return [];
+    const prepared =
+      scanMode === 'Scan de Livros / Obras'
+        ? protectAtomicTokensForPdfWrap(clean, protectedBookTokens)
+        : clean;
     doc.setFont('helvetica', bold ? 'bold' : 'normal');
     doc.setFontSize(fontSize);
-    const raw = doc.splitTextToSize(clean, Math.max(12, maxWidth)) as string[];
+    const raw = doc.splitTextToSize(prepared, Math.max(12, maxWidth)) as string[];
     return cleanWrappedPdfLines(raw);
   };
 

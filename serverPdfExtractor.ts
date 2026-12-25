@@ -7,6 +7,9 @@ export interface BookStructuralPreScanHeading {
 }
 
 export interface BookStructuralPreScan {
+  canonicalTitle?: string;
+  canonicalAuthorOrInstitution?: string;
+  detectedGenreHint?: string;
   totalPdfPages: number;
   detectedParts: BookStructuralPreScanHeading[];
   detectedChapters: BookStructuralPreScanHeading[];
@@ -36,6 +39,7 @@ export interface PdfExtractionResult {
 
 export interface PdfExtractionOptions {
   includeBookPreScan?: boolean;
+  fileName?: string;
 }
 
 const EXTRACTION_TIMEOUT_MS = 4_500;
@@ -120,18 +124,119 @@ function capFormattedTextSafely(text: string): { text: string; wasTruncated: boo
   };
 }
 
+function cleanTitleFromFileName(fileName?: string): string | undefined {
+  if (!fileName) return undefined;
+  const stem = fileName
+    .replace(/\.pdf$/i, '')
+    .replace(/[_]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return stem.length >= 3 ? stem : undefined;
+}
+
+function extractFrontMatterIdentity(
+  cleanedPages: Array<{ pdfPage: number; text: string }>,
+  fileName?: string
+): {
+  canonicalTitle?: string;
+  canonicalAuthorOrInstitution?: string;
+  detectedGenreHint?: string;
+} {
+  const frontPages = cleanedPages.slice(0, 4);
+  const FRONT_SKIP_RE =
+    /^(?:isbn|issn|copyright|©|todos os direitos|all rights reserved|sum[áa]rio|[íi]ndice|contents|agradecimentos|dedicat[óo]ria|ficha catalogr[áa]fica|editora|impresso no|printed in|www\.|http|\d{1,4}$)/i;
+
+  let canonicalTitle: string | undefined;
+  let canonicalAuthorOrInstitution: string | undefined;
+  let detectedGenreHint: string | undefined;
+
+  for (const page of frontPages) {
+    const lines = page.text
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    if (!canonicalTitle && page.pdfPage <= 2) {
+      const titleCandidates = lines.filter(
+        (l) =>
+          l.length >= 4 &&
+          l.length <= 115 &&
+          !FRONT_SKIP_RE.test(l) &&
+          !/^(?:parte|cap[íi]tulo|cap\.?|pr[óo]logo|pref[áa]cio|por\s+|by\s+|autor)/i.test(l)
+      );
+      if (titleCandidates.length > 0) {
+        const first = titleCandidates[0];
+        const second = titleCandidates[1];
+        if (
+          second &&
+          second.length >= 8 &&
+          second.length <= 85 &&
+          !/^(?:por\s+|by\s+|autor|edi[çc][ãa]o|copyright|©)/i.test(second) &&
+          !/^[A-ZÀ-Ý][a-zà-ÿ]+\s+[A-ZÀ-Ý][a-zà-ÿ]+$/.test(second) &&
+          !first.includes(':') &&
+          first.length <= 45
+        ) {
+          canonicalTitle = `${first}: ${second}`;
+        } else {
+          canonicalTitle = first;
+        }
+      }
+    }
+
+    for (const line of lines) {
+      if (!canonicalAuthorOrInstitution) {
+        const explicitAuthor = line.match(
+          /^(?:autor(?:a|ia)?|escrito\s+por|organiza[çc][ãa]o|por|by|author)\s*[:—–-]?\s+([A-ZÀ-Ý][A-Za-zÀ-ÿ.'\- ]{3,65})$/i
+        );
+        if (explicitAuthor?.[1] && !/\d{4}|editora|copyright|direitos/i.test(explicitAuthor[1])) {
+          canonicalAuthorOrInstitution = explicitAuthor[1].trim();
+        } else {
+          const copyrightAuthor = line.match(
+            /(?:copyright|©)\s*(?:19|20)\d{2}\s*(?:by|por)?\s*([A-ZÀ-Ý][A-Za-zÀ-ÿ.'\- ]{4,60}?)(?:\.|,|\s+todos\s+os\s+direitos|\s+all\s+rights|$)/i
+          );
+          if (
+            copyrightAuthor?.[1] &&
+            !/editora|press|publishing|ltda|s\.a\.|inc\./i.test(copyrightAuthor[1])
+          ) {
+            canonicalAuthorOrInstitution = copyrightAuthor[1].trim();
+          }
+        }
+      }
+
+      if (!detectedGenreHint) {
+        const genreMatch = line.match(
+          /\b(fic[çc][ãa]o\s+especulativa|fic[çc][ãa]o\s+cient[íi]fica|romance(?:\s+hist[óo]rico|\s+policial|\s+filos[óo]fico)?|ensaio(?:\s+filos[óo]fico|\s+cr[íi]tico)?|biografia|autobiografia|mem[óo]rias|livro\s+t[ée]cnico|manual\s+t[ée]cnico|tratado|distopia|fantasia|contos|cr[ôo]nicas)\b/i
+        );
+        if (genreMatch?.[1]) {
+          const g = genreMatch[1].trim();
+          detectedGenreHint = g.charAt(0).toUpperCase() + g.slice(1).toLowerCase();
+        }
+      }
+    }
+  }
+
+  return {
+    canonicalTitle: canonicalTitle || cleanTitleFromFileName(fileName),
+    ...(canonicalAuthorOrInstitution ? { canonicalAuthorOrInstitution } : {}),
+    ...(detectedGenreHint ? { detectedGenreHint } : {}),
+  };
+}
+
 /**
- * Deterministic structural pre-scan executed EXCLUSIVELY for "Scan de Livros / Obras"
- * BEFORE the AI drafts the summary:
+ * Deterministic canonical index & structural pre-scan executed EXCLUSIVELY for
+ * "Scan de Livros / Obras" BEFORE the AI drafts any text (Stage 1 of the 3-Stage Contract):
+ * - Extracts canonical title, author/institution (when present), and single genre hint
  * - Detects real Parts/Books and Chapters with exact PDF page numbers
  * - Compares printed internal page numbers against PDF page indices (offset detection)
- * - Checks whether the PDF itself is truncated or incomplete at the end (abrupt mid-sentence cut)
+ * - Checks whether the PDF ends abruptly, recording it strictly as an objective integrity note
  */
 function buildBookStructuralPreScan(
   cleanedPages: Array<{ pdfPage: number; text: string }>,
   totalPdfPages: number,
-  wasCharCapped: boolean
+  wasCharCapped: boolean,
+  fileName?: string
 ): BookStructuralPreScan {
+  const frontIdentity = extractFrontMatterIdentity(cleanedPages, fileName);
   const detectedParts: BookStructuralPreScanHeading[] = [];
   const detectedChapters: BookStructuralPreScanHeading[] = [];
   const seenPartKeys = new Set<string>();
@@ -299,11 +404,22 @@ function buildBookStructuralPreScan(
     }
   }
 
-  // 5. Build compact single-source structural brief injected BEFORE the LLM writes the summary
+  // 5. Build compact canonical pre-writing index brief injected BEFORE the LLM writes any text
   const briefLines: string[] = [
-    'RAIO-X ESTRUTURAL PRÉVIO EXTRAÍDO DO PDF (FONTE ÚNICA — RESPEITE RIGOROSAMENTE ANTES DE REDIGIR O RESUMO):',
-    `- Total real de páginas do arquivo PDF: ${totalPdfPages} (${pdfPageRange}).`,
+    'ÍNDICE CANÔNICO PRÉVIO EXTRAÍDO DO PDF (PASSO 1 — FONTE ÚNICA ANTES DA REDAÇÃO):',
   ];
+  if (frontIdentity.canonicalTitle) {
+    briefLines.push(`- Título detectado no exemplar: ${frontIdentity.canonicalTitle}.`);
+  }
+  if (frontIdentity.canonicalAuthorOrInstitution) {
+    briefLines.push(`- Autor / Instituição detectado na folha de rosto/créditos: ${frontIdentity.canonicalAuthorOrInstitution}.`);
+  }
+  if (frontIdentity.detectedGenreHint) {
+    briefLines.push(`- Indício editorial de gênero único (confirme na leitura e use UM ÚNICO rótulo sem concatenar/duplicar): ${frontIdentity.detectedGenreHint}.`);
+  } else {
+    briefLines.push('- Gênero: defina UM ÚNICO rótulo canônico preciso (PROIBIDO concatenar ou duplicar rótulos como "Romance · Ficção · Romance").');
+  }
+  briefLines.push(`- Total real de páginas do arquivo PDF: ${totalPdfPages} (${pdfPageRange}).`);
   if (editionPageRange) {
     briefLines.push(`- Intervalo de numeração interna detectado nas páginas: ${editionPageRange}.`);
   }
@@ -316,7 +432,7 @@ function buildBookStructuralPreScan(
       .map((p) => `${p.label}${p.title ? ` (${p.title})` : ''} [p. ${p.pdfPage} PDF]`)
       .join('; ');
     briefLines.push(
-      `- Partes/seções macro detectadas (${detectedParts.length}${maxPartNumber > 0 ? `, até Parte ${maxPartNumber}` : ''}): ${partsSummary}.`
+      `- Partes/seções macro reais detectadas (${detectedParts.length}${maxPartNumber > 0 ? `, até Parte ${maxPartNumber}` : ''}): ${partsSummary}.`
     );
   }
   if (detectedChapters.length > 0) {
@@ -325,20 +441,27 @@ function buildBookStructuralPreScan(
       .map((c) => `${c.label}${c.title ? `: ${c.title}` : ''} [p. ${c.pdfPage} PDF]`)
       .join('; ');
     briefLines.push(
-      `- Capítulos detectados no corpo (${detectedChapters.length}${maxChapterNumber > 0 ? `, numeração vai até o Cap. ${maxChapterNumber}` : ''}): ${chapSample}${detectedChapters.length > 18 ? ` ... (total ${detectedChapters.length} cabeçalhos até p. ${detectedChapters[detectedChapters.length - 1].pdfPage} PDF)` : ''}.`
+      `- Capítulos reais detectados no corpo (${detectedChapters.length}${maxChapterNumber > 0 ? `, numeração vai até o Cap. ${maxChapterNumber}` : ''}): ${chapSample}${detectedChapters.length > 18 ? ` ... (total ${detectedChapters.length} cabeçalhos até p. ${detectedChapters[detectedChapters.length - 1].pdfPage} PDF)` : ''}.`
     );
   }
   if (appearsTruncatedAtEnd && truncationReason) {
     briefLines.push(
-      `- ALERTA OBRIGATÓRIO DE TRUNCAMENTO / INCOMPLETUDE: ${truncationReason} Registre este alerta explicitamente em "bookProfile.truncationOrIncompletenessAlert" e NÃO invente desfecho ausente no arquivo.`
+      `- STATUS DE TRUNCAMENTO FINAL (NOTA OBJETIVA DE INTEGRIDADE): ${truncationReason} Registre este corte APENAS como nota objetiva de integridade em "bookProfile.truncationOrIncompletenessAlert" sem rebaixar a profundidade da análise do conteúdo presente e sem inventar desfecho ausente.`
     );
   } else {
     briefLines.push(
-      '- Integridade do final do PDF: nenhuma interrupção abrupta evidente detectada na página final; caso identifique corte textual ou capítulo incompleto na leitura, sinalize explicitamente em "bookProfile.truncationOrIncompletenessAlert".'
+      '- Integridade do final do PDF: nenhuma interrupção abrupta evidente detectada na página final; caso identifique corte textual real na leitura, registre apenas como nota objetiva de integridade em "bookProfile.truncationOrIncompletenessAlert".'
     );
   }
 
   return {
+    ...(frontIdentity.canonicalTitle ? { canonicalTitle: frontIdentity.canonicalTitle } : {}),
+    ...(frontIdentity.canonicalAuthorOrInstitution
+      ? { canonicalAuthorOrInstitution: frontIdentity.canonicalAuthorOrInstitution }
+      : {}),
+    ...(frontIdentity.detectedGenreHint
+      ? { detectedGenreHint: frontIdentity.detectedGenreHint }
+      : {}),
     totalPdfPages,
     detectedParts,
     detectedChapters,
@@ -431,7 +554,12 @@ export async function extractPdfTextLocally(
 
     const capped = capFormattedTextSafely(joined);
     const bookPreScan = options.includeBookPreScan
-      ? buildBookStructuralPreScan(cleanedPages, totalPages, capped.wasTruncated)
+      ? buildBookStructuralPreScan(
+          cleanedPages,
+          totalPages,
+          capped.wasTruncated,
+          options.fileName
+        )
       : undefined;
 
     return {

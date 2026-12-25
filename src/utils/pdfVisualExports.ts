@@ -19,10 +19,14 @@ import {
 } from './pdfI18n';
 import {
   cleanWrappedPdfLines,
+  protectAtomicTokensForPdfWrap,
   sanitizeNormativeAnalysis,
   sanitizePdfExportText,
 } from './textSanitizer';
-import { refineBookWorkAnalysis } from './bookWorkProfile';
+import {
+  collectProtectedBookTokens,
+  runBookQualityGate,
+} from './bookValidationGate';
 import {
   clampSentence,
   deriveMindMapData,
@@ -268,12 +272,14 @@ export function buildDashboardPdfDocument(
   const baseAnalysis = sanitizeNormativeAnalysis(record.analysis);
   const analysis =
     scanMode === 'Scan de Livros / Obras'
-      ? refineBookWorkAnalysis(baseAnalysis)
+      ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
       : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
-  const editorial = buildEditorialSummaryViewModel(record, scanMode);
+  const editorial = buildEditorialSummaryViewModel({ ...record, analysis }, scanMode);
   const theme = resolveSlideTheme(record, analysis, scanMode);
+  const protectedBookTokens =
+    editorial.genre === 'book_work' ? collectProtectedBookTokens(analysis) : [];
   const includeBrand = options.includeBrand;
   const isPt = lang === 'pt-BR';
   const isEs = lang === 'es';
@@ -307,9 +313,13 @@ export function buildDashboardPdfDocument(
   ): string[] => {
     const clean = stripEllipsisArtifacts(text);
     if (!clean) return [];
+    const prepared =
+      editorial.genre === 'book_work'
+        ? protectAtomicTokensForPdfWrap(clean, protectedBookTokens)
+        : clean;
     doc.setFont('helvetica', bold ? 'bold' : 'normal');
     doc.setFontSize(fontSize);
-    const raw = doc.splitTextToSize(clean, Math.max(14, maxWidth)) as string[];
+    const raw = doc.splitTextToSize(prepared, Math.max(14, maxWidth)) as string[];
     return cleanWrappedPdfLines(raw);
   };
 
@@ -1264,9 +1274,17 @@ export function buildDashboardPdfDocument(
 
   const riskItems: Array<{ kicker: string; body: string; mitigation: string }> = [];
   editorial.criticalRisks.slice(0, 3).forEach((r) => {
+    const riskBody =
+      editorial.genre === 'book_work' &&
+      r.safestInterpretation &&
+      !r.riskIdentified
+        .toLowerCase()
+        .includes(r.safestInterpretation.toLowerCase().slice(0, 28))
+        ? `${r.riskIdentified.replace(/\.$/, '')} — ${r.safestInterpretation}`
+        : r.riskIdentified;
     riskItems.push({
       kicker: r.provision,
-      body: r.riskIdentified,
+      body: riskBody,
       mitigation: r.recommendedAction,
     });
   });
@@ -1519,12 +1537,14 @@ export function buildInfographicPdfDocument(
   const baseAnalysis = sanitizeNormativeAnalysis(record.analysis);
   const analysis =
     scanMode === 'Scan de Livros / Obras'
-      ? refineBookWorkAnalysis(baseAnalysis)
+      ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
       : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
-  const editorial = buildEditorialSummaryViewModel(record, scanMode);
+  const editorial = buildEditorialSummaryViewModel({ ...record, analysis }, scanMode);
   const theme = resolveSlideTheme(record, analysis, scanMode);
+  const protectedBookTokens =
+    editorial.genre === 'book_work' ? collectProtectedBookTokens(analysis) : [];
   const includeBrand = options.includeBrand;
   const isPt = lang === 'pt-BR';
   const isEs = lang === 'es';
@@ -1596,9 +1616,13 @@ export function buildInfographicPdfDocument(
   ): string[] => {
     const clean = stripEllipsisArtifacts(text);
     if (!clean) return [];
+    const prepared =
+      editorial.genre === 'book_work'
+        ? protectAtomicTokensForPdfWrap(clean, protectedBookTokens)
+        : clean;
     doc.setFont('helvetica', bold ? 'bold' : 'normal');
     doc.setFontSize(fontSize);
-    const raw = doc.splitTextToSize(clean, Math.max(12, maxWidth)) as string[];
+    const raw = doc.splitTextToSize(prepared, Math.max(12, maxWidth)) as string[];
     return cleanWrappedPdfLines(raw);
   };
 
@@ -2290,10 +2314,22 @@ export function buildInfographicPdfDocument(
     if (cards.length < 3 && editorial.determinations.length > 0) {
       cards.push({
         title: editorial.strings.sec2Title,
-        items: editorial.determinations.slice(0, 3).map((d) => ({
-          text: ensureEndsCleanly(stripNonNormativeTags(d.determination)),
-          ref: isUsefulRef(d.provision) ? stripEllipsisArtifacts(d.provision) : '',
-        })),
+        items: editorial.determinations.slice(0, 3).map((d) => {
+          const core = stripNonNormativeTags(d.determination).replace(/\.$/, '');
+          const tensionOrEffect =
+            editorial.genre === 'book_work'
+              ? stripNonNormativeTags(d.tensionShift || d.practicalImpact || '').replace(/\.$/, '')
+              : '';
+          const combined =
+            tensionOrEffect &&
+            !core.toLowerCase().includes(tensionOrEffect.toLowerCase().slice(0, 24))
+              ? `${core} — ${tensionOrEffect}`
+              : core;
+          return {
+            text: ensureEndsCleanly(combined),
+            ref: isUsefulRef(d.provision) ? stripEllipsisArtifacts(d.provision) : '',
+          };
+        }),
       });
     }
     if (cards.length < 3 && editorial.routineChanges.length > 0) {
@@ -2718,7 +2754,16 @@ export function buildInfographicPdfDocument(
   const seenLeft = new Set<string>();
 
   editorial.priorities.slice(0, 4).forEach((p) => {
-    const cleanBody = ensureEndsCleanly(stripNonNormativeTags(p.whatIsPriority));
+    const baseText = stripNonNormativeTags(p.whatIsPriority).replace(/\.$/, '');
+    const whyText =
+      editorial.genre === 'book_work'
+        ? stripNonNormativeTags(p.whyForProfile || '').replace(/\.$/, '')
+        : '';
+    const mergedText =
+      whyText && !baseText.toLowerCase().includes(whyText.toLowerCase().slice(0, 24))
+        ? `${baseText} — ${whyText}`
+        : baseText;
+    const cleanBody = ensureEndsCleanly(mergedText);
     const key = cleanBody.toLowerCase().slice(0, 48);
     if (!cleanBody || seenLeft.has(key)) return;
     seenLeft.add(key);
@@ -2739,7 +2784,16 @@ export function buildInfographicPdfDocument(
   if (leftItems.length < 3) {
     editorial.determinations.slice(0, 4).forEach((d) => {
       if (leftItems.length >= 4) return;
-      const cleanBody = ensureEndsCleanly(stripNonNormativeTags(d.determination));
+      const baseText = stripNonNormativeTags(d.determination).replace(/\.$/, '');
+      const effectText =
+        editorial.genre === 'book_work'
+          ? stripNonNormativeTags(d.tensionShift || d.practicalImpact || '').replace(/\.$/, '')
+          : '';
+      const mergedText =
+        effectText && !baseText.toLowerCase().includes(effectText.toLowerCase().slice(0, 24))
+          ? `${baseText} — ${effectText}`
+          : baseText;
+      const cleanBody = ensureEndsCleanly(mergedText);
       const key = cleanBody.toLowerCase().slice(0, 48);
       if (!cleanBody || seenLeft.has(key)) return;
       seenLeft.add(key);
@@ -3064,13 +3118,15 @@ export function buildSlidesPdfDocument(
   const baseAnalysis = sanitizeNormativeAnalysis(record.analysis);
   const analysis =
     scanMode === 'Scan de Livros / Obras'
-      ? refineBookWorkAnalysis(baseAnalysis)
+      ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
       : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
-  const editorial = buildEditorialSummaryViewModel(record, scanMode);
+  const editorial = buildEditorialSummaryViewModel({ ...record, analysis }, scanMode);
   const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
   const theme = resolveSlideTheme(record, analysis, scanMode);
+  const protectedBookTokens =
+    editorial.genre === 'book_work' ? collectProtectedBookTokens(analysis) : [];
   const includeBrand = options.includeBrand;
   const isPt = lang === 'pt-BR';
   const isEs = lang === 'es';
@@ -3196,10 +3252,14 @@ export function buildSlidesPdfDocument(
   ): string[] => {
     const clean = stripEllipsisArtifacts(text);
     if (!clean) return [];
+    const prepared =
+      editorial.genre === 'book_work'
+        ? protectAtomicTokensForPdfWrap(clean, protectedBookTokens)
+        : clean;
     doc.setFont(fontFamily, bold ? 'bold' : 'normal');
     doc.setFontSize(fontSize);
-    const raw = doc.splitTextToSize(clean, Math.max(14, maxWidth)) as string[];
-    return raw.map((l) => l.trim()).filter(Boolean);
+    const raw = doc.splitTextToSize(prepared, Math.max(14, maxWidth)) as string[];
+    return cleanWrappedPdfLines(raw);
   };
 
   /**
@@ -4130,14 +4190,36 @@ export function buildSlidesPdfDocument(
 
       // Complete practical implication / application synthesis (never empty when raw data exists)
       const rawFallback = rawDetMap[detIdx];
-      const practiceText =
-        d.whatToDo ||
-        d.practicalImpact ||
-        d.conditionsOrExceptions ||
-        stripEllipsisArtifacts(rawFallback?.whatToDo) ||
-        stripEllipsisArtifacts(rawFallback?.practicalImpact) ||
-        stripEllipsisArtifacts(rawFallback?.conditionsOrExceptions) ||
-        locale.defaultAsIndicated;
+      let practiceText = '';
+      if (editorial.genre === 'book_work') {
+        const parts: string[] = [];
+        for (const cand of [
+          d.tensionShift,
+          d.practicalImpact,
+          d.whatToDo,
+          d.conditionsOrExceptions,
+          stripEllipsisArtifacts(rawFallback?.practicalImpact),
+          stripEllipsisArtifacts(rawFallback?.whatToDo),
+        ]) {
+          const cleanPart = stripEllipsisArtifacts(cand ?? '').replace(/\.$/, '').trim();
+          if (!cleanPart || cleanPart.length < 10) continue;
+          const low = cleanPart.toLowerCase().slice(0, 32);
+          if (parts.some((p) => p.toLowerCase().includes(low))) continue;
+          parts.push(cleanPart);
+          if (parts.length >= 2) break;
+        }
+        practiceText =
+          parts.length > 0 ? `${parts.join(' — ')}.` : locale.defaultAsIndicated;
+      } else {
+        practiceText =
+          d.whatToDo ||
+          d.practicalImpact ||
+          d.conditionsOrExceptions ||
+          stripEllipsisArtifacts(rawFallback?.whatToDo) ||
+          stripEllipsisArtifacts(rawFallback?.practicalImpact) ||
+          stripEllipsisArtifacts(rawFallback?.conditionsOrExceptions) ||
+          locale.defaultAsIndicated;
+      }
       const pracBlock = fitCompleteBox(
         practiceText,
         rightColW4 - 6,

@@ -48,9 +48,9 @@ import {
 } from './src/utils/textSanitizer.ts';
 import {
   detectRawBookPackageFlaws,
-  refineBookWorkAnalysis,
   sanitizeBookWorkProfile,
 } from './src/utils/bookWorkProfile.ts';
+import { runBookQualityGate } from './src/utils/bookValidationGate.ts';
 import {
   getLocalizedScanMode,
   getPdfLocaleBundle,
@@ -1773,8 +1773,10 @@ async function createServer() {
         // Stage 2: Hybrid PDF ingestion — extract clean page-numbered UTF-8 text locally (<500ms)
         // for digital PDFs (eliminating multimodal vision latency), falling back seamlessly to
         // Gemini inlineData (<= 600 KB) or Files API (> 600 KB) for scanned/image-only PDFs.
+        const analyzeStartMs = Date.now();
         const localExtraction = await extractPdfTextLocally(normalizedPdfBuffer, {
           includeBookPreScan: scanMode === 'Scan de Livros / Obras',
+          fileName: file.originalname,
         });
         let documentPart: DocumentContentPart;
         let extractionMode: 'local_text' | 'multimodal_inline' | 'multimodal_files_api';
@@ -1889,7 +1891,7 @@ async function createServer() {
 
         const booksDirectiveNote =
           scanMode === 'Scan de Livros / Obras'
-            ? ` DIRETRIZ DE EXCELÊNCIA EDITORIAL (LIVROS/OBRAS): (1) FONTE ÚNICA PRÉVIA: consolide título, autor/instituição (quando constar), gênero/subgênero, partes/capítulos reais do Raio-X, intervalo de páginas PDF vs. edição ("paginationDivergenceNote") e alerta explícito se o arquivo estiver truncado ou incompleto no final ("truncationOrIncompletenessAlert"). (2) TESE E SÍNTESE EXECUTIVA DE ALTO NÍVEL: abra "centralPremiseOrThesis"/"coreThesis" em 1–2 frases precisas e entregue em "qualifiedSummary" e "narrativeOrArgumentativeArc" um panorama que explique problema central, mecanismo/conflito motor, viradas decisivas e sentido do desfecho (PROIBIDA "sinopse de orelha" rasa). (3) CAUSALIDADE EM 4 DIMENSÕES NA SEÇÃO 2 ("partsAndChapters" e "determinationMap"): cada bloco deve responder (a) o que acontece ("synthesis"), (b) qual tensão ou hipótese muda de patamar ("tensionOrHypothesisShift"), (c) como os personagens/forças se reconfiguram ("relationalShift") e (d) qual consequência empurra o arco seguinte ("nextArcConsequence"), sempre com referências verificáveis. (4) PERSONAGENS/VOZES SEM DUPLICIDADE: consolide cada entidade sob nome canônico único fundindo função narrativa ("roleInWork"), conflito interno ("internalConflict"), evolução ("evolution") e referências verificáveis — PROIBIDO duplicar o mesmo nome entre "mainCharactersOrActors" e "agentResponsibilities". (5) SEÇÃO 5 PREENCHIDA ("structureMethodsAndResources" e "deadlinesAndSystems"): PROIBIDO linhas genéricas ou vazias (como "Publicação da obra literária"); documente dispositivos narrativos/conceituais, marcos temporais internos, artefatos-chave e limitações/ambiguidades reais do texto. (6) DILEMAS E SANITIZAÇÃO: explicite paradoxos centrais e questões em aberto ("openQuestionOrReadingKey") com honestidade intelectual; zero "ΕΙΧΟ", "FJx", "Isc-fejex.com.br", "☐", pipes soltos, jargão jurídico artificial ou reticências.`
+            ? ` CONTRATO OBRIGATÓRIO EM 3 ETAPAS (LIVROS/OBRAS): (PASSO 1 — ÍNDICE CANÔNICO PRÉVIO): consolide título canônico, autor/instituição (quando constar), GÊNERO ÚNICO em "literaryGenre" (PROIBIDO duplicar ou concatenar rótulos como "Ficção · Romance · Ficção"; deixe "subgenre" vazio ou distinto sem concatenar no título/rótulo), partes/capítulos reais do Índice Canônico, intervalo de páginas do PDF ("paginationDivergenceNote") e eventual truncamento final registrado ESTRITAMENTE como nota objetiva de integridade em "truncationOrIncompletenessAlert" sem rebaixar a profundidade da análise. (PASSO 2 — PROFUNDIDADE MÍNIMA POR FORMATO): (a) Resumo Executivo com tese central em 1–2 frases, arco causal completo (causa, conflito, virada, desfecho/lacuna — PROIBIDA "sinopse de orelha" rasa), personagens/atores consolidados por nome canônico sem cortes nem erros de português/OCR (ex.: "guardiã", indicativo "redescobre") e Seção 5 ("structureMethodsAndResources" e "deadlinesAndSystems") preenchida com dispositivos narrativos/conceituais, marcos temporais internos, artefatos-chave e limites reais (PROIBIDO linha genérica única como "Publicação da obra literária"); (b) Mapa Mental ("mindMap.branches"), Infográfico, Dashboard e Slides: cada nó/subtópico DEVE seguir o padrão "<O que ocorre> — <Tensão/efeito ou consequência> (<Referência verificável>)" — PROIBIDO índice telegráfico, títulos soltos ou quadros vazios; preencha "priorities" com 4–5 núcleos prioritários fundamentados (evento + tensão/efeito + referência). (PASSO 3 — GATE DE SANITIZAÇÃO E COERÊNCIA): zero "Isc-fejex.com.br", "FeJEx. Lex Scan", "FJx", "ΕΙΧΟ", "☐", LaTeX residual ("$...$"), reticências ("...") ou contradição entre contagem declarada e capítulos citados.`
             : '';
 
         promptLines.push(
@@ -1916,7 +1918,7 @@ async function createServer() {
 
         const essentialBooksSuffix =
           scanMode === 'Scan de Livros / Obras'
-            ? ' Inclua também "bookProfile" completo (obra, autor/instituição se constar, gênero e subgênero reais, tese/premissa em 1–2 frases precisas, panorama analítico sem sinopse rasa, partes/capítulos com 4 dimensões causais [synthesis, tensionOrHypothesisShift, relationalShift, nextArcConsequence] e página, personagens consolidados por nome canônico com roleInWork + internalConflict + evolution, structureMethodsAndResources preenchido sem linhas genéricas, dilemas com openQuestionOrReadingKey, paginationDivergenceNote e truncationOrIncompletenessAlert se truncado).'
+            ? ' Inclua também "bookProfile" completo (obra, autor/instituição se constar, gênero ÚNICO em literaryGenre sem duplicar/concatenar, tese/premissa em 1–2 frases precisas, panorama analítico com arco causal completo, partes/capítulos com 4 dimensões causais [synthesis, tensionOrHypothesisShift, relationalShift, nextArcConsequence] e página, personagens consolidados por nome canônico sem erros ortográficos, structureMethodsAndResources preenchido sem linhas genéricas, dilemas com openQuestionOrReadingKey, paginationDivergenceNote e truncationOrIncompletenessAlert como nota objetiva de integridade) e garanta que cada item de "mindMap.branches" contenha "<O que ocorre> — <Tensão/efeito> (<Referência verificável>)".'
             : '';
 
         const essentialPromptLines = [
@@ -2398,24 +2400,151 @@ async function createServer() {
             ? detectRawBookPackageFlaws(normalized)
             : undefined;
         const baseSanitized = sanitizeNormativeAnalysis(normalized);
-        const sanitizedAnalysis =
-          scanMode === 'Scan de Livros / Obras'
-            ? refineBookWorkAnalysis(baseSanitized, {
-                wasTruncated:
-                  localExtraction.wasTruncated ||
-                  Boolean(localExtraction.bookPreScan?.appearsTruncatedAtEnd),
-                isProgressivePartial,
-                rawFlaws: rawBookFlaws,
-                bookPreScan: localExtraction.bookPreScan,
-              })
-            : enforceHonestIqcrAudit(baseSanitized, {
-                wasTruncated: localExtraction.wasTruncated,
-                isProgressivePartial,
+        let sanitizedAnalysis: NormativeAnalysis;
+
+        if (scanMode === 'Scan de Livros / Obras') {
+          // PASSO 3 — Mandatory Validation, Sanitization & Minimum-Depth Gate
+          // Note: pass ONLY char-cap truncation to IQCR so an abrupt PDF ending is
+          // recorded strictly as an objective integrity note without downgrading the analysis.
+          let gateResult = runBookQualityGate(baseSanitized, {
+            wasTruncated: localExtraction.wasTruncated,
+            isProgressivePartial,
+            rawFlaws: rawBookFlaws,
+            bookPreScan: localExtraction.bookPreScan,
+            stripSection8ForDelivery: false,
+          });
+
+          // If severe structural/depth failure persists after deterministic remediation and
+          // time budget permits, run ONE targeted, non-fatal Gemini block-repair pass.
+          if (
+            gateResult.audit.needsLlmRepair &&
+            !isProgressivePartial &&
+            Date.now() - analyzeStartMs < 65_000
+          ) {
+            try {
+              const repairPrompt = [
+                `REPARO CIRÚRGICO DE BLOCOS REPROVADOS PELO GATE DE QUALIDADE (LIVROS/OBRAS).`,
+                `IDIOMA DE SAÍDA: ${languageDirective}`,
+                localExtraction.bookPreScan?.promptBrief ?? '',
+                `FALHAS DETECTADAS A CORRIGIR:\n${gateResult.audit.repairInstructions}`,
+                `DADOS ATUAIS DO PACOTE (CORRIJA APENAS OS BLOCOS REPROVADOS PRESERVANDO FIDELIDADE AO PDF):\n${JSON.stringify({
+                  title: gateResult.analysis.identification.documentAnalyzed,
+                  coreThesis: gateResult.analysis.documentTheme?.coreThesis,
+                  qualifiedSummary: gateResult.analysis.identification.qualifiedSummary,
+                  bookProfile: gateResult.analysis.bookProfile,
+                  mindMap: gateResult.analysis.mindMap,
+                  priorities: gateResult.analysis.priorities,
+                }).slice(0, 14000)}`,
+                `Retorne EXCLUSIVAMENTE JSON válido contendo apenas os campos corrigidos: { "coreThesis": "...", "qualifiedSummary": "...", "bookProfile": { ... }, "mindMap": { "centralTopic": "...", "subtitle": "...", "branches": [...] }, "priorities": [...] }. Cada item de "mindMap.branches" DEVE conter "<O que ocorre> — <Tensão/efeito> (<Referência verificável>)". Gênero único em "bookProfile.literaryGenre" (sem concatenar). Zero LaTeX, zero "☐", zero reticências.`,
+              ]
+                .filter(Boolean)
+                .join('\n\n');
+
+              const repairTimeoutMs = 22_000;
+              let repairTimer: ReturnType<typeof setTimeout> | undefined;
+              const repairResp = await Promise.race([
+                ai.models.generateContent({
+                  model: modelUsed,
+                  contents: [{ role: 'user', parts: [{ text: repairPrompt }] }],
+                  config: {
+                    responseMimeType: 'application/json',
+                    temperature: 0.2,
+                  },
+                }),
+                new Promise<never>((_, reject) => {
+                  repairTimer = setTimeout(
+                    () => reject(new Error('Book gate repair timeout')),
+                    repairTimeoutMs
+                  );
+                }),
+              ]).finally(() => {
+                if (repairTimer) clearTimeout(repairTimer);
               });
 
-        // For Books/Works, keep internal IQCR strictly in server diagnostic logs and
-        // omit Section 8 (legalAudit) from the user-delivered Book/Work document.
-        if (scanMode === 'Scan de Livros / Obras') {
+              const repairRaw = (repairResp.text ?? '').trim();
+              if (repairRaw) {
+                const jsonMatch = repairRaw.match(/\{[\s\S]*\}/);
+                if (jsonMatch) {
+                  const repaired = JSON.parse(jsonMatch[0]) as Partial<{
+                    coreThesis: string;
+                    qualifiedSummary: string;
+                    bookProfile: NormativeAnalysis['bookProfile'];
+                    mindMap: NormativeAnalysis['mindMap'];
+                    priorities: NormativeAnalysis['priorities'];
+                  }>;
+
+                  const merged: NormativeAnalysis = {
+                    ...gateResult.analysis,
+                    identification: {
+                      ...gateResult.analysis.identification,
+                      qualifiedSummary:
+                        repaired.qualifiedSummary?.trim() &&
+                        repaired.qualifiedSummary.trim().length >= 120
+                          ? repaired.qualifiedSummary.trim()
+                          : gateResult.analysis.identification.qualifiedSummary,
+                    },
+                    documentTheme: gateResult.analysis.documentTheme
+                      ? {
+                          ...gateResult.analysis.documentTheme,
+                          coreThesis:
+                            repaired.coreThesis?.trim() &&
+                            repaired.coreThesis.trim().length >= 40
+                              ? repaired.coreThesis.trim()
+                              : gateResult.analysis.documentTheme.coreThesis,
+                        }
+                      : undefined,
+                    bookProfile: repaired.bookProfile
+                      ? sanitizeBookWorkProfile({
+                          ...gateResult.analysis.bookProfile,
+                          ...repaired.bookProfile,
+                        }) ?? gateResult.analysis.bookProfile
+                      : gateResult.analysis.bookProfile,
+                    mindMap:
+                      repaired.mindMap &&
+                      Array.isArray(repaired.mindMap.branches) &&
+                      repaired.mindMap.branches.length >= 2
+                        ? repaired.mindMap
+                        : gateResult.analysis.mindMap,
+                    priorities:
+                      Array.isArray(repaired.priorities) &&
+                      repaired.priorities.length >= 2
+                        ? repaired.priorities
+                        : gateResult.analysis.priorities,
+                  };
+
+                  gateResult = runBookQualityGate(merged, {
+                    wasTruncated: localExtraction.wasTruncated,
+                    isProgressivePartial,
+                    rawFlaws: rawBookFlaws,
+                    bookPreScan: localExtraction.bookPreScan,
+                    stripSection8ForDelivery: false,
+                  });
+                  console.log('[LexScan][BookWork][QualityGateRepairApplied]', {
+                    fileName: file.originalname,
+                    passedAfterRepair: gateResult.audit.passed,
+                    remainingIssues: gateResult.audit.issues.map((i) => i.code),
+                  });
+                }
+              }
+            } catch (repairErr) {
+              console.warn('[LexScan][BookWork][QualityGateRepairSkipped]', {
+                fileName: file.originalname,
+                reason: extractCleanErrorMessage(repairErr),
+              });
+            }
+          }
+
+          sanitizedAnalysis = gateResult.analysis;
+
+          console.log('[LexScan][BookWork][QualityGate]', {
+            fileName: file.originalname,
+            passed: gateResult.audit.passed,
+            issueCount: gateResult.audit.issues.length,
+            issueCodes: gateResult.audit.issues.map((i) => i.code),
+          });
+
+          // For Books/Works, keep internal IQCR strictly in server diagnostic logs and
+          // omit Section 8 (legalAudit) from the user-delivered Book/Work document.
           if (sanitizedAnalysis.legalAudit?.fidelityValidationSummary) {
             console.log('[LexScan][BookWork][InternalIQCR]', {
               fileName: file.originalname,
@@ -2425,6 +2554,11 @@ async function createServer() {
             });
           }
           delete sanitizedAnalysis.legalAudit;
+        } else {
+          sanitizedAnalysis = enforceHonestIqcrAudit(baseSanitized, {
+            wasTruncated: localExtraction.wasTruncated,
+            isProgressivePartial,
+          });
         }
 
         sanitizedAnalysis.whatsappMessage = ensureWhatsAppCompleteness(

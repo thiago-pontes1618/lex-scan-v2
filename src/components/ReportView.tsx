@@ -39,7 +39,7 @@ import {
   sanitizeNormativeAnalysis,
   sanitizeWhatsAppText,
 } from '../utils/textSanitizer';
-import { refineBookWorkAnalysis } from '../utils/bookWorkProfile';
+import { runBookQualityGate } from '../utils/bookValidationGate';
 import {
   deriveMindMapData,
   exportAnalysisToPdf,
@@ -91,7 +91,7 @@ export function ReportView({
     try {
       const base = sanitizeNormativeAnalysis(record?.analysis);
       return scanMode === 'Scan de Livros / Obras'
-        ? refineBookWorkAnalysis(base)
+        ? runBookQualityGate(base, { stripSection8ForDelivery: true }).analysis
         : base;
     } catch (err) {
       console.error('[Lex Scan][report_view_sanitize_fallback]', err);
@@ -711,12 +711,7 @@ export function ReportView({
                     <strong className="font-semibold text-[var(--ink-primary)]">
                       Gênero:
                     </strong>{' '}
-                    {analysis.bookProfile.subgenre &&
-                    !analysis.bookProfile.literaryGenre
-                      .toLowerCase()
-                      .includes(analysis.bookProfile.subgenre.toLowerCase())
-                      ? `${analysis.bookProfile.literaryGenre} · ${analysis.bookProfile.subgenre}`
-                      : analysis.bookProfile.literaryGenre}
+                    {analysis.bookProfile.literaryGenre}
                   </span>
                 )}
                 {(analysis.bookProfile.structuralMeta?.unifiedScopeLabel ||
@@ -734,7 +729,7 @@ export function ReportView({
               {analysis.bookProfile.truncationOrIncompletenessAlert && (
                 <div className="rounded-lg border border-[var(--notice-warn-border)] bg-[var(--notice-warn-bg)] px-3 py-2 text-xs leading-relaxed text-[var(--notice-warn-ink)]">
                   <strong className="font-semibold">
-                    Alerta de integridade / truncamento do arquivo:
+                    Nota objetiva de integridade do arquivo:
                   </strong>{' '}
                   {analysis.bookProfile.truncationOrIncompletenessAlert}
                 </div>

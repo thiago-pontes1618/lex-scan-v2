@@ -34,7 +34,7 @@ import {
   sanitizeNormativeAnalysis,
   sanitizePdfExportText,
 } from './textSanitizer';
-import { refineBookWorkAnalysis } from './bookWorkProfile';
+import { runBookQualityGate } from './bookValidationGate';
 import {
   buildCleanExportFilename,
   DEFAULT_EXPORT_OPTIONS,
@@ -921,11 +921,11 @@ export function buildAnalysisDocxDocument(
   const baseAnalysis = sanitizeNormativeAnalysis(record.analysis);
   const analysis =
     scanMode === 'Scan de Livros / Obras'
-      ? refineBookWorkAnalysis(baseAnalysis)
+      ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
       : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const labels = getPdfLocaleBundle(lang, scanMode);
-  const editorial = buildEditorialSummaryViewModel(record, scanMode);
+  const editorial = buildEditorialSummaryViewModel({ ...record, analysis }, scanMode);
   const isNormativeGenre = editorial.isNormativeGenre;
   const mindMap = deriveMindMapData({ ...record, scanMode, analysis });
   const includeBrand = options.includeBrand;

@@ -42,7 +42,7 @@ import {
   buildCleanRunningHeaderTitle,
   buildEditorialSummaryViewModel,
 } from './summaryEditorial';
-import { refineBookWorkAnalysis } from './bookWorkProfile';
+import { runBookQualityGate } from './bookValidationGate';
 
 const SLIDE_W = 10; // 16:9 widescreen width in inches
 const SLIDE_H = 5.625; // 16:9 widescreen height in inches
@@ -237,7 +237,7 @@ export function buildAnalysisPptxPresentation(
   const sanitizedBase = sanitizeNormativeAnalysis(record.analysis);
   const analysis =
     scanMode === 'Scan de Livros / Obras'
-      ? refineBookWorkAnalysis(sanitizedBase)
+      ? runBookQualityGate(sanitizedBase, { stripSection8ForDelivery: true }).analysis
       : sanitizedBase;
   const effectiveRecord: SavedAnalysisRecord = {
     ...record,

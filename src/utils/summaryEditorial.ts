@@ -28,10 +28,10 @@ import {
   mergeBookEntityReferences,
   normalizeBookEntityKey,
   pickCanonicalEntityName,
-  refineBookWorkAnalysis,
   resolveCanonicalEntityMatch,
   splitBookEntityNameAndRole,
 } from './bookWorkProfile';
+import { runBookQualityGate } from './bookValidationGate';
 
 /**
  * Standardized institutional brand signature for the Qualified Executive Summary
@@ -1648,7 +1648,7 @@ export function buildEditorialSummaryViewModel(
   const genre = detectSummaryDocumentGenre(record, baseAnalysis, scanMode);
   const analysis =
     genre === 'book_work' || scanMode === 'Scan de Livros / Obras'
-      ? refineBookWorkAnalysis(baseAnalysis)
+      ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
       : baseAnalysis;
   const bookEnrichment =
     genre === 'book_work' ? buildBookEditorialEnrichment(analysis, lang) : null;

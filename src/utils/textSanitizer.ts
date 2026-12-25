@@ -128,9 +128,10 @@ function normalizeVisualHomoglyphsAndOcrNoise(raw: string): string {
     // 8. Normalize brand URL capitalization (always lowercase "l"), institutional spacing, and strip residual "FJx"
     .replace(/\b(?:https?:\/\/)?(?:www\.)?[IlL1|]sc-fejex\.com\.br\b/gi, 'lsc-fejex.com.br')
     .replace(
-      /\bFeJEx\s*[·|–—-]\s*Lex\s*Scan\s*[·|–—-]\s*lsc-fejex\.com\.br\b/gi,
+      /\bFeJEx\s*[·.,;|–—-]\s*Lex\s*Scan\s*[·.,;|–—-]\s*lsc-fejex\.com\.br\b/gi,
       'FeJEx · Lex Scan | lsc-fejex.com.br'
     )
+    .replace(/\bFeJEx\s*[.,;]\s*Lex\s*Scan\b/gi, 'FeJEx · Lex Scan')
     .replace(/\bFeJEx\s*[·|–—-]\s*LexScan\b/gi, 'FeJEx · Lex Scan')
     .replace(/\(\s*FJx\s*\)/gi, '')
     .replace(/(?:^|\s)[·|–—-]\s*\bFJx\b/gi, '')

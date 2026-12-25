@@ -449,7 +449,12 @@ export interface RawBookPackageFlaws {
 }
 
 export interface BookStructuralPreScanInput {
+  canonicalTitle?: string;
+  canonicalAuthorOrInstitution?: string;
+  detectedGenreHint?: string;
   totalPdfPages: number;
+  detectedParts?: Array<{ label: string; title?: string; pdfPage: number }>;
+  detectedChapters?: Array<{ label: string; title?: string; pdfPage: number }>;
   maxPartNumber?: number;
   maxChapterNumber?: number;
   editionPageRange?: string;
@@ -683,6 +688,148 @@ export function detectRawBookPackageFlaws(
   return { latexCount, ocrCount, abruptCutCount };
 }
 
+const SUBJUNCTIVE_TRIGGER_BEFORE_REDESCUBRA_RE =
+  /(?:para\s+que|a\s+fim\s+de\s+que|antes\s+que|sem\s+que|at[ée]\s+que|mesmo\s+que|ainda\s+que|embora|caso|talvez|tomara\s+que|espera(?:va|ndo)?\s+que|deseja(?:va|ndo)?\s+que|quer(?:ia|endo)?\s+que|tenta(?:va|ndo)?\s+fazer\s+com\s+que|exige\s+que|permite\s+que|impede\s+que|evita\s+que)\s+[^.!?;:]{0,42}$/i;
+
+/**
+ * Repairs recurring Portuguese OCR/LLM orthographic and inflection errors
+ * observed in Books/Works summaries (e.g., "guardia" -> "guardiã",
+ * "guardiao" -> "guardião", and 3rd-person indicative "redescubra" -> "redescobre")
+ * while preserving genuine subjunctive clauses.
+ */
+export function repairPortugueseBookOrthography(input: string): string {
+  if (!input) return input;
+  let out = input
+    .replace(/\b(guardi)a\b/gi, (match, stem: string) =>
+      match === match.toUpperCase() ? `${stem}Ã` : `${stem}ã`
+    )
+    .replace(/\b(guardi)as\b/gi, (match, stem: string) =>
+      match === match.toUpperCase() ? `${stem}ÃS` : `${stem}ãs`
+    )
+    .replace(/\b(guardi)ao\b/gi, (match, stem: string) =>
+      match === match.toUpperCase() ? `${stem}ÃO` : `${stem}ão`
+    )
+    .replace(/\b(guardi)oes\b/gi, (match, stem: string) =>
+      match === match.toUpperCase() ? `${stem}ÕES` : `${stem}ões`
+    );
+
+  // Repair indicative "redescubra" -> "redescobre" when NOT governed by a subjunctive cue
+  out = out.replace(
+    /\bredescubra\b/gi,
+    (match, offset: number, full: string) => {
+      const before = full.slice(Math.max(0, offset - 70), offset);
+      if (SUBJUNCTIVE_TRIGGER_BEFORE_REDESCUBRA_RE.test(before)) {
+        return match;
+      }
+      if (/\b(?:se|que|quando|enquanto)\s*$/i.test(before.trim())) {
+        // Check if "que" is part of a descriptive relative clause (e.g. "personagem que redescubra" -> "redescobre")
+        const beforeQue = before.replace(/\bque\s*$/i, '').trim();
+        if (!/\b(?:para|sem|antes|at[ée]|mesmo|ainda|espera|quer|deseja|pede|exige|busca|tenta|precisa|convida|prop[õo]e|sugere)\s*$/i.test(beforeQue)) {
+          return match[0] === 'R' ? 'Redescobre' : 'redescobre';
+        }
+        return match;
+      }
+      if (
+        /(?:\b(?:ele|ela|humanidade|sociedade|protagonista|narrador|narradora|personagem|obra|livro|narrativa|hist[óo]ria|texto|autor|autora|leitor|leitora|[A-ZÀ-Ý][a-zà-ÿ]{2,})|\be|,)\s+$/i.test(
+          before
+        )
+      ) {
+        return match[0] === 'R' ? 'Redescobre' : 'redescobre';
+      }
+      return match;
+    }
+  );
+
+  return out;
+}
+
+/**
+ * Collapses duplicated or multi-concatenated Books/Works genre labels into ONE
+ * single clean canonical genre label (e.g., "Ficção especulativa · Romance · Ficção especulativa"
+ * -> "Ficção especulativa"). Strictly prevents label duplication/concatenation.
+ */
+export function normalizeSingleBookGenre(
+  rawGenre?: string | null,
+  fallbackGenre = 'Livro / Obra'
+): string {
+  const cleaned = sanitizeNormativeText(String(rawGenre ?? ''), {
+    stripMarkdown: true,
+  })
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned || UNVERIFIABLE_BOOK_REF_REGEX.test(cleaned)) {
+    return fallbackGenre;
+  }
+
+  // Split concatenated multi-genre chains ("A · B / C | D") and pick ONE canonical label
+  const segments = cleaned
+    .split(/\s*(?:·|\/|\||;|—|–|\s+-\s+|\s+\+\s+)\s*/)
+    .map((seg) => seg.replace(/^[,;:\-–—]+|[,;:\-–—]+$/g, '').trim())
+    .filter((seg) => seg.length >= 3 && !UNVERIFIABLE_BOOK_REF_REGEX.test(seg));
+
+  if (segments.length === 0) return fallbackGenre;
+
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const seg of segments) {
+    const key = seg
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!key || seen.has(key)) continue;
+    // Skip near-duplicate containment (e.g. "Ficção" when "Ficção especulativa" already exists)
+    const isDuplicate = Array.from(seen).some(
+      (k) => k.includes(key) || key.includes(k)
+    );
+    if (isDuplicate) {
+      // Keep the more specific label if the new one is strictly longer and descriptive
+      const existingIdx = unique.findIndex((u) => {
+        const uk = u
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9\s]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        return key.includes(uk) && key.length > uk.length && seg.length <= 44;
+      });
+      if (existingIdx !== -1) {
+        unique[existingIdx] = seg;
+        seen.add(key);
+      }
+      continue;
+    }
+    seen.add(key);
+    unique.push(seg);
+  }
+
+  // Prefer the first specific, non-generic genre label (never concatenate multiple genres!)
+  const genericSet = new Set([
+    'livro',
+    'obra',
+    'livro obra',
+    'obra literaria',
+    'book',
+    'libro',
+  ]);
+  const specific = unique.find((u) => {
+    const k = u
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return !genericSet.has(k);
+  });
+
+  const chosen = specific || unique[0] || fallbackGenre;
+  return chosen.length > 52 ? chosen.split(',')[0].trim() || chosen : chosen;
+}
+
 /**
  * Cleans OCR/punctuation noise specific to digitized books (" . 151", "205)",
  * "0 'sim'", dangling ellipsis cuts, broken chapter-page separators) and strips
@@ -722,6 +869,8 @@ export function cleanBookFieldText(
   if (options?.stripNormativePrefix !== false) {
     text = text.replace(NORMATIVE_PREFIX_STRIP_REGEX, '').trim();
   }
+
+  text = repairPortugueseBookOrthography(text);
 
   // Eliminate abrupt mid-sentence ellipsis cuts ("..." or "…") at the end of book fields
   text = text.replace(/(?:\.{3,}|…)\s*$/g, '').trim();
@@ -826,10 +975,12 @@ export function sanitizeBookWorkProfile(
   const authorOrInstitution =
     rawAuthor && !UNVERIFIABLE_BOOK_REF_REGEX.test(rawAuthor) ? rawAuthor : undefined;
 
-  const literaryGenre =
-    cleanBookFieldText(raw.literaryGenre, { stripNormativePrefix: true }) ||
-    fallbacks.defaultGenre;
+  const literaryGenre = normalizeSingleBookGenre(
+    cleanBookFieldText(raw.literaryGenre, { stripNormativePrefix: true }),
+    fallbacks.defaultGenre
+  );
 
+  // Single canonical genre contract: do not duplicate/concatenate subgenre labels into literaryGenre
   const rawSubgenre = cleanBookFieldText(raw.subgenre, {
     stripNormativePrefix: true,
     allowEmpty: true,
@@ -837,8 +988,8 @@ export function sanitizeBookWorkProfile(
   const subgenre =
     rawSubgenre &&
     !UNVERIFIABLE_BOOK_REF_REGEX.test(rawSubgenre) &&
-    rawSubgenre.toLowerCase() !== literaryGenre.toLowerCase()
-      ? rawSubgenre
+    normalizeSingleBookGenre(rawSubgenre, '').toLowerCase() !== literaryGenre.toLowerCase()
+      ? normalizeSingleBookGenre(rawSubgenre, '')
       : undefined;
 
   const centralPremiseOrThesis = cleanBookFieldText(raw.centralPremiseOrThesis, {
@@ -1479,9 +1630,37 @@ function reconcileBookStructuralMetadata(
       }
     : undefined;
 
+  const resolvedWorkTitle =
+    cleanBookFieldText(analysis.bookProfile?.workTitle, { stripNormativePrefix: true }) ||
+    cleanBookFieldText(bookPreScan?.canonicalTitle, { stripNormativePrefix: true }) ||
+    cleanBookFieldText(analysis.identification.documentAnalyzed, {
+      stripNormativePrefix: true,
+    });
+
+  const resolvedAuthor =
+    cleanBookFieldText(analysis.bookProfile?.authorOrInstitution, {
+      stripNormativePrefix: true,
+      allowEmpty: true,
+    }) ||
+    cleanBookFieldText(bookPreScan?.canonicalAuthorOrInstitution, {
+      stripNormativePrefix: true,
+      allowEmpty: true,
+    }) ||
+    undefined;
+
+  const resolvedSingleGenre = normalizeSingleBookGenre(
+    analysis.bookProfile?.literaryGenre ||
+      bookPreScan?.detectedGenreHint ||
+      analysis.documentTheme?.documentNature,
+    getBookLocaleFallbacks(lang).defaultGenre
+  );
+
   const reconciledProfile: BookWorkProfile | undefined = analysis.bookProfile
     ? {
         ...analysis.bookProfile,
+        workTitle: resolvedWorkTitle || analysis.bookProfile.workTitle,
+        ...(resolvedAuthor ? { authorOrInstitution: resolvedAuthor } : {}),
+        literaryGenre: resolvedSingleGenre,
         centralPremiseOrThesis: reconcileText(
           analysis.bookProfile.centralPremiseOrThesis ?? ''
         ),
@@ -1544,10 +1723,9 @@ function reconcileBookStructuralMetadata(
         structuralMeta,
       }
     : {
-        workTitle: analysis.identification.documentAnalyzed,
-        literaryGenre:
-          analysis.documentTheme?.documentNature ||
-          getBookLocaleFallbacks(lang).defaultGenre,
+        workTitle: resolvedWorkTitle || analysis.identification.documentAnalyzed,
+        ...(resolvedAuthor ? { authorOrInstitution: resolvedAuthor } : {}),
+        literaryGenre: resolvedSingleGenre,
         centralPremiseOrThesis: analysis.documentTheme?.coreThesis ?? '',
         narrativeOrArgumentativeArc:
           analysis.executiveSummary?.whatEffectivelyChanges ?? '',
@@ -1567,11 +1745,14 @@ function reconcileBookStructuralMetadata(
     ...analysis,
     identification: {
       ...analysis.identification,
+      documentAnalyzed:
+        resolvedWorkTitle || analysis.identification.documentAnalyzed,
       qualifiedSummary: reconcileText(analysis.identification.qualifiedSummary, true),
     },
     documentTheme: analysis.documentTheme
       ? {
           ...analysis.documentTheme,
+          documentNature: resolvedSingleGenre,
           thematicFocus: analysis.documentTheme.thematicFocus
             ? reconcileText(analysis.documentTheme.thematicFocus)
             : analysis.documentTheme.thematicFocus,
@@ -2062,16 +2243,18 @@ export function applyBookWorkIqcrPenalty(
   // Build objective package-level deduction ledger
   const deductions: Array<{ code: string; points: number; label: string }> = [];
 
-  if (isTruncated) {
+  // Only apply truncation deduction when the pipeline itself dropped pages (char-cap/progressive),
+  // NOT when the source PDF merely ends abruptly (recorded as an objective integrity note without downgrading the analysis).
+  if (isTruncated && (context.wasTruncated || context.isProgressivePartial || analysis.processingMeta?.isPartial)) {
     deductions.push({
       code: 'truncation',
-      points: 8,
+      points: 4,
       label:
         lang === 'en'
-          ? '-8 pts (partial reading or extracted text truncation)'
+          ? '-4 pts (partial progressive reading due to file size)'
           : lang === 'es'
-            ? '-8 pts (lectura parcial o truncamiento del texto extraído)'
-            : '-8 pts (leitura parcial ou truncamento do texto extraído)',
+            ? '-4 pts (lectura progresiva parcial por extensión del archivo)'
+            : '-4 pts (leitura parcial progressiva por extensão do arquivo)',
     });
   }
 
@@ -2279,12 +2462,10 @@ export function buildBookEditorialEnrichment(
   const fallbacks = getBookLocaleFallbacks(lang);
   const leadingPanoramaRows: Array<{ label: string; value: string }> = [];
 
-  const combinedGenreLabel =
-    bp.literaryGenre &&
-    bp.subgenre &&
-    !bp.literaryGenre.toLowerCase().includes(bp.subgenre.toLowerCase())
-      ? `${bp.literaryGenre} · ${bp.subgenre}`
-      : bp.literaryGenre || undefined;
+  const singleGenreLabel = normalizeSingleBookGenre(
+    bp.literaryGenre,
+    fallbacks.defaultGenre
+  );
 
   if (bp.authorOrInstitution) {
     leadingPanoramaRows.push({
@@ -2292,10 +2473,10 @@ export function buildBookEditorialEnrichment(
       value: bp.authorOrInstitution,
     });
   }
-  if (combinedGenreLabel) {
+  if (singleGenreLabel) {
     leadingPanoramaRows.push({
       label: fallbacks.labels.genre,
-      value: combinedGenreLabel,
+      value: singleGenreLabel,
     });
   }
   if (bp.structuralMeta?.unifiedScopeLabel) {
@@ -2314,12 +2495,6 @@ export function buildBookEditorialEnrichment(
     leadingPanoramaRows.push({
       label: fallbacks.labels.paginationNote,
       value: bp.paginationDivergenceNote,
-    });
-  }
-  if (bp.truncationOrIncompletenessAlert) {
-    leadingPanoramaRows.push({
-      label: fallbacks.labels.truncationAlert,
-      value: bp.truncationOrIncompletenessAlert,
     });
   }
 
@@ -2570,7 +2745,7 @@ export function buildBookEditorialEnrichment(
   return {
     bookProfile: bp,
     preferredTitle: bp.workTitle || undefined,
-    preferredGenreLabel: combinedGenreLabel,
+    preferredGenreLabel: singleGenreLabel,
     preferredCoreThesis: bp.centralPremiseOrThesis || undefined,
     leadingPanoramaRows,
     extraDeterminations,
