@@ -33,17 +33,21 @@ export function HistoryDrawer({
 
   if (!open) return null;
 
-  const filtered = history.filter((item) => {
+  const filtered = (Array.isArray(history) ? history : []).filter((item) => {
+    if (!item || typeof item !== 'object') return false;
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
-    const modeLabel =
+    const modeLabel = String(
       item.scanMode ??
-      item.analysis.identification.scanMode ??
-      'Scan de Normativas Legais';
+        item.analysis?.identification?.scanMode ??
+        'Scan de Normativas Legais'
+    );
+    const fileName = String(item.fileName ?? '');
+    const docAnalyzed = String(item.analysis?.identification?.documentAnalyzed ?? '');
     return (
-      item.fileName.toLowerCase().includes(q) ||
+      fileName.toLowerCase().includes(q) ||
       modeLabel.toLowerCase().includes(q) ||
-      item.analysis.identification.documentAnalyzed.toLowerCase().includes(q)
+      docAnalyzed.toLowerCase().includes(q)
     );
   });
 
@@ -123,14 +127,14 @@ export function HistoryDrawer({
                 const isActive = item.id === activeRecordId;
                 const modeLabel =
                   item.scanMode ??
-                  item.analysis.identification.scanMode ??
+                  item.analysis?.identification?.scanMode ??
                   'Scan de Normativas Legais';
                 const langShort =
                   OUTPUT_LANGUAGES.find(
                     (l) =>
                       l.id ===
                       (item.outputLanguage ??
-                        item.analysis.identification.outputLanguage)
+                        item.analysis?.identification?.outputLanguage)
                   )?.shortLabel ?? 'Português';
                 return (
                   <li key={item.id} className="group relative">
@@ -158,9 +162,11 @@ export function HistoryDrawer({
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-xs font-medium text-[var(--ink-primary)]">
                             {sanitizeNormativeText(
-                              item.analysis.identification.documentAnalyzed,
+                              item.analysis?.identification?.documentAnalyzed ?? '',
                               { stripMarkdown: true }
-                            ) || item.fileName}
+                            ) ||
+                              item.fileName ||
+                              'Documento analisado'}
                           </p>
                           <p className="mt-1 truncate text-[11px] text-[var(--ink-muted)] tabular-nums">
                             {modeLabel} · {langShort} · {formatDateTimeBr(item.analyzedAt).split(',')[0]}

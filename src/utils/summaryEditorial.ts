@@ -312,9 +312,9 @@ export function detectSummaryDocumentGenre(
   );
   const secondarySignal = normalizeForMatch(
     [
-      analysis.identification.documentAnalyzed ?? '',
-      analysis.documentTheme?.thematicFocus ?? '',
-      record.fileName.replace(/\.pdf$/i, ''),
+      analysis?.identification?.documentAnalyzed ?? '',
+      analysis?.documentTheme?.thematicFocus ?? '',
+      String(record?.fileName ?? '').replace(/\.pdf$/i, ''),
     ].join(' | ')
   );
 
@@ -1344,18 +1344,20 @@ export function getSummaryGenreStrings(
   lang: ConcreteLanguage,
   genre: SummaryDocumentGenre
 ): SummaryGenreStrings {
-  if (lang === 'pt-BR') return PT_BR_STRINGS[genre];
-  if (lang === 'en') return EN_STRINGS[genre];
+  const safeGenre: SummaryDocumentGenre =
+    genre in PT_BR_STRINGS ? genre : 'normative_legal';
+  if (lang === 'pt-BR') return PT_BR_STRINGS[safeGenre];
+  if (lang === 'en') return EN_STRINGS[safeGenre];
   if (lang === 'es') {
-    return { ...PT_BR_STRINGS[genre], ...ES_OVERRIDES[genre] };
+    return { ...PT_BR_STRINGS[safeGenre], ...ES_OVERRIDES[safeGenre] };
   }
   if (lang === 'fr') {
-    return { ...EN_STRINGS[genre], ...FR_OVERRIDES[genre] };
+    return { ...EN_STRINGS[safeGenre], ...FR_OVERRIDES[safeGenre] };
   }
   if (lang === 'de') {
-    return { ...EN_STRINGS[genre], ...DE_OVERRIDES[genre] };
+    return { ...EN_STRINGS[safeGenre], ...DE_OVERRIDES[safeGenre] };
   }
-  return { ...EN_STRINGS[genre], ...IT_OVERRIDES[genre] };
+  return { ...EN_STRINGS[safeGenre], ...IT_OVERRIDES[safeGenre] };
 }
 
 // ---------------------------------------------------------------------------
@@ -1643,8 +1645,9 @@ export function buildEditorialSummaryViewModel(
 
   const documentTitle = cleanCompleteProse(
     bookEnrichment?.preferredTitle ||
-      analysis.identification.documentAnalyzed ||
-      record.fileName
+      analysis.identification?.documentAnalyzed ||
+      record?.fileName ||
+      'Documento analisado'
   );
   const runningHeaderTitle = buildCleanRunningHeaderTitle(documentTitle, 74);
 
@@ -1661,7 +1664,7 @@ export function buildEditorialSummaryViewModel(
     bookEnrichment?.preferredCoreThesis || analysis.documentTheme?.coreThesis
   );
   const qualifiedSummary = stripDuplicateOpeningThesis(
-    analysis.identification.qualifiedSummary,
+    analysis.identification?.qualifiedSummary ?? '',
     coreThesis
   );
 

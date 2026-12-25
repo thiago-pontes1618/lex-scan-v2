@@ -489,79 +489,88 @@ function getBookLocaleFallbacks(lang: ConcreteLanguage) {
 }
 
 function collectAllBookStrings(analysis: NormativeAnalysis): string[] {
-  const bp = analysis.bookProfile;
+  const bp = analysis?.bookProfile;
+  const safeArr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
   return [
-    analysis.identification.documentAnalyzed ?? '',
-    analysis.identification.qualifiedSummary ?? '',
-    analysis.documentTheme?.domainArea ?? '',
-    analysis.documentTheme?.documentNature ?? '',
-    analysis.documentTheme?.coreThesis ?? '',
-    analysis.documentTheme?.applicationSynthesis ?? '',
-    ...(analysis.documentTheme?.verifiedMetrics ?? []).flatMap((m) => [
-      m.label,
-      m.value,
-      m.reference,
-    ]),
+    analysis?.identification?.documentAnalyzed ?? '',
+    analysis?.identification?.qualifiedSummary ?? '',
+    analysis?.documentTheme?.domainArea ?? '',
+    analysis?.documentTheme?.documentNature ?? '',
+    analysis?.documentTheme?.coreThesis ?? '',
+    analysis?.documentTheme?.applicationSynthesis ?? '',
+    ...safeArr<{ label?: string; value?: string; reference?: string }>(
+      analysis?.documentTheme?.verifiedMetrics
+    ).flatMap((m) => (m ? [m.label ?? '', m.value ?? '', m.reference ?? ''] : [])),
     bp?.workTitle ?? '',
     bp?.authorOrInstitution ?? '',
     bp?.literaryGenre ?? '',
     bp?.centralPremiseOrThesis ?? '',
     bp?.narrativeOrArgumentativeArc ?? '',
     bp?.paginationDivergenceNote ?? '',
-    ...(bp?.partsAndChapters ?? []).flatMap((p) => [
-      p.partOrChapter,
-      p.titleOrFocus,
-      p.synthesis,
-      p.relationalShift ?? '',
-      p.nextArcConsequence ?? '',
-      p.pageIndication,
-    ]),
-    ...(bp?.mainCharactersOrActors ?? []).flatMap((c) => [
-      c.name,
-      c.roleInWork,
-      c.reference,
-    ]),
-    ...(bp?.centralDilemmas ?? []).flatMap((d) => [
-      d.dilemma,
-      d.tensionOrConflict,
-      d.reference,
-    ]),
-    analysis.executiveSummary?.normObject ?? '',
-    analysis.executiveSummary?.appliesTo ?? '',
-    analysis.executiveSummary?.purpose ?? '',
-    analysis.executiveSummary?.whatEffectivelyChanges ?? '',
-    analysis.executiveSummary?.mainDeterminations ?? '',
-    analysis.executiveSummary?.schoolDecisionsNeeded ?? '',
-    analysis.executiveSummary?.effectiveDate ?? '',
-    analysis.executiveSummary?.revokedOrAlteredNorms ?? '',
-    ...(analysis.determinationMap ?? []).flatMap((d) => [
-      d.provision,
-      d.determination,
-      d.practicalImpact,
-      d.whatToDo,
-      d.conditionsOrExceptions,
-    ]),
-    ...(analysis.priorities ?? []).flatMap((p) => [
-      p.whatIsPriority,
-      p.whyForProfile,
-      p.documentReference,
-    ]),
-    ...(analysis.agentResponsibilities ?? []).flatMap((a) => [
-      a.agent,
-      a.attributions,
-      a.legalBasis,
-    ]),
-    ...(analysis.criticalRisks ?? []).flatMap((r) => [
-      r.provision,
-      r.riskIdentified,
-      r.safestInterpretation,
-      r.recommendedAction,
-    ]),
-    analysis.mindMap?.centralTopic ?? '',
-    analysis.mindMap?.subtitle ?? '',
-    ...(analysis.mindMap?.branches ?? []).flatMap((b) => [b.title, ...b.items]),
-    analysis.whatsappMessage ?? '',
-  ].filter(Boolean);
+    ...safeArr<BookPartChapterItem>(bp?.partsAndChapters).flatMap((p) =>
+      p
+        ? [
+            p.partOrChapter ?? '',
+            p.titleOrFocus ?? '',
+            p.synthesis ?? '',
+            p.relationalShift ?? '',
+            p.nextArcConsequence ?? '',
+            p.pageIndication ?? '',
+          ]
+        : []
+    ),
+    ...safeArr<BookCharacterOrActorItem>(bp?.mainCharactersOrActors).flatMap((c) =>
+      c ? [c.name ?? '', c.roleInWork ?? '', c.reference ?? ''] : []
+    ),
+    ...safeArr<BookDilemmaItem>(bp?.centralDilemmas).flatMap((d) =>
+      d ? [d.dilemma ?? '', d.tensionOrConflict ?? '', d.reference ?? ''] : []
+    ),
+    analysis?.executiveSummary?.normObject ?? '',
+    analysis?.executiveSummary?.appliesTo ?? '',
+    analysis?.executiveSummary?.purpose ?? '',
+    analysis?.executiveSummary?.whatEffectivelyChanges ?? '',
+    analysis?.executiveSummary?.mainDeterminations ?? '',
+    analysis?.executiveSummary?.schoolDecisionsNeeded ?? '',
+    analysis?.executiveSummary?.effectiveDate ?? '',
+    analysis?.executiveSummary?.revokedOrAlteredNorms ?? '',
+    ...safeArr<LegalDetermination>(analysis?.determinationMap).flatMap((d) =>
+      d
+        ? [
+            d.provision ?? '',
+            d.determination ?? '',
+            d.practicalImpact ?? '',
+            d.whatToDo ?? '',
+            d.conditionsOrExceptions ?? '',
+          ]
+        : []
+    ),
+    ...safeArr<{
+      whatIsPriority?: string;
+      whyForProfile?: string;
+      documentReference?: string;
+    }>(analysis?.priorities).flatMap((p) =>
+      p ? [p.whatIsPriority ?? '', p.whyForProfile ?? '', p.documentReference ?? ''] : []
+    ),
+    ...safeArr<AgentResponsibility>(analysis?.agentResponsibilities).flatMap((a) =>
+      a ? [a.agent ?? '', a.attributions ?? '', a.legalBasis ?? ''] : []
+    ),
+    ...safeArr<CriticalRiskItem>(analysis?.criticalRisks).flatMap((r) =>
+      r
+        ? [
+            r.provision ?? '',
+            r.riskIdentified ?? '',
+            r.safestInterpretation ?? '',
+            r.recommendedAction ?? '',
+          ]
+        : []
+    ),
+    analysis?.mindMap?.centralTopic ?? '',
+    analysis?.mindMap?.subtitle ?? '',
+    ...safeArr<{ title?: string; items?: unknown }>(analysis?.mindMap?.branches).flatMap(
+      (b) => (b ? [b.title ?? '', ...(Array.isArray(b.items) ? b.items.map(String) : [])] : [])
+    ),
+    analysis?.whatsappMessage ?? '',
+  ].filter((s): s is string => typeof s === 'string' && s.length > 0);
 }
 
 /**
@@ -1121,32 +1130,39 @@ function reconcileBookStructuralMetadata(
 
   const reconciledMindMap = analysis.mindMap
     ? {
-        centralTopic: reconcileText(analysis.mindMap.centralTopic),
+        centralTopic: reconcileText(analysis.mindMap.centralTopic ?? ''),
         ...(analysis.mindMap.subtitle
           ? { subtitle: reconcileText(analysis.mindMap.subtitle) }
           : {}),
-        branches: analysis.mindMap.branches.map((b) => ({
-          title: reconcileText(b.title),
-          items: b.items.map((it) => reconcileText(it)),
+        branches: (Array.isArray(analysis.mindMap.branches)
+          ? analysis.mindMap.branches
+          : []
+        ).map((b) => ({
+          title: reconcileText(b?.title ?? ''),
+          items: (Array.isArray(b?.items) ? b.items : []).map((it) =>
+            reconcileText(String(it ?? ''))
+          ),
         })),
       }
     : undefined;
 
   const reconciledExecutive = analysis.executiveSummary
     ? {
-        normObject: reconcileText(analysis.executiveSummary.normObject),
-        appliesTo: reconcileText(analysis.executiveSummary.appliesTo),
-        purpose: reconcileText(analysis.executiveSummary.purpose),
+        normObject: reconcileText(analysis.executiveSummary.normObject ?? ''),
+        appliesTo: reconcileText(analysis.executiveSummary.appliesTo ?? ''),
+        purpose: reconcileText(analysis.executiveSummary.purpose ?? ''),
         whatEffectivelyChanges: reconcileText(
-          analysis.executiveSummary.whatEffectivelyChanges
+          analysis.executiveSummary.whatEffectivelyChanges ?? ''
         ),
-        mainDeterminations: reconcileText(analysis.executiveSummary.mainDeterminations),
+        mainDeterminations: reconcileText(
+          analysis.executiveSummary.mainDeterminations ?? ''
+        ),
         schoolDecisionsNeeded: reconcileText(
-          analysis.executiveSummary.schoolDecisionsNeeded
+          analysis.executiveSummary.schoolDecisionsNeeded ?? ''
         ),
-        effectiveDate: reconcileText(analysis.executiveSummary.effectiveDate),
+        effectiveDate: reconcileText(analysis.executiveSummary.effectiveDate ?? ''),
         revokedOrAlteredNorms: reconcileText(
-          analysis.executiveSummary.revokedOrAlteredNorms
+          analysis.executiveSummary.revokedOrAlteredNorms ?? ''
         ),
       }
     : undefined;
@@ -1155,35 +1171,46 @@ function reconcileBookStructuralMetadata(
     ? {
         ...analysis.bookProfile,
         centralPremiseOrThesis: reconcileText(
-          analysis.bookProfile.centralPremiseOrThesis
+          analysis.bookProfile.centralPremiseOrThesis ?? ''
         ),
         narrativeOrArgumentativeArc: reconcileText(
-          analysis.bookProfile.narrativeOrArgumentativeArc
+          analysis.bookProfile.narrativeOrArgumentativeArc ?? ''
         ),
-        partsAndChapters: analysis.bookProfile.partsAndChapters.map((p) => ({
+        partsAndChapters: (Array.isArray(analysis.bookProfile.partsAndChapters)
+          ? analysis.bookProfile.partsAndChapters
+          : []
+        ).map((p) => ({
           ...p,
-          partOrChapter: reconcileText(p.partOrChapter),
-          titleOrFocus: reconcileText(p.titleOrFocus),
-          synthesis: reconcileText(p.synthesis),
-          ...(p.relationalShift
+          partOrChapter: reconcileText(p?.partOrChapter ?? ''),
+          titleOrFocus: reconcileText(p?.titleOrFocus ?? ''),
+          synthesis: reconcileText(p?.synthesis ?? ''),
+          ...(p?.relationalShift
             ? { relationalShift: reconcileText(p.relationalShift) }
             : {}),
-          ...(p.nextArcConsequence
+          ...(p?.nextArcConsequence
             ? { nextArcConsequence: reconcileText(p.nextArcConsequence) }
             : {}),
-          pageIndication: reconcileText(p.pageIndication),
+          pageIndication: reconcileText(p?.pageIndication ?? ''),
         })),
-        mainCharactersOrActors: analysis.bookProfile.mainCharactersOrActors.map((c) => ({
+        mainCharactersOrActors: (Array.isArray(
+          analysis.bookProfile.mainCharactersOrActors
+        )
+          ? analysis.bookProfile.mainCharactersOrActors
+          : []
+        ).map((c) => ({
           ...c,
-          name: reconcileText(c.name),
-          roleInWork: reconcileText(c.roleInWork),
-          reference: reconcileText(c.reference),
+          name: reconcileText(c?.name ?? ''),
+          roleInWork: reconcileText(c?.roleInWork ?? ''),
+          reference: reconcileText(c?.reference ?? ''),
         })),
-        centralDilemmas: analysis.bookProfile.centralDilemmas.map((d) => ({
+        centralDilemmas: (Array.isArray(analysis.bookProfile.centralDilemmas)
+          ? analysis.bookProfile.centralDilemmas
+          : []
+        ).map((d) => ({
           ...d,
-          dilemma: reconcileText(d.dilemma),
-          tensionOrConflict: reconcileText(d.tensionOrConflict),
-          reference: reconcileText(d.reference),
+          dilemma: reconcileText(d?.dilemma ?? ''),
+          tensionOrConflict: reconcileText(d?.tensionOrConflict ?? ''),
+          reference: reconcileText(d?.reference ?? ''),
         })),
         ...(canonicalPaginationNote
           ? { paginationDivergenceNote: reconcileText(canonicalPaginationNote) }
@@ -1893,44 +1920,48 @@ export function buildBookEditorialEnrichment(
     const partKey = normalizeBookEntityKey(part.partOrChapter);
     const titleKey = normalizeBookEntityKey(part.titleOrFocus);
     return detMapPool.find((d) => {
-      const provKey = normalizeBookEntityKey(d.provision);
-      const respKey = normalizeBookEntityKey(d.responsible);
-      const detKey = normalizeBookEntityKey(d.determination.split(':')[0] || d.determination);
+      if (!d) return false;
+      const detText = String(d.determination ?? '');
+      const provKey = normalizeBookEntityKey(d.provision ?? '');
+      const respKey = normalizeBookEntityKey(d.responsible ?? '');
+      const detKey = normalizeBookEntityKey(detText.split(':')[0] || detText);
       if (partKey && (provKey.includes(partKey) || respKey.includes(partKey))) {
         return true;
       }
       if (titleKey && titleKey.length >= 6 && (detKey.includes(titleKey) || provKey.includes(titleKey))) {
         return true;
       }
-      return bookTokenContainment(part.synthesis, d.determination) >= 0.55;
+      return bookTokenContainment(part.synthesis ?? '', detText) >= 0.55;
     });
   };
 
   const extraDeterminations: LegalDetermination[] = (bp.partsAndChapters ?? []).map(
     (part) => {
       const matchedDet = findMatchingDet(part);
+      const partSynthesis = String(part?.synthesis ?? '');
+      const partTitle = String(part?.titleOrFocus ?? '');
       const baseSynthesis =
-        part.titleOrFocus &&
-        !part.synthesis.toLowerCase().startsWith(part.titleOrFocus.toLowerCase())
-          ? `${part.titleOrFocus}: ${part.synthesis}`
-          : part.synthesis;
+        partTitle &&
+        !partSynthesis.toLowerCase().startsWith(partTitle.toLowerCase())
+          ? `${partTitle}: ${partSynthesis}`
+          : partSynthesis;
       const relationalShift = mergeBookEntityDescriptions(
-        part.relationalShift ?? '',
+        part?.relationalShift ?? '',
         matchedDet?.practicalImpact ?? ''
       );
       const nextArcConsequence = mergeBookEntityDescriptions(
-        part.nextArcConsequence ?? '',
+        part?.nextArcConsequence ?? '',
         matchedDet?.whatToDo ?? ''
       );
       const provisionRef = mergeBookEntityReferences(
-        formatBookTraceableRef(part.pageIndication, part.partOrChapter, lang),
+        formatBookTraceableRef(part?.pageIndication, part?.partOrChapter, lang),
         matchedDet?.provision ?? ''
       );
       return {
         provision: provisionRef,
         determination: baseSynthesis,
         classification: 'Não especificado',
-        responsible: part.partOrChapter,
+        responsible: part?.partOrChapter ?? '',
         practicalImpact: relationalShift,
         whatToDo: nextArcConsequence,
         conditionsOrExceptions: matchedDet?.conditionsOrExceptions ?? '',

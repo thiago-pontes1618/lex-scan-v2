@@ -10,15 +10,18 @@ import {
 import { sanitizeNormativeAnalysis } from './textSanitizer';
 
 export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
   const kb = bytes / 1024;
   if (kb < 1024) return `${kb.toFixed(1)} KB`;
   return `${(kb / 1024).toFixed(2)} MB`;
 }
 
 export function formatDateTimeBr(isoDate: string): string {
+  if (!isoDate) return '';
   try {
     const date = new Date(isoDate);
+    if (Number.isNaN(date.getTime())) return String(isoDate);
     return new Intl.DateTimeFormat('pt-BR', {
       day: '2-digit',
       month: '2-digit',
@@ -27,7 +30,7 @@ export function formatDateTimeBr(isoDate: string): string {
       minute: '2-digit',
     }).format(date);
   } catch {
-    return isoDate;
+    return String(isoDate);
   }
 }
 

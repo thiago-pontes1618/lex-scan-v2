@@ -6,6 +6,7 @@ import { ReportView } from './components/ReportView';
 import { HistoryDrawer } from './components/HistoryDrawer';
 import { FejexLogo } from './components/FejexLogo';
 import { HeaderAnimationSlot } from './components/HeaderAnimationSlot';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import {
   APP_PRODUCT_NAME,
   DEFAULT_SELECTED_FORMATS,
@@ -980,6 +981,11 @@ export default function App() {
         });
 
         const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const rawIdentification =
+          resolvedOutcome.identification &&
+          typeof resolvedOutcome.identification === 'object'
+            ? resolvedOutcome.identification
+            : ({} as Partial<typeof resolvedOutcome.identification>);
         const newRecord: SavedAnalysisRecord = {
           id,
           fileName: file.name,
@@ -992,7 +998,9 @@ export default function App() {
           analysis: {
             ...resolvedOutcome,
             identification: {
-              ...resolvedOutcome.identification,
+              ...rawIdentification,
+              documentAnalyzed: rawIdentification.documentAnalyzed || file.name,
+              qualifiedSummary: rawIdentification.qualifiedSummary ?? '',
               scanMode: mode,
               outputLanguage: lang,
             },
@@ -1204,41 +1212,46 @@ export default function App() {
 
       {/* Main Workspace with Smooth View Transitions */}
       <main className="flex-1 bg-[var(--surface-canvas)] transition-colors duration-200">
-        <div key={activeViewKey} className="lex-view-enter">
-          {isAnalyzing && progressState ? (
-            <AnalysisSkeleton
-              progress={progressState}
-              onCancel={handleCancelAnalysis}
-            />
-          ) : activeRecord ? (
-            <ReportView
-              record={activeRecord}
-              onNewAnalysis={handleNewAnalysis}
-              onRefineWithFocus={selectedFile ? handleRefineWithFocus : undefined}
-            />
-          ) : (
-            <UploadWorkspace
-              selectedFile={selectedFile}
-              onSelectFile={handleSelectFile}
-              onClearErrors={handleClearErrors}
-              scanMode={scanMode}
-              onSelectScanMode={setScanMode}
-              outputLanguage={outputLanguage}
-              onSelectOutputLanguage={setOutputLanguage}
-              selectedFormats={selectedFormats}
-              onToggleFormat={handleToggleFormat}
-              onSelectAllFormats={handleSelectAllFormats}
-              additionalContext={additionalContext}
-              onChangeContext={setAdditionalContext}
-              onSubmit={handleSubmit}
-              onSubmitFastMode={handleSubmitFastMode}
-              onUseEssentialFormats={handleUseEssentialFormats}
-              isLoading={isAnalyzing}
-              errorInfo={errorInfo}
-              resetKey={workspaceResetKey}
-            />
-          )}
-        </div>
+        <ErrorBoundary
+          resetKey={activeViewKey}
+          onPreserveAndBack={handleRefineWithFocus}
+        >
+          <div key={activeViewKey} className="lex-view-enter">
+            {isAnalyzing && progressState ? (
+              <AnalysisSkeleton
+                progress={progressState}
+                onCancel={handleCancelAnalysis}
+              />
+            ) : activeRecord ? (
+              <ReportView
+                record={activeRecord}
+                onNewAnalysis={handleNewAnalysis}
+                onRefineWithFocus={selectedFile ? handleRefineWithFocus : undefined}
+              />
+            ) : (
+              <UploadWorkspace
+                selectedFile={selectedFile}
+                onSelectFile={handleSelectFile}
+                onClearErrors={handleClearErrors}
+                scanMode={scanMode}
+                onSelectScanMode={setScanMode}
+                outputLanguage={outputLanguage}
+                onSelectOutputLanguage={setOutputLanguage}
+                selectedFormats={selectedFormats}
+                onToggleFormat={handleToggleFormat}
+                onSelectAllFormats={handleSelectAllFormats}
+                additionalContext={additionalContext}
+                onChangeContext={setAdditionalContext}
+                onSubmit={handleSubmit}
+                onSubmitFastMode={handleSubmitFastMode}
+                onUseEssentialFormats={handleUseEssentialFormats}
+                isLoading={isAnalyzing}
+                errorInfo={errorInfo}
+                resetKey={workspaceResetKey}
+              />
+            )}
+          </div>
+        </ErrorBoundary>
       </main>
 
       {/* Persistent Reduced Footer with Small FeJEx Logo + Lex Scan + FeJEx Technology, Innovation & Experience */}

@@ -83,28 +83,33 @@ export function ReportView({
   onRefineWithFocus,
 }: ReportViewProps) {
   const scanMode =
-    record.scanMode ??
-    record.analysis.identification.scanMode ??
+    record?.scanMode ??
+    record?.analysis?.identification?.scanMode ??
     'Scan de Normativas Legais';
 
   const analysis = useMemo(() => {
-    const base = sanitizeNormativeAnalysis(record.analysis);
-    return scanMode === 'Scan de Livros / Obras'
-      ? refineBookWorkAnalysis(base)
-      : base;
-  }, [record.analysis, scanMode]);
+    try {
+      const base = sanitizeNormativeAnalysis(record?.analysis);
+      return scanMode === 'Scan de Livros / Obras'
+        ? refineBookWorkAnalysis(base)
+        : base;
+    } catch (err) {
+      console.error('[Lex Scan][report_view_sanitize_fallback]', err);
+      return sanitizeNormativeAnalysis(undefined);
+    }
+  }, [record?.analysis, scanMode]);
 
   const outputLanguage =
-    record.outputLanguage ??
-    analysis.identification.outputLanguage ??
+    record?.outputLanguage ??
+    analysis.identification?.outputLanguage ??
     'pt-BR';
 
   const selectedFormats: DeliverableFormat[] = useMemo(() => {
-    if (Array.isArray(record.selectedFormats) && record.selectedFormats.length > 0) {
+    if (Array.isArray(record?.selectedFormats) && record.selectedFormats.length > 0) {
       return record.selectedFormats;
     }
     return DEFAULT_SELECTED_FORMATS;
-  }, [record.selectedFormats]);
+  }, [record?.selectedFormats]);
 
   const effectiveLang = useMemo(
     () => resolveRecordLanguage({ ...record, outputLanguage, analysis }),
@@ -121,16 +126,26 @@ export function ReportView({
     );
   }, [outputLanguage, effectiveLang]);
 
-  const mindMapPreview = useMemo(
-    () =>
-      deriveMindMapData({
+  const mindMapPreview = useMemo(() => {
+    try {
+      return deriveMindMapData({
         ...record,
         scanMode,
         outputLanguage,
         analysis,
-      }),
-    [record, scanMode, outputLanguage, analysis]
-  );
+      });
+    } catch (err) {
+      console.error('[Lex Scan][mindmap_preview_fallback]', err);
+      return {
+        centralTopic:
+          analysis.identification?.documentAnalyzed ||
+          record?.fileName ||
+          'Documento analisado',
+        subtitle: '',
+        branches: [],
+      };
+    }
+  }, [record, scanMode, outputLanguage, analysis]);
 
   // Brand identification toggle — ACTIVE by default per product specification
   const [includeBrand, setIncludeBrand] = useState(true);
@@ -141,7 +156,7 @@ export function ReportView({
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [copiedWhatsapp, setCopiedWhatsapp] = useState(false);
   const [isEditingWhatsapp, setIsEditingWhatsapp] = useState(false);
-  const [whatsappDraft, setWhatsappDraft] = useState(analysis.whatsappMessage);
+  const [whatsappDraft, setWhatsappDraft] = useState(analysis.whatsappMessage ?? '');
   const [showExtraFormats, setShowExtraFormats] = useState(false);
   const readyDownloadRef = useRef<ExportDeliveryResult | null>(null);
 
@@ -171,19 +186,26 @@ export function ReportView({
   }, []);
 
   useEffect(() => {
-    setWhatsappDraft(analysis.whatsappMessage);
+    setWhatsappDraft(analysis.whatsappMessage ?? '');
     setIsEditingWhatsapp(false);
     setCopiedWhatsapp(false);
     setShowExtraFormats(false);
     setExportError(null);
     replaceReadyDownload(null);
-  }, [record.id, analysis.whatsappMessage]);
+  }, [record?.id, analysis.whatsappMessage]);
 
   const sanitizedWhatsappDraft = useMemo(
-    () => sanitizeWhatsAppText(whatsappDraft),
+    () => sanitizeWhatsAppText(whatsappDraft ?? ''),
     [whatsappDraft]
   );
-  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(sanitizedWhatsappDraft)}`;
+  const whatsappUrl = useMemo(() => {
+    try {
+      return `https://wa.me/?text=${encodeURIComponent(sanitizedWhatsappDraft)}`;
+    } catch {
+      const safeFallback = sanitizedWhatsappDraft.replace(/[\uD800-\uDFFF]/g, '');
+      return `https://wa.me/?text=${encodeURIComponent(safeFallback)}`;
+    }
+  }, [sanitizedWhatsappDraft]);
 
   const normalizedRecord: SavedAnalysisRecord = useMemo(
     () => ({
@@ -315,7 +337,7 @@ export function ReportView({
     {
       id: 'mindmap',
       title: 'Mapa Mental',
-      subtitle: `${mindMapPreview.branches.length} ramos temáticos · Paisagem A4`,
+      subtitle: `${Array.isArray(mindMapPreview?.branches) ? mindMapPreview.branches.length : 0} ramos temáticos · Paisagem A4`,
       description:
         'Visualização hierárquica com tema central, ramos coloridos e subtópicos objetivos para consulta rápida.',
       icon: Network,
@@ -368,7 +390,7 @@ export function ReportView({
     analysis.documentTheme?.domainArea,
     analysis.documentTheme?.documentNature,
   ]
-    .filter((v): v is string => Boolean(v && v.trim()))
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
     .join(' · ');
 
   const renderBrandControlBar = () => (
@@ -668,7 +690,10 @@ export function ReportView({
             <span>{formatFileSize(record.fileSize)}</span>
           </div>
           <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-[var(--ink-primary)]">
-            {analysis.bookProfile?.workTitle || analysis.identification.documentAnalyzed}
+            {analysis.bookProfile?.workTitle ||
+              analysis.identification?.documentAnalyzed ||
+              record?.fileName ||
+              'Documento analisado'}
           </h1>
           {scanMode === 'Scan de Livros / Obras' && analysis.bookProfile && (
             <div className="space-y-2 pt-1">
@@ -690,13 +715,14 @@ export function ReportView({
                   </span>
                 )}
                 {(analysis.bookProfile.structuralMeta?.unifiedScopeLabel ||
-                  analysis.bookProfile.partsAndChapters.length > 0) && (
+                  (Array.isArray(analysis.bookProfile.partsAndChapters) &&
+                    analysis.bookProfile.partsAndChapters.length > 0)) && (
                   <span>
                     <strong className="font-semibold text-[var(--ink-primary)]">
                       Estrutura mapeada:
                     </strong>{' '}
                     {analysis.bookProfile.structuralMeta?.unifiedScopeLabel ||
-                      `${analysis.bookProfile.partsAndChapters.length} partes / capítulos`}
+                      `${analysis.bookProfile.partsAndChapters?.length ?? 0} partes / capítulos`}
                   </span>
                 )}
               </div>

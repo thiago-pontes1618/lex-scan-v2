@@ -69,12 +69,32 @@ const VISUAL_HOMOGLYPH_REGEX = new RegExp(
   'g'
 );
 
+function stripLoneSurrogates(raw: string): string {
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < raw.length ? raw.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += raw[i] + raw[i + 1];
+        i += 1;
+      }
+      // Drop lone high surrogate
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      // Drop lone low surrogate
+    } else {
+      out += raw[i];
+    }
+  }
+  return out;
+}
+
 function normalizeVisualHomoglyphsAndOcrNoise(raw: string): string {
-  return raw
+  return stripLoneSurrogates(raw)
     // 1. Replace Greek/Cyrillic homoglyphs (e.g. "ΕΙΧΟ" -> "EIXO")
     .replace(VISUAL_HOMOGLYPH_REGEX, (ch) => VISUAL_HOMOGLYPH_MAP[ch] ?? ch)
-    // 2. Strip empty / decorative checkboxes & ballot boxes ("☐", "☑", "☒", "□", "[ ]") without function
-    .replace(/[\u2610-\u2612\u25A1\u25A2\u2B1B\u2B1C\uD83D\uDD32\uD83D\uDD33]/g, '')
+    // 2. Strip empty / decorative checkboxes & ballot boxes ("☐", "☑", "☒", "□", "🔲", "🔳", "[ ]") without corrupting emoji surrogate pairs
+    .replace(/(?:[\u2610-\u2612\u25A1\u25A2\u2B1B\u2B1C]|\u{1F532}|\u{1F533})/gu, '')
     .replace(/(^|\n)\s*(?:[•\-–—*]\s*)?\[\s*[xX✓✔]?\s*\]\s+/g, '$1')
     .replace(/\s*\[\s*\]\s+/g, ' ')
     // 3. Repair mid-word OCR hyphenation and broken numbering across line breaks
@@ -569,70 +589,91 @@ export function normalizeChecklistTemporality(value: string): ChecklistTemporali
 const cleanPlain = (val: unknown): string =>
   sanitizeNormativeText(String(val ?? ''), { stripMarkdown: true });
 
-export function sanitizeNormativeAnalysis(
-  analysis: NormativeAnalysis
-): NormativeAnalysis {
-  const sanitizedMindMap = analysis.mindMap
-    ? {
-        centralTopic: cleanPlain(analysis.mindMap.centralTopic),
-        subtitle: analysis.mindMap.subtitle
-          ? cleanPlain(analysis.mindMap.subtitle)
-          : undefined,
-        branches: Array.isArray(analysis.mindMap.branches)
-          ? analysis.mindMap.branches
-              .map((branch) => ({
-                title: cleanPlain(branch.title),
-                items: Array.isArray(branch.items)
-                  ? branch.items.map((item) => cleanPlain(item)).filter(Boolean)
-                  : [],
-              }))
-              .filter((branch) => branch.title && branch.items.length > 0)
-          : [],
-      }
-    : undefined;
+const safeObjectArray = <T,>(arr: unknown): T[] =>
+  Array.isArray(arr)
+    ? arr.filter((item): item is T => Boolean(item && typeof item === 'object'))
+    : [];
 
-  const sanitizedDocumentTheme = analysis.documentTheme
-    ? {
-        domainArea: cleanPlain(analysis.documentTheme.domainArea),
-        documentNature: cleanPlain(analysis.documentTheme.documentNature),
-        contentArchetype: analysis.documentTheme.contentArchetype
-          ? cleanPlain(analysis.documentTheme.contentArchetype)
-          : undefined,
-        thematicFocus: cleanPlain(analysis.documentTheme.thematicFocus),
-        coreThesis: analysis.documentTheme.coreThesis
-          ? cleanPlain(analysis.documentTheme.coreThesis)
-          : undefined,
-        applicationSynthesis: analysis.documentTheme.applicationSynthesis
-          ? sanitizeNormativeText(analysis.documentTheme.applicationSynthesis, {
-              preserveLineBreaks: true,
-              stripMarkdown: true,
-            })
-          : undefined,
-        verifiedMetrics: Array.isArray(analysis.documentTheme.verifiedMetrics)
-          ? analysis.documentTheme.verifiedMetrics
-              .map((m) => ({
-                label: cleanPlain(m.label),
-                value: cleanPlain(m.value),
-                reference: cleanPlain(m.reference),
-              }))
-              .filter((m) => m.label && m.value)
-              .slice(0, 6)
-          : [],
-      }
-    : undefined;
+export function sanitizeNormativeAnalysis(
+  analysis: NormativeAnalysis | null | undefined
+): NormativeAnalysis {
+  const safeId =
+    analysis?.identification && typeof analysis.identification === 'object'
+      ? analysis.identification
+      : {
+          documentAnalyzed: '',
+          scanMode: 'Scan de Normativas Legais' as const,
+          qualifiedSummary: '',
+        };
+
+  const sanitizedMindMap =
+    analysis?.mindMap && typeof analysis.mindMap === 'object'
+      ? {
+          centralTopic: cleanPlain(analysis.mindMap.centralTopic),
+          subtitle: analysis.mindMap.subtitle
+            ? cleanPlain(analysis.mindMap.subtitle)
+            : undefined,
+          branches: safeObjectArray<{ title?: unknown; items?: unknown }>(
+            analysis.mindMap.branches
+          )
+            .map((branch) => ({
+              title: cleanPlain(branch.title),
+              items: Array.isArray(branch.items)
+                ? branch.items
+                    .filter((item) => item !== null && item !== undefined)
+                    .map((item) => cleanPlain(item))
+                    .filter(Boolean)
+                : [],
+            }))
+            .filter((branch) => branch.title && branch.items.length > 0),
+        }
+      : undefined;
+
+  const sanitizedDocumentTheme =
+    analysis?.documentTheme && typeof analysis.documentTheme === 'object'
+      ? {
+          domainArea: cleanPlain(analysis.documentTheme.domainArea),
+          documentNature: cleanPlain(analysis.documentTheme.documentNature),
+          contentArchetype: analysis.documentTheme.contentArchetype
+            ? cleanPlain(analysis.documentTheme.contentArchetype)
+            : undefined,
+          thematicFocus: cleanPlain(analysis.documentTheme.thematicFocus),
+          coreThesis: analysis.documentTheme.coreThesis
+            ? cleanPlain(analysis.documentTheme.coreThesis)
+            : undefined,
+          applicationSynthesis: analysis.documentTheme.applicationSynthesis
+            ? sanitizeNormativeText(String(analysis.documentTheme.applicationSynthesis), {
+                preserveLineBreaks: true,
+                stripMarkdown: true,
+              })
+            : undefined,
+          verifiedMetrics: safeObjectArray<{
+            label?: unknown;
+            value?: unknown;
+            reference?: unknown;
+          }>(analysis.documentTheme.verifiedMetrics)
+            .map((m) => ({
+              label: cleanPlain(m.label),
+              value: cleanPlain(m.value),
+              reference: cleanPlain(m.reference),
+            }))
+            .filter((m) => m.label && m.value)
+            .slice(0, 6),
+        }
+      : undefined;
 
   const sanitized: NormativeAnalysis = {
     isNormative: true,
     identification: {
-      documentAnalyzed: cleanPlain(analysis.identification.documentAnalyzed),
-      scanMode: analysis.identification.scanMode ?? 'Scan de Normativas Legais',
-      outputLanguage: analysis.identification.outputLanguage,
-      detectedLanguage: analysis.identification.detectedLanguage,
-      targetRole: analysis.identification.targetRole,
-      qualifiedSummary: sanitizeNormativeText(
-        analysis.identification.qualifiedSummary,
-        { preserveLineBreaks: true, stripMarkdown: true }
-      ),
+      documentAnalyzed: cleanPlain(safeId.documentAnalyzed),
+      scanMode: safeId.scanMode ?? 'Scan de Normativas Legais',
+      outputLanguage: safeId.outputLanguage,
+      detectedLanguage: safeId.detectedLanguage,
+      targetRole: safeId.targetRole,
+      qualifiedSummary: sanitizeNormativeText(String(safeId.qualifiedSummary ?? ''), {
+        preserveLineBreaks: true,
+        stripMarkdown: true,
+      }),
     },
     documentTheme:
       sanitizedDocumentTheme &&
@@ -645,167 +686,176 @@ export function sanitizeNormativeAnalysis(
         sanitizedDocumentTheme.verifiedMetrics.length > 0)
         ? sanitizedDocumentTheme
         : undefined,
-    bookProfile: analysis.bookProfile
-      ? {
-          workTitle: cleanPlain(analysis.bookProfile.workTitle),
-          ...(analysis.bookProfile.authorOrInstitution
-            ? {
-                authorOrInstitution: cleanPlain(
-                  analysis.bookProfile.authorOrInstitution
-                ),
-              }
-            : {}),
-          literaryGenre: cleanPlain(analysis.bookProfile.literaryGenre),
-          centralPremiseOrThesis: cleanPlain(
-            analysis.bookProfile.centralPremiseOrThesis
-          ),
-          narrativeOrArgumentativeArc: cleanPlain(
-            analysis.bookProfile.narrativeOrArgumentativeArc
-          ),
-          partsAndChapters: Array.isArray(analysis.bookProfile.partsAndChapters)
-            ? analysis.bookProfile.partsAndChapters
-                .map((p) => ({
+    bookProfile:
+      analysis?.bookProfile && typeof analysis.bookProfile === 'object'
+        ? {
+            workTitle: cleanPlain(analysis.bookProfile.workTitle),
+            ...(analysis.bookProfile.authorOrInstitution
+              ? {
+                  authorOrInstitution: cleanPlain(
+                    analysis.bookProfile.authorOrInstitution
+                  ),
+                }
+              : {}),
+            literaryGenre: cleanPlain(analysis.bookProfile.literaryGenre),
+            centralPremiseOrThesis: cleanPlain(
+              analysis.bookProfile.centralPremiseOrThesis
+            ),
+            narrativeOrArgumentativeArc: cleanPlain(
+              analysis.bookProfile.narrativeOrArgumentativeArc
+            ),
+            partsAndChapters: safeObjectArray<{
+              partOrChapter?: unknown;
+              titleOrFocus?: unknown;
+              synthesis?: unknown;
+              relationalShift?: unknown;
+              nextArcConsequence?: unknown;
+              pageIndication?: unknown;
+            }>(analysis.bookProfile.partsAndChapters)
+              .map((p) => {
+                const relationalShift = cleanPlain(p.relationalShift);
+                const nextArcConsequence = cleanPlain(p.nextArcConsequence);
+                return {
                   partOrChapter: cleanPlain(p.partOrChapter),
                   titleOrFocus: cleanPlain(p.titleOrFocus),
                   synthesis: cleanPlain(p.synthesis),
+                  ...(relationalShift ? { relationalShift } : {}),
+                  ...(nextArcConsequence ? { nextArcConsequence } : {}),
                   pageIndication: cleanPlain(p.pageIndication),
-                }))
-                .filter((p) => Boolean(p.partOrChapter && p.synthesis))
-            : [],
-          mainCharactersOrActors: Array.isArray(
-            analysis.bookProfile.mainCharactersOrActors
-          )
-            ? analysis.bookProfile.mainCharactersOrActors
-                .map((c) => ({
-                  name: cleanPlain(c.name),
-                  roleInWork: cleanPlain(c.roleInWork),
-                  reference: cleanPlain(c.reference),
-                }))
-                .filter((c) => Boolean(c.name && c.roleInWork))
-            : [],
-          centralDilemmas: Array.isArray(analysis.bookProfile.centralDilemmas)
-            ? analysis.bookProfile.centralDilemmas
-                .map((d) => ({
-                  dilemma: cleanPlain(d.dilemma),
-                  tensionOrConflict: cleanPlain(d.tensionOrConflict),
-                  reference: cleanPlain(d.reference),
-                }))
-                .filter((d) => Boolean(d.dilemma && d.tensionOrConflict))
-            : [],
-          ...(analysis.bookProfile.paginationDivergenceNote
-            ? {
-                paginationDivergenceNote: cleanPlain(
-                  analysis.bookProfile.paginationDivergenceNote
-                ),
-              }
-            : {}),
-          ...(analysis.bookProfile.structuralMeta
-            ? {
-                structuralMeta: {
-                  ...analysis.bookProfile.structuralMeta,
-                  unifiedScopeLabel: cleanPlain(
-                    analysis.bookProfile.structuralMeta.unifiedScopeLabel
+                };
+              })
+              .filter((p) => Boolean(p.partOrChapter && p.synthesis)),
+            mainCharactersOrActors: safeObjectArray<{
+              name?: unknown;
+              roleInWork?: unknown;
+              reference?: unknown;
+            }>(analysis.bookProfile.mainCharactersOrActors)
+              .map((c) => ({
+                name: cleanPlain(c.name),
+                roleInWork: cleanPlain(c.roleInWork),
+                reference: cleanPlain(c.reference),
+              }))
+              .filter((c) => Boolean(c.name && c.roleInWork)),
+            centralDilemmas: safeObjectArray<{
+              dilemma?: unknown;
+              tensionOrConflict?: unknown;
+              reference?: unknown;
+            }>(analysis.bookProfile.centralDilemmas)
+              .map((d) => ({
+                dilemma: cleanPlain(d.dilemma),
+                tensionOrConflict: cleanPlain(d.tensionOrConflict),
+                reference: cleanPlain(d.reference),
+              }))
+              .filter((d) => Boolean(d.dilemma && d.tensionOrConflict)),
+            ...(analysis.bookProfile.paginationDivergenceNote
+              ? {
+                  paginationDivergenceNote: cleanPlain(
+                    analysis.bookProfile.paginationDivergenceNote
                   ),
-                },
-              }
-            : {}),
-        }
-      : undefined,
+                }
+              : {}),
+            ...(analysis.bookProfile.structuralMeta &&
+            typeof analysis.bookProfile.structuralMeta === 'object'
+              ? {
+                  structuralMeta: {
+                    ...analysis.bookProfile.structuralMeta,
+                    unifiedScopeLabel: cleanPlain(
+                      analysis.bookProfile.structuralMeta.unifiedScopeLabel
+                    ),
+                  },
+                }
+              : {}),
+          }
+        : undefined,
     mindMap:
       sanitizedMindMap &&
       sanitizedMindMap.centralTopic &&
       sanitizedMindMap.branches.length > 0
         ? sanitizedMindMap
         : undefined,
-    executiveSummary: analysis.executiveSummary
-      ? {
-          normObject: cleanPlain(analysis.executiveSummary.normObject),
-          appliesTo: cleanPlain(analysis.executiveSummary.appliesTo),
-          purpose: cleanPlain(analysis.executiveSummary.purpose),
-          whatEffectivelyChanges: cleanPlain(
-            analysis.executiveSummary.whatEffectivelyChanges
-          ),
-          mainDeterminations: cleanPlain(
-            analysis.executiveSummary.mainDeterminations
-          ),
-          schoolDecisionsNeeded: cleanPlain(
-            analysis.executiveSummary.schoolDecisionsNeeded
-          ),
-          effectiveDate: cleanPlain(analysis.executiveSummary.effectiveDate),
-          revokedOrAlteredNorms: cleanPlain(
-            analysis.executiveSummary.revokedOrAlteredNorms
-          ),
-        }
-      : undefined,
-    determinationMap: Array.isArray(analysis.determinationMap)
-      ? analysis.determinationMap.map((item) => ({
+    executiveSummary:
+      analysis?.executiveSummary && typeof analysis.executiveSummary === 'object'
+        ? {
+            normObject: cleanPlain(analysis.executiveSummary.normObject),
+            appliesTo: cleanPlain(analysis.executiveSummary.appliesTo),
+            purpose: cleanPlain(analysis.executiveSummary.purpose),
+            whatEffectivelyChanges: cleanPlain(
+              analysis.executiveSummary.whatEffectivelyChanges
+            ),
+            mainDeterminations: cleanPlain(
+              analysis.executiveSummary.mainDeterminations
+            ),
+            schoolDecisionsNeeded: cleanPlain(
+              analysis.executiveSummary.schoolDecisionsNeeded
+            ),
+            effectiveDate: cleanPlain(analysis.executiveSummary.effectiveDate),
+            revokedOrAlteredNorms: cleanPlain(
+              analysis.executiveSummary.revokedOrAlteredNorms
+            ),
+          }
+        : undefined,
+    determinationMap: Array.isArray(analysis?.determinationMap)
+      ? safeObjectArray<Record<string, unknown>>(analysis.determinationMap).map((item) => ({
           provision: cleanPlain(item.provision),
           determination: cleanPlain(item.determination),
-          classification: normalizeLegalClassification(item.classification),
+          classification: normalizeLegalClassification(String(item.classification ?? '')),
           responsible: cleanPlain(item.responsible),
           practicalImpact: cleanPlain(item.practicalImpact),
           whatToDo: cleanPlain(item.whatToDo),
           conditionsOrExceptions: cleanPlain(item.conditionsOrExceptions),
         }))
       : undefined,
-    agentResponsibilities: Array.isArray(analysis.agentResponsibilities)
-      ? analysis.agentResponsibilities.map((item) => ({
+    agentResponsibilities: Array.isArray(analysis?.agentResponsibilities)
+      ? safeObjectArray<Record<string, unknown>>(analysis.agentResponsibilities).map((item) => ({
           agent: cleanPlain(item.agent),
           attributions: cleanPlain(item.attributions),
           legalBasis: cleanPlain(item.legalBasis),
         }))
       : undefined,
-    deadlinesAndSystems: analysis.deadlinesAndSystems
-      ? {
-          effectiveStart: cleanPlain(analysis.deadlinesAndSystems.effectiveStart),
-          expressDeadlines: Array.isArray(
-            analysis.deadlinesAndSystems.expressDeadlines
-          )
-            ? analysis.deadlinesAndSystems.expressDeadlines.map((d) => ({
-                item: cleanPlain(d.item),
-                deadline: cleanPlain(d.deadline),
-                legalBasis: cleanPlain(d.legalBasis),
-              }))
-            : [],
-          conditionalDeadlines: Array.isArray(
-            analysis.deadlinesAndSystems.conditionalDeadlines
-          )
-            ? analysis.deadlinesAndSystems.conditionalDeadlines.map((d) => ({
-                item: cleanPlain(d.item),
-                conditionOrRegulation: cleanPlain(d.conditionOrRegulation),
-                legalBasis: cleanPlain(d.legalBasis),
-              }))
-            : [],
-          systemsAndPlatforms: Array.isArray(
-            analysis.deadlinesAndSystems.systemsAndPlatforms
-          )
-            ? analysis.deadlinesAndSystems.systemsAndPlatforms.map((s) => ({
-                name: cleanPlain(s.name),
-                usage: cleanPlain(s.usage),
-                legalBasis: cleanPlain(s.legalBasis),
-              }))
-            : [],
-          requiredRecords: Array.isArray(
-            analysis.deadlinesAndSystems.requiredRecords
-          )
-            ? analysis.deadlinesAndSystems.requiredRecords.map((r) => ({
-                document: cleanPlain(r.document),
-                responsible: cleanPlain(r.responsible),
-                legalBasis: cleanPlain(r.legalBasis),
-              }))
-            : [],
-        }
-      : undefined,
-    criticalRisks: Array.isArray(analysis.criticalRisks)
-      ? analysis.criticalRisks.map((r) => ({
+    deadlinesAndSystems:
+      analysis?.deadlinesAndSystems && typeof analysis.deadlinesAndSystems === 'object'
+        ? {
+            effectiveStart: cleanPlain(analysis.deadlinesAndSystems.effectiveStart),
+            expressDeadlines: safeObjectArray<Record<string, unknown>>(
+              analysis.deadlinesAndSystems.expressDeadlines
+            ).map((d) => ({
+              item: cleanPlain(d.item),
+              deadline: cleanPlain(d.deadline),
+              legalBasis: cleanPlain(d.legalBasis),
+            })),
+            conditionalDeadlines: safeObjectArray<Record<string, unknown>>(
+              analysis.deadlinesAndSystems.conditionalDeadlines
+            ).map((d) => ({
+              item: cleanPlain(d.item),
+              conditionOrRegulation: cleanPlain(d.conditionOrRegulation),
+              legalBasis: cleanPlain(d.legalBasis),
+            })),
+            systemsAndPlatforms: safeObjectArray<Record<string, unknown>>(
+              analysis.deadlinesAndSystems.systemsAndPlatforms
+            ).map((s) => ({
+              name: cleanPlain(s.name),
+              usage: cleanPlain(s.usage),
+              legalBasis: cleanPlain(s.legalBasis),
+            })),
+            requiredRecords: safeObjectArray<Record<string, unknown>>(
+              analysis.deadlinesAndSystems.requiredRecords
+            ).map((r) => ({
+              document: cleanPlain(r.document),
+              responsible: cleanPlain(r.responsible),
+              legalBasis: cleanPlain(r.legalBasis),
+            })),
+          }
+        : undefined,
+    criticalRisks: Array.isArray(analysis?.criticalRisks)
+      ? safeObjectArray<Record<string, unknown>>(analysis.criticalRisks).map((r) => ({
           provision: cleanPlain(r.provision),
           riskIdentified: cleanPlain(r.riskIdentified),
           safestInterpretation: cleanPlain(r.safestInterpretation),
           recommendedAction: cleanPlain(r.recommendedAction),
         }))
       : undefined,
-    relatedNormatives: Array.isArray(analysis.relatedNormatives)
-      ? analysis.relatedNormatives.map((n) => ({
+    relatedNormatives: Array.isArray(analysis?.relatedNormatives)
+      ? safeObjectArray<Record<string, unknown>>(analysis.relatedNormatives).map((n) => ({
           normMentioned: cleanPlain(n.normMentioned),
           relationship: cleanPlain(n.relationship),
           whatIsInPdf: cleanPlain(n.whatIsInPdf),
@@ -813,72 +863,78 @@ export function sanitizeNormativeAnalysis(
           legalBasis: cleanPlain(n.legalBasis),
         }))
       : undefined,
-    implementationChecklist: Array.isArray(analysis.implementationChecklist)
-      ? analysis.implementationChecklist.map((c) => ({
+    implementationChecklist: Array.isArray(analysis?.implementationChecklist)
+      ? safeObjectArray<Record<string, unknown>>(analysis.implementationChecklist).map((c) => ({
           action: cleanPlain(c.action),
           responsible: cleanPlain(c.responsible),
           legalBasis: cleanPlain(c.legalBasis),
-          temporality: normalizeChecklistTemporality(c.temporality),
+          temporality: normalizeChecklistTemporality(String(c.temporality ?? '')),
           deadline: cleanPlain(c.deadline),
           complianceEvidence: cleanPlain(c.complianceEvidence),
         }))
       : undefined,
-    legalAudit: analysis.legalAudit
-      ? {
-          jointReadingNotes: cleanPlain(analysis.legalAudit.jointReadingNotes),
-          preferencePossibilityProhibition: cleanPlain(
-            analysis.legalAudit.preferencePossibilityProhibition
-          ),
-          instrumentPurposes: cleanPlain(analysis.legalAudit.instrumentPurposes),
-          classificationControlNotes: cleanPlain(
-            analysis.legalAudit.classificationControlNotes
-          ),
-          fidelityValidationSummary: cleanPlain(
-            analysis.legalAudit.fidelityValidationSummary
-          ),
-        }
-      : undefined,
-    priorities: Array.isArray(analysis.priorities)
-      ? analysis.priorities.map((p) => ({
-          urgency: p.urgency,
-          whatIsPriority: cleanPlain(p.whatIsPriority),
-          whyForProfile: cleanPlain(p.whyForProfile),
-          documentReference: cleanPlain(p.documentReference),
-        }))
-      : [],
+    legalAudit:
+      analysis?.legalAudit && typeof analysis.legalAudit === 'object'
+        ? {
+            jointReadingNotes: cleanPlain(analysis.legalAudit.jointReadingNotes),
+            preferencePossibilityProhibition: cleanPlain(
+              analysis.legalAudit.preferencePossibilityProhibition
+            ),
+            instrumentPurposes: cleanPlain(analysis.legalAudit.instrumentPurposes),
+            classificationControlNotes: cleanPlain(
+              analysis.legalAudit.classificationControlNotes
+            ),
+            fidelityValidationSummary: cleanPlain(
+              analysis.legalAudit.fidelityValidationSummary
+            ),
+          }
+        : undefined,
+    priorities: safeObjectArray<{
+      urgency?: 'Alta' | 'Média' | 'Informativa';
+      whatIsPriority?: unknown;
+      whyForProfile?: unknown;
+      documentReference?: unknown;
+    }>(analysis?.priorities).map((p) => ({
+      urgency:
+        p.urgency === 'Alta' || p.urgency === 'Média' || p.urgency === 'Informativa'
+          ? p.urgency
+          : 'Média',
+      whatIsPriority: cleanPlain(p.whatIsPriority),
+      whyForProfile: cleanPlain(p.whyForProfile),
+      documentReference: cleanPlain(p.documentReference),
+    })),
     practicalGuidance: {
-      routineChanges: Array.isArray(analysis.practicalGuidance?.routineChanges)
-        ? analysis.practicalGuidance.routineChanges.map((item) => ({
-            documentProvision: cleanPlain(item.documentProvision),
-            technicalInterpretation: item.technicalInterpretation
-              ? cleanPlain(item.technicalInterpretation)
-              : undefined,
-            practicalGuidance: cleanPlain(item.practicalGuidance),
-            documentReference: cleanPlain(item.documentReference),
-          }))
-        : [],
-      actionsAndDeadlines: Array.isArray(
-        analysis.practicalGuidance?.actionsAndDeadlines
-      )
-        ? analysis.practicalGuidance.actionsAndDeadlines.map((item) => ({
-            action: cleanPlain(item.action),
-            deadline: cleanPlain(item.deadline),
-            recordRequired: cleanPlain(item.recordRequired),
-            documentReference: cleanPlain(item.documentReference),
-          }))
-        : [],
-      attentionAndGaps: Array.isArray(
-        analysis.practicalGuidance?.attentionAndGaps
-      )
-        ? analysis.practicalGuidance.attentionAndGaps.map((gap) => ({
-            topic: cleanPlain(gap.topic),
-            detail: cleanPlain(gap.detail),
-            isOmissionOrGap: Boolean(gap.isOmissionOrGap),
-            documentReference: cleanPlain(gap.documentReference),
-          }))
-        : [],
+      routineChanges: safeObjectArray<Record<string, unknown>>(
+        analysis?.practicalGuidance?.routineChanges
+      ).map((item) => ({
+        documentProvision: cleanPlain(item.documentProvision),
+        technicalInterpretation: item.technicalInterpretation
+          ? cleanPlain(item.technicalInterpretation)
+          : undefined,
+        practicalGuidance: cleanPlain(item.practicalGuidance),
+        documentReference: cleanPlain(item.documentReference),
+      })),
+      actionsAndDeadlines: safeObjectArray<Record<string, unknown>>(
+        analysis?.practicalGuidance?.actionsAndDeadlines
+      ).map((item) => ({
+        action: cleanPlain(item.action),
+        deadline: cleanPlain(item.deadline),
+        recordRequired: cleanPlain(item.recordRequired),
+        documentReference: cleanPlain(item.documentReference),
+      })),
+      attentionAndGaps: safeObjectArray<Record<string, unknown>>(
+        analysis?.practicalGuidance?.attentionAndGaps
+      ).map((gap) => ({
+        topic: cleanPlain(gap.topic),
+        detail: cleanPlain(gap.detail),
+        isOmissionOrGap: Boolean(gap.isOmissionOrGap),
+        documentReference: cleanPlain(gap.documentReference),
+      })),
     },
-    whatsappMessage: sanitizeWhatsAppText(analysis.whatsappMessage),
+    ...(analysis?.processingMeta && typeof analysis.processingMeta === 'object'
+      ? { processingMeta: analysis.processingMeta }
+      : {}),
+    whatsappMessage: sanitizeWhatsAppText(String(analysis?.whatsappMessage ?? '')),
   };
 
   return enforceHonestIqcrAudit(sanitized);

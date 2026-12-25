@@ -38,18 +38,20 @@ export function resolveEffectiveLanguage(
   detectedLanguage?: ConcreteLanguage
 ): ConcreteLanguage {
   if (outputLanguage && outputLanguage !== 'auto') {
-    return outputLanguage;
+    const normalized = normalizeConcreteLanguage(outputLanguage);
+    if (normalized) return normalized;
   }
-  if (detectedLanguage && VALID_CONCRETE_LANGUAGES.has(detectedLanguage)) {
-    return detectedLanguage;
+  if (detectedLanguage) {
+    const normalized = normalizeConcreteLanguage(detectedLanguage);
+    if (normalized) return normalized;
   }
   return 'pt-BR';
 }
 
 export function resolveRecordLanguage(record: SavedAnalysisRecord): ConcreteLanguage {
   return resolveEffectiveLanguage(
-    record.outputLanguage ?? record.analysis.identification.outputLanguage,
-    record.analysis.identification.detectedLanguage
+    record?.outputLanguage ?? record?.analysis?.identification?.outputLanguage,
+    record?.analysis?.identification?.detectedLanguage
   );
 }
 
@@ -57,23 +59,28 @@ export function formatDateTimeForLocale(
   isoDate: string,
   lang: ConcreteLanguage
 ): string {
-  const date = new Date(isoDate);
-  if (Number.isNaN(date.getTime())) return isoDate;
-  const localeMap: Record<ConcreteLanguage, string> = {
-    'pt-BR': 'pt-BR',
-    en: 'en-US',
-    es: 'es-ES',
-    fr: 'fr-FR',
-    de: 'de-DE',
-    it: 'it-IT',
-  };
-  return new Intl.DateTimeFormat(localeMap[lang], {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
+  if (!isoDate) return '';
+  try {
+    const date = new Date(isoDate);
+    if (Number.isNaN(date.getTime())) return String(isoDate);
+    const localeMap: Record<ConcreteLanguage, string> = {
+      'pt-BR': 'pt-BR',
+      en: 'en-US',
+      es: 'es-ES',
+      fr: 'fr-FR',
+      de: 'de-DE',
+      it: 'it-IT',
+    };
+    return new Intl.DateTimeFormat(localeMap[lang] ?? 'pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date);
+  } catch {
+    return String(isoDate);
+  }
 }
 
 export function getLanguageNativeName(lang: ConcreteLanguage): string {
@@ -85,7 +92,7 @@ export function getLanguageNativeName(lang: ConcreteLanguage): string {
     de: 'Deutsch',
     it: 'Italiano',
   };
-  return names[lang];
+  return names[lang] ?? 'Português';
 }
 
 export function getLocalizedScanMode(
@@ -124,7 +131,7 @@ export function getLocalizedScanMode(
       'Scan de Livros / Obras': 'Scansione Libri / Opere',
     },
   };
-  return map[lang][scanMode];
+  return (map[lang] ?? map['pt-BR'])[scanMode] ?? scanMode;
 }
 
 export function getLocalizedClassification(
