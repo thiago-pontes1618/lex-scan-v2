@@ -288,6 +288,7 @@ export interface ExecutiveSummaryDetails {
 export interface LegalDetermination {
   provision: string;
   determination: string;
+  tensionShift?: string;
   classification: LegalClassification;
   responsible: string;
   practicalImpact: string;
@@ -413,6 +414,7 @@ export interface BookPartChapterItem {
   partOrChapter: string;
   titleOrFocus: string;
   synthesis: string;
+  tensionOrHypothesisShift?: string;
   relationalShift?: string;
   nextArcConsequence?: string;
   pageIndication: string;
@@ -421,13 +423,40 @@ export interface BookPartChapterItem {
 export interface BookCharacterOrActorItem {
   name: string;
   roleInWork: string;
+  internalConflict?: string;
+  evolution?: string;
   reference: string;
 }
 
 export interface BookDilemmaItem {
   dilemma: string;
   tensionOrConflict: string;
+  openQuestionOrReadingKey?: string;
   reference: string;
+}
+
+export interface BookStructureMethodsResources {
+  temporalArchitecture?: string;
+  narrativeOrConceptualDevices: Array<{
+    name: string;
+    usage: string;
+    reference: string;
+  }>;
+  temporalMilestones: Array<{
+    item: string;
+    milestone: string;
+    reference: string;
+  }>;
+  keyArtifacts: Array<{
+    artifact: string;
+    roleOrOwner: string;
+    reference: string;
+  }>;
+  textualLimitationsOrAmbiguities: Array<{
+    item: string;
+    detail: string;
+    reference: string;
+  }>;
 }
 
 export interface BookStructuralMeta {
@@ -437,6 +466,8 @@ export interface BookStructuralMeta {
   editionPageRange?: string;
   pdfPageRange?: string;
   hasPaginationDivergence: boolean;
+  isTruncatedOrIncomplete?: boolean;
+  truncationNote?: string;
   unifiedScopeLabel: string;
 }
 
@@ -444,12 +475,15 @@ export interface BookWorkProfile {
   workTitle: string;
   authorOrInstitution?: string;
   literaryGenre: string;
+  subgenre?: string;
   centralPremiseOrThesis: string;
   narrativeOrArgumentativeArc: string;
   partsAndChapters: BookPartChapterItem[];
   mainCharactersOrActors: BookCharacterOrActorItem[];
   centralDilemmas: BookDilemmaItem[];
+  structureMethodsAndResources?: BookStructureMethodsResources;
   paginationDivergenceNote?: string;
+  truncationOrIncompletenessAlert?: string;
   structuralMeta?: BookStructuralMeta;
 }
 

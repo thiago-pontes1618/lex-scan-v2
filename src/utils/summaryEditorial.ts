@@ -23,6 +23,7 @@ import {
 } from './textSanitizer';
 import {
   buildBookEditorialEnrichment,
+  isGenericBookSection5Line,
   mergeBookEntityDescriptions,
   mergeBookEntityReferences,
   normalizeBookEntityKey,
@@ -77,6 +78,7 @@ export interface SummaryGenreStrings {
   // Field labels adapted to genre
   itemLocationLabel: string;
   itemCoreLabel: string;
+  itemTensionLabel?: string;
   itemAxisLabel: string;
   itemImpactLabel: string;
   itemApplicationLabel: string;
@@ -479,15 +481,16 @@ const PT_BR_STRINGS: Record<SummaryDocumentGenre, SummaryGenreStrings> = {
     sec2PrioritiesSub: 'Eixos de Leitura e Pontos de Virada',
     sec3Title: 'Personagens, Vozes, Conceitos-Chave e Escolas de Pensamento',
     sec4Title: 'Leitura Analítica, Sentidos e Desdobramentos',
-    sec5Title: 'Estrutura, Métodos, Recursos e Etapas da Obra',
+    sec5Title: 'Estrutura, Métodos, Recursos e Limitações da Obra',
     sec6Title: 'Dilemas, Conflitos, Tensões e Obras Referenciadas',
     sec7Title: 'Roteiro de Estudo, Debate e Aplicação da Obra',
     sec8Title: 'Auditoria de Fidelidade Editorial à Obra',
     itemLocationLabel: 'Capítulo/Parte e Página (Fonte/PDF)',
-    itemCoreLabel: 'O que ocorre e tese/virada consolidada',
+    itemCoreLabel: 'O que acontece',
+    itemTensionLabel: 'Tensão ou hipótese que muda de patamar',
     itemAxisLabel: 'Personagem / Voz / Eixo',
     itemImpactLabel: 'Reconfiguração de personagens e forças em jogo',
-    itemApplicationLabel: 'Desdobramento e consequência para o arco seguinte',
+    itemApplicationLabel: 'Consequência que empurra o arco seguinte',
     itemConditionsLabel: 'Dilemas, nuances e tensões',
     priorityHeadingPrefix: 'Destaque',
     priorityPointLabel: 'Eixo prioritário da obra',
@@ -497,16 +500,16 @@ const PT_BR_STRINGS: Record<SummaryDocumentGenre, SummaryGenreStrings> = {
     guidanceReadingLabel: 'Leitura crítica / conceitual',
     guidanceActionLabel: 'Reflexão ou aplicação',
     guidanceRefHeading: 'Localização na obra (Cap./Parte e Página)',
-    sec5TimeframeLabel: 'Progressão narrativa / editorial da obra',
-    sec5DeadlinesHeading: 'Fases, ciclos e marcos internos',
-    sec5ConditionalHeading: 'Condições de leitura e desdobramentos',
-    sec5InstrumentsHeading: 'Conceitos, métodos e estruturas centrais',
-    sec5EvidenceHeading: 'Passagens-chave, registros e exercícios',
-    sec5OwnerLabel: 'Voz / Papel / Leitor',
+    sec5TimeframeLabel: 'Arquitetura temporal e ritmo da obra',
+    sec5DeadlinesHeading: 'Marcos temporais e fases internas',
+    sec5ConditionalHeading: 'Limitações, elipses e ambiguidades reais do texto',
+    sec5InstrumentsHeading: 'Dispositivos narrativos e conceituais',
+    sec5EvidenceHeading: 'Artefatos-chave, registros e objetos estruturantes',
+    sec5OwnerLabel: 'Função / Vínculo',
     sec6RisksSub: 'Dilemas, conflitos centrais, paradoxos e cuidados interpretativos',
     sec6RiskLabel: 'Dilema, conflito ou tensão identificada',
     sec6ReadingLabel: 'Leitura mais fiel ao texto do autor',
-    sec6MitigationLabel: 'Chave de leitura recomendada',
+    sec6MitigationLabel: 'Questão em aberto / Chave de leitura',
     sec6RelatedSub: 'Autores, correntes filosóficas e obras citadas',
     sec6GapsSub: 'Questões em aberto, limites do trecho e notas de paginação',
     externalVerificationBadge: 'Requer consulta à obra citada',
@@ -810,15 +813,16 @@ const EN_STRINGS: Record<SummaryDocumentGenre, SummaryGenreStrings> = {
     sec2PrioritiesSub: 'Key Ideas & Reading Priorities',
     sec3Title: 'Key Concepts, Voices, Roles & Schools of Thought',
     sec4Title: 'Key Learnings & Practical Applications',
-    sec5Title: 'Methods, Frameworks, Tools & Stages Presented',
-    sec6Title: 'Conceptual Cautions, Nuances & Cited Works',
+    sec5Title: 'Structure, Methods, Resources & Textual Limitations',
+    sec6Title: 'Central Dilemmas, Paradoxes & Cited Works',
     sec7Title: 'Practical Study & Application Plan',
     sec8Title: 'Conceptual Fidelity Audit',
     itemLocationLabel: 'Chapter / Section',
-    itemCoreLabel: 'What occurs & thesis/turning point consolidated',
+    itemCoreLabel: 'What happens',
+    itemTensionLabel: 'Tension or hypothesis shifting level',
     itemAxisLabel: 'Axis / Context',
-    itemImpactLabel: 'Shift in characters & forces at play',
-    itemApplicationLabel: 'Consequence & unfolding for the next arc',
+    itemImpactLabel: 'Reconfiguration of characters & forces at play',
+    itemApplicationLabel: 'Consequence driving the next arc',
     itemConditionsLabel: 'Nuances, caveats & boundaries',
     priorityHeadingPrefix: 'Highlight',
     priorityPointLabel: 'Priority idea',
@@ -828,18 +832,18 @@ const EN_STRINGS: Record<SummaryDocumentGenre, SummaryGenreStrings> = {
     guidanceReadingLabel: 'Conceptual reading',
     guidanceActionLabel: 'Practical application',
     guidanceRefHeading: 'Location in the work',
-    sec5TimeframeLabel: 'Temporal context / progression',
-    sec5DeadlinesHeading: 'Proposed stages & cycles',
-    sec5ConditionalHeading: 'Adoption conditions & follow-ups',
-    sec5InstrumentsHeading: 'Frameworks, models & tools presented',
-    sec5EvidenceHeading: 'Exercises, records & deliverables suggested',
-    sec5OwnerLabel: 'Role / Reader',
-    sec6RisksSub: 'Conceptual pitfalls, paradoxes & reading cautions',
-    sec6RiskLabel: 'Pitfall or nuance identified',
+    sec5TimeframeLabel: 'Temporal architecture & pacing',
+    sec5DeadlinesHeading: 'Temporal milestones & internal phases',
+    sec5ConditionalHeading: 'Real textual limitations, ellipses & ambiguities',
+    sec5InstrumentsHeading: 'Narrative & conceptual devices',
+    sec5EvidenceHeading: 'Key artifacts, records & structural objects',
+    sec5OwnerLabel: 'Role / Link',
+    sec6RisksSub: 'Central dilemmas, paradoxes & reading cautions',
+    sec6RiskLabel: 'Dilemma, paradox or tension identified',
     sec6ReadingLabel: "Most faithful reading of the author's intent",
-    sec6MitigationLabel: 'Recommended practical step',
+    sec6MitigationLabel: 'Open question / Reading key',
     sec6RelatedSub: 'Cited authors, theories & works',
-    sec6GapsSub: 'Open points & complementary readings',
+    sec6GapsSub: 'Open points, source completeness & pagination notices',
     externalVerificationBadge: 'Requires checking cited source',
     inDocumentBadge: 'Developed in the work',
     omissionTag: 'Not detailed in the work',
@@ -1084,13 +1088,21 @@ const ES_OVERRIDES: Record<SummaryDocumentGenre, Partial<SummaryGenreStrings>> =
     sec2Title: 'Pilares Conceptuales, Capítulos e Ideas Estructurantes',
     sec3Title: 'Conceptos Clave, Voces, Roles y Escuelas de Pensamiento',
     sec4Title: 'Aprendizajes y Aplicaciones Prácticas',
-    sec5Title: 'Métodos, Marcos, Herramientas y Etapas Presentadas',
-    sec6Title: 'Alertas Conceptuales, Matices y Obras Referenciadas',
+    sec5Title: 'Estructura, Métodos, Recursos y Limitaciones de la Obra',
+    sec6Title: 'Dilemas, Paradojas, Tensiones y Obras Referenciadas',
     sec7Title: 'Plan Práctico de Estudio y Aplicación',
     sec8Title: 'Auditoría de Fidelidad Conceptual a la Obra',
-    itemCoreLabel: 'Qué ocurre y tesis/giro consolidado',
+    itemCoreLabel: 'Qué ocurre',
+    itemTensionLabel: 'Tensión o hipótesis que cambia de nivel',
     itemImpactLabel: 'Reconfiguración de personajes y fuerzas en juego',
-    itemApplicationLabel: 'Desdoblamiento y consecuencia para el arco siguiente',
+    itemApplicationLabel: 'Consecuencia que impulsa el arco siguiente',
+    sec5TimeframeLabel: 'Arquitectura temporal y ritmo de la obra',
+    sec5DeadlinesHeading: 'Hitos temporales y fases internas',
+    sec5ConditionalHeading: 'Limitaciones, elipsis y ambigüedades reales del texto',
+    sec5InstrumentsHeading: 'Dispositivos narrativos y conceptuales',
+    sec5EvidenceHeading: 'Artefactos clave, registros y objetos estructurantes',
+    sec5OwnerLabel: 'Función / Vínculo',
+    sec6MitigationLabel: 'Pregunta abierta / Clave de lectura',
     unverifiableLocationNotice:
       'Ubicación exacta (capítulo/página) no verificable con seguridad en el documento',
     applicationSynthesisHeading: 'Síntesis de Aplicación y Próximos Pasos',
@@ -1731,14 +1743,21 @@ export function buildEditorialSummaryViewModel(
     const det = cleanCompleteProse(d.determination);
     if (!det || isBoilerplateOrEmpty(det)) continue;
 
+    const tensionRaw = cleanCompleteProse(d.tensionShift);
     const impactRaw = cleanCompleteProse(d.practicalImpact);
     const whatToDoRaw = cleanCompleteProse(d.whatToDo);
     const conditionsRaw = cleanCompleteProse(d.conditionsOrExceptions);
     const responsibleRaw = cleanCompleteProse(d.responsible);
     const formattedProv = formatTraceableReference(d.provision, strings);
 
+    const tensionClean =
+      isBoilerplateOrEmpty(tensionRaw) || tokenContainment(tensionRaw, det) >= 0.82
+        ? ''
+        : tensionRaw;
     const impactClean =
-      isBoilerplateOrEmpty(impactRaw) || tokenContainment(impactRaw, det) >= 0.82
+      isBoilerplateOrEmpty(impactRaw) ||
+      tokenContainment(impactRaw, det) >= 0.82 ||
+      (tensionClean ? tokenContainment(impactRaw, tensionClean) >= 0.82 : false)
         ? ''
         : impactRaw;
     const whatToDoClean =
@@ -1774,10 +1793,14 @@ export function buildEditorialSummaryViewModel(
       }
 
       if (matchedExistingIdx !== undefined) {
-        // FUSE incoming depth (a: event/thesis, b: relational shift, c: next-arc consequence, refs)
+        // FUSE incoming depth (a: event, b: tension shift, c: relational shift, d: next-arc consequence, refs)
         // into the existing Section 2 card instead of dropping it!
         const existing = determinations[matchedExistingIdx];
         const mergedDet = mergeBookEntityDescriptions(existing.determination, det);
+        const mergedTension = mergeBookEntityDescriptions(
+          existing.tensionShift ?? '',
+          tensionClean
+        );
         const mergedImpact = mergeBookEntityDescriptions(
           existing.practicalImpact,
           impactClean
@@ -1795,6 +1818,11 @@ export function buildEditorialSummaryViewModel(
           ...existing,
           provision: mergedProv || existing.provision,
           determination: mergedDet,
+          ...(mergedTension && tokenContainment(mergedTension, mergedDet) < 0.85
+            ? { tensionShift: mergedTension }
+            : existing.tensionShift
+              ? { tensionShift: existing.tensionShift }
+              : {}),
           practicalImpact:
             mergedImpact && tokenContainment(mergedImpact, mergedDet) < 0.85
               ? mergedImpact
@@ -1822,6 +1850,7 @@ export function buildEditorialSummaryViewModel(
       ...d,
       provision: formattedProv,
       determination: det,
+      ...(tensionClean ? { tensionShift: tensionClean } : {}),
       responsible: responsibleClean,
       practicalImpact: impactClean,
       whatToDo: whatToDoClean,
@@ -1945,10 +1974,19 @@ export function buildEditorialSummaryViewModel(
   }
 
   // Section 5: Methodology / Timeline / Systems / Records (omit entirely if only boilerplate)
+  // For Books/Works, prioritize `bookEnrichment.bookSection5` (real narrative/conceptual devices,
+  // temporal milestones, key artifacts, and textual limitations) and block generic filler lines.
   let deadlinesAndSystems: DeadlinesAndSystems | null = null;
-  if (analysis.deadlinesAndSystems) {
-    const rawDs = analysis.deadlinesAndSystems;
-    const effectiveStart = isBoilerplateOrEmpty(rawDs.effectiveStart)
+  const sourceDs: DeadlinesAndSystems | null | undefined =
+    genre === 'book_work' && bookEnrichment
+      ? bookEnrichment.bookSection5
+      : analysis.deadlinesAndSystems;
+  const isInvalidSec5Val = (v: string) =>
+    isBoilerplateOrEmpty(v) || (genre === 'book_work' && isGenericBookSection5Line(v));
+
+  if (sourceDs) {
+    const rawDs = sourceDs;
+    const effectiveStart = isInvalidSec5Val(rawDs.effectiveStart)
       ? ''
       : cleanCompleteProse(rawDs.effectiveStart);
     const expressDeadlines = (rawDs.expressDeadlines ?? [])
@@ -1957,7 +1995,7 @@ export function buildEditorialSummaryViewModel(
         deadline: cleanCompleteProse(d.deadline),
         legalBasis: formatTraceableReference(d.legalBasis, strings),
       }))
-      .filter((d) => d.item && !isBoilerplateOrEmpty(d.item) && !isBoilerplateOrEmpty(d.deadline));
+      .filter((d) => d.item && !isInvalidSec5Val(d.item) && !isInvalidSec5Val(d.deadline));
     const conditionalDeadlines = (rawDs.conditionalDeadlines ?? [])
       .map((d) => ({
         item: cleanCompleteProse(d.item),
@@ -1967,8 +2005,8 @@ export function buildEditorialSummaryViewModel(
       .filter(
         (d) =>
           d.item &&
-          !isBoilerplateOrEmpty(d.item) &&
-          !isBoilerplateOrEmpty(d.conditionOrRegulation)
+          !isInvalidSec5Val(d.item) &&
+          !isInvalidSec5Val(d.conditionOrRegulation)
       );
     const systemsAndPlatforms = (rawDs.systemsAndPlatforms ?? [])
       .map((s) => ({
@@ -1976,16 +2014,16 @@ export function buildEditorialSummaryViewModel(
         usage: cleanCompleteProse(s.usage),
         legalBasis: formatTraceableReference(s.legalBasis, strings),
       }))
-      .filter((s) => s.name && !isBoilerplateOrEmpty(s.name) && !isBoilerplateOrEmpty(s.usage));
+      .filter((s) => s.name && !isInvalidSec5Val(s.name) && !isInvalidSec5Val(s.usage));
     const requiredRecords = (rawDs.requiredRecords ?? [])
       .map((r) => ({
         document: cleanCompleteProse(r.document),
-        responsible: isBoilerplateOrEmpty(r.responsible)
+        responsible: isInvalidSec5Val(r.responsible)
           ? ''
           : cleanCompleteProse(r.responsible),
         legalBasis: formatTraceableReference(r.legalBasis, strings),
       }))
-      .filter((r) => r.document && !isBoilerplateOrEmpty(r.document));
+      .filter((r) => r.document && !isInvalidSec5Val(r.document));
 
     const hasRealContent =
       Boolean(effectiveStart) ||
@@ -2057,7 +2095,12 @@ export function buildEditorialSummaryViewModel(
 
   const attentionAndGaps: AttentionPoint[] = [];
   const seenGapCorpus = [...seenRisks];
-  for (const gap of analysis.practicalGuidance?.attentionAndGaps ?? []) {
+  const rawAttentionGaps: AttentionPoint[] = [
+    ...(bookEnrichment?.truncationGapItem ? [bookEnrichment.truncationGapItem] : []),
+    ...(bookEnrichment?.paginationGapItem ? [bookEnrichment.paginationGapItem] : []),
+    ...(analysis.practicalGuidance?.attentionAndGaps ?? []),
+  ];
+  for (const gap of rawAttentionGaps) {
     const topic = cleanCompleteProse(gap.topic);
     const detail = cleanCompleteProse(gap.detail);
     if (!topic && !detail) continue;

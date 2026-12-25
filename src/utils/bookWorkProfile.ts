@@ -5,9 +5,11 @@ import type {
   BookDilemmaItem,
   BookPartChapterItem,
   BookStructuralMeta,
+  BookStructureMethodsResources,
   BookWorkProfile,
   ConcreteLanguage,
   CriticalRiskItem,
+  DeadlinesAndSystems,
   LegalDetermination,
   NormativeAnalysis,
 } from '../types/normative';
@@ -68,6 +70,20 @@ const NORMATIVE_PREFIX_STRIP_REGEX =
 
 const PURE_NORMATIVE_BOILERPLATE_REGEX =
   /^(?:n[aã]o\s+h[aá]\s+(?:revoga[cç][aã]o|normativas?\s+revogadas?|vig[eê]ncia|dispositivos?\s+revogados?|obriga[cç][oõ]es\s+legais)|n[aã]o\s+se\s+aplica\s*\(?(?:obra\s+liter[aá]ria|sem\s+vig[eê]ncia)?\)?|sem\s+vig[eê]ncia\s+normativa|no\s+prior\s+regulations?\s+revoked|no\s+se\s+derogan\s+normas)\.?$/i;
+
+// Generic/empty Section 5 lines forbidden in Books/Works summaries (Pillar 5)
+const GENERIC_BOOK_METHOD_LINE_REGEX =
+  /^(?:publica[cç][aã]o\s+da\s+obra(?:\s+liter[aá]ria)?|lan[cç]amento\s+d[ao]\s+(?:obra|livro)(?:\s+liter[aá]ri[ao])?|edi[cç][aã]o\s+d[ao]\s+(?:obra|livro)|leitura\s+(?:integral\s+)?d[ao]\s+(?:obra|livro)|estrutura\s+(?:narrativa\s+)?em\s+cap[ií]tulos|divis[aã]o\s+em\s+partes\s+e\s+cap[ií]tulos|narrativa\s+liter[aá]ria|sem\s+prazos?\s+(?:aplic[aá]veis|expressos|definidos)|n[aã]o\s+se\s+aplica(?:\s*\([^)]*\))?|publication\s+of\s+the\s+(?:literary\s+)?work|book\s+publication|not\s+applicable(?:\s+to\s+fiction)?|publicaci[oó]n\s+de\s+la\s+obra(?:\s+literaria)?)\.?$/i;
+
+export function isGenericBookSection5Line(value?: string | null): boolean {
+  const cleaned = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (!cleaned || cleaned.length <= 3) return true;
+  return (
+    GENERIC_BOOK_METHOD_LINE_REGEX.test(cleaned) ||
+    PURE_NORMATIVE_BOILERPLATE_REGEX.test(cleaned) ||
+    UNVERIFIABLE_BOOK_REF_REGEX.test(cleaned)
+  );
+}
 
 const SCORE_X_OF_100_REGEX = /\b(\d{1,3})\s*\/\s*100\b/g;
 
@@ -432,8 +448,21 @@ export interface RawBookPackageFlaws {
   paginationContradiction?: boolean;
 }
 
+export interface BookStructuralPreScanInput {
+  totalPdfPages: number;
+  maxPartNumber?: number;
+  maxChapterNumber?: number;
+  editionPageRange?: string;
+  pdfPageRange?: string;
+  hasPaginationDivergence?: boolean;
+  paginationOffsetNote?: string;
+  appearsTruncatedAtEnd?: boolean;
+  truncationReason?: string;
+}
+
 export interface BookIqcrAuditContext extends IqcrAuditContext {
   rawFlaws?: RawBookPackageFlaws;
+  bookPreScan?: BookStructuralPreScanInput;
 }
 
 function getBookLocaleFallbacks(lang: ConcreteLanguage) {
@@ -445,12 +474,17 @@ function getBookLocaleFallbacks(lang: ConcreteLanguage) {
       labels: {
         work: 'Work analyzed',
         author: 'Author / Institution',
-        genre: 'Genre / Classification',
+        genre: 'Genre / Subgenre',
         structure: 'Mapped structure',
         premise: 'Central premise / thesis',
-        arc: 'Dramatic arc / argumentative progression',
+        arc: 'Analytical panorama (problem, engine, turning points & ending)',
         paginationNote: 'Pagination notice (Edition vs. PDF)',
         paginationGapTopic: 'Pagination divergence (Edition vs. PDF)',
+        truncationAlert: 'Source completeness / truncation alert',
+        truncationGapTopic: 'Truncated or incomplete PDF source',
+        charRole: 'Narrative / conceptual role',
+        charConflict: 'Internal conflict',
+        charEvolution: 'Evolution across the work',
       },
     };
   }
@@ -462,12 +496,17 @@ function getBookLocaleFallbacks(lang: ConcreteLanguage) {
       labels: {
         work: 'Obra analizada',
         author: 'Autor / Institución',
-        genre: 'Género / Clasificación',
+        genre: 'Género / Subgénero',
         structure: 'Estructura mapeada',
         premise: 'Premisa / Tesis central',
-        arc: 'Arco dramático / progresión argumentativa',
+        arc: 'Panorama analítico (problema, conflicto motor, giros y desenlace)',
         paginationNote: 'Nota de paginación (Obra vs. PDF)',
         paginationGapTopic: 'Divergencia de paginación (Obra vs. PDF)',
+        truncationAlert: 'Alerta de truncamiento o incompletud del PDF',
+        truncationGapTopic: 'Archivo PDF truncado o incompleto al final',
+        charRole: 'Función narrativa / conceptual',
+        charConflict: 'Conflicto interno',
+        charEvolution: 'Evolución en la obra',
       },
     };
   }
@@ -478,18 +517,24 @@ function getBookLocaleFallbacks(lang: ConcreteLanguage) {
     labels: {
       work: 'Obra analisada',
       author: 'Autor / Instituição',
-      genre: 'Gênero da obra',
+      genre: 'Gênero / Subgênero',
       structure: 'Estrutura mapeada da obra',
       premise: 'Tese / Premissa central',
-      arc: 'Arco dramático / progressão argumentativa',
+      arc: 'Panorama analítico (problema central, conflito motor, viradas e desfecho)',
       paginationNote: 'Nota de paginação (Obra vs. PDF)',
       paginationGapTopic: 'Divergência de paginação (Obra vs. PDF)',
+      truncationAlert: 'Alerta de integridade / truncamento do arquivo',
+      truncationGapTopic: 'Arquivo PDF truncado ou incompleto no final',
+      charRole: 'Função narrativa',
+      charConflict: 'Conflito interno',
+      charEvolution: 'Evolução na obra',
     },
   };
 }
 
 function collectAllBookStrings(analysis: NormativeAnalysis): string[] {
   const bp = analysis?.bookProfile;
+  const smr = bp?.structureMethodsAndResources;
   const safeArr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
   return [
     analysis?.identification?.documentAnalyzed ?? '',
@@ -504,15 +549,31 @@ function collectAllBookStrings(analysis: NormativeAnalysis): string[] {
     bp?.workTitle ?? '',
     bp?.authorOrInstitution ?? '',
     bp?.literaryGenre ?? '',
+    bp?.subgenre ?? '',
     bp?.centralPremiseOrThesis ?? '',
     bp?.narrativeOrArgumentativeArc ?? '',
     bp?.paginationDivergenceNote ?? '',
+    bp?.truncationOrIncompletenessAlert ?? '',
+    smr?.temporalArchitecture ?? '',
+    ...safeArr<{ name?: string; usage?: string; reference?: string }>(
+      smr?.narrativeOrConceptualDevices
+    ).flatMap((d) => (d ? [d.name ?? '', d.usage ?? '', d.reference ?? ''] : [])),
+    ...safeArr<{ item?: string; milestone?: string; reference?: string }>(
+      smr?.temporalMilestones
+    ).flatMap((m) => (m ? [m.item ?? '', m.milestone ?? '', m.reference ?? ''] : [])),
+    ...safeArr<{ artifact?: string; roleOrOwner?: string; reference?: string }>(
+      smr?.keyArtifacts
+    ).flatMap((a) => (a ? [a.artifact ?? '', a.roleOrOwner ?? '', a.reference ?? ''] : [])),
+    ...safeArr<{ item?: string; detail?: string; reference?: string }>(
+      smr?.textualLimitationsOrAmbiguities
+    ).flatMap((l) => (l ? [l.item ?? '', l.detail ?? '', l.reference ?? ''] : [])),
     ...safeArr<BookPartChapterItem>(bp?.partsAndChapters).flatMap((p) =>
       p
         ? [
             p.partOrChapter ?? '',
             p.titleOrFocus ?? '',
             p.synthesis ?? '',
+            p.tensionOrHypothesisShift ?? '',
             p.relationalShift ?? '',
             p.nextArcConsequence ?? '',
             p.pageIndication ?? '',
@@ -520,10 +581,25 @@ function collectAllBookStrings(analysis: NormativeAnalysis): string[] {
         : []
     ),
     ...safeArr<BookCharacterOrActorItem>(bp?.mainCharactersOrActors).flatMap((c) =>
-      c ? [c.name ?? '', c.roleInWork ?? '', c.reference ?? ''] : []
+      c
+        ? [
+            c.name ?? '',
+            c.roleInWork ?? '',
+            c.internalConflict ?? '',
+            c.evolution ?? '',
+            c.reference ?? '',
+          ]
+        : []
     ),
     ...safeArr<BookDilemmaItem>(bp?.centralDilemmas).flatMap((d) =>
-      d ? [d.dilemma ?? '', d.tensionOrConflict ?? '', d.reference ?? ''] : []
+      d
+        ? [
+            d.dilemma ?? '',
+            d.tensionOrConflict ?? '',
+            d.openQuestionOrReadingKey ?? '',
+            d.reference ?? '',
+          ]
+        : []
     ),
     analysis?.executiveSummary?.normObject ?? '',
     analysis?.executiveSummary?.appliesTo ?? '',
@@ -538,6 +614,7 @@ function collectAllBookStrings(analysis: NormativeAnalysis): string[] {
         ? [
             d.provision ?? '',
             d.determination ?? '',
+            d.tensionShift ?? '',
             d.practicalImpact ?? '',
             d.whatToDo ?? '',
             d.conditionsOrExceptions ?? '',
@@ -693,12 +770,37 @@ export interface RawBookWorkProfileInput {
   workTitle?: string;
   authorOrInstitution?: string;
   literaryGenre?: string;
+  subgenre?: string;
   centralPremiseOrThesis?: string;
   narrativeOrArgumentativeArc?: string;
   partsAndChapters?: Array<Partial<BookPartChapterItem>>;
   mainCharactersOrActors?: Array<Partial<BookCharacterOrActorItem>>;
   centralDilemmas?: Array<Partial<BookDilemmaItem>>;
+  structureMethodsAndResources?: {
+    temporalArchitecture?: string;
+    narrativeOrConceptualDevices?: Array<{
+      name?: string;
+      usage?: string;
+      reference?: string;
+    }>;
+    temporalMilestones?: Array<{
+      item?: string;
+      milestone?: string;
+      reference?: string;
+    }>;
+    keyArtifacts?: Array<{
+      artifact?: string;
+      roleOrOwner?: string;
+      reference?: string;
+    }>;
+    textualLimitationsOrAmbiguities?: Array<{
+      item?: string;
+      detail?: string;
+      reference?: string;
+    }>;
+  };
   paginationDivergenceNote?: string;
+  truncationOrIncompletenessAlert?: string;
   structuralMeta?: BookStructuralMeta;
 }
 
@@ -728,6 +830,17 @@ export function sanitizeBookWorkProfile(
     cleanBookFieldText(raw.literaryGenre, { stripNormativePrefix: true }) ||
     fallbacks.defaultGenre;
 
+  const rawSubgenre = cleanBookFieldText(raw.subgenre, {
+    stripNormativePrefix: true,
+    allowEmpty: true,
+  });
+  const subgenre =
+    rawSubgenre &&
+    !UNVERIFIABLE_BOOK_REF_REGEX.test(rawSubgenre) &&
+    rawSubgenre.toLowerCase() !== literaryGenre.toLowerCase()
+      ? rawSubgenre
+      : undefined;
+
   const centralPremiseOrThesis = cleanBookFieldText(raw.centralPremiseOrThesis, {
     stripNormativePrefix: true,
   });
@@ -748,6 +861,10 @@ export function sanitizeBookWorkProfile(
           const synthesis = cleanBookFieldText(item?.synthesis, {
             stripNormativePrefix: true,
           });
+          const tensionOrHypothesisShift = cleanBookFieldText(
+            item?.tensionOrHypothesisShift,
+            { stripNormativePrefix: true, allowEmpty: true }
+          );
           const relationalShift = cleanBookFieldText(item?.relationalShift, {
             stripNormativePrefix: true,
             allowEmpty: true,
@@ -765,6 +882,7 @@ export function sanitizeBookWorkProfile(
             partOrChapter: partOrChapter || titleOrFocus,
             titleOrFocus: titleOrFocus || partOrChapter,
             synthesis,
+            ...(tensionOrHypothesisShift ? { tensionOrHypothesisShift } : {}),
             ...(relationalShift ? { relationalShift } : {}),
             ...(nextArcConsequence ? { nextArcConsequence } : {}),
             pageIndication,
@@ -778,29 +896,147 @@ export function sanitizeBookWorkProfile(
     raw.mainCharactersOrActors
   )
     ? raw.mainCharactersOrActors
-        .map((item) => ({
-          name: cleanBookFieldText(item?.name, { stripNormativePrefix: true }),
-          roleInWork: cleanBookFieldText(item?.roleInWork, {
+        .map((item) => {
+          const internalConflict = cleanBookFieldText(item?.internalConflict, {
             stripNormativePrefix: true,
-          }),
-          reference: formatBookTraceableRef(item?.reference, undefined, lang),
-        }))
+            allowEmpty: true,
+          });
+          const evolution = cleanBookFieldText(item?.evolution, {
+            stripNormativePrefix: true,
+            allowEmpty: true,
+          });
+          return {
+            name: cleanBookFieldText(item?.name, { stripNormativePrefix: true }),
+            roleInWork: cleanBookFieldText(item?.roleInWork, {
+              stripNormativePrefix: true,
+            }),
+            ...(internalConflict ? { internalConflict } : {}),
+            ...(evolution ? { evolution } : {}),
+            reference: formatBookTraceableRef(item?.reference, undefined, lang),
+          };
+        })
         .filter((item) => Boolean(item.name && item.roleInWork))
         .slice(0, 12)
     : [];
 
   const centralDilemmas: BookDilemmaItem[] = Array.isArray(raw.centralDilemmas)
     ? raw.centralDilemmas
-        .map((item) => ({
-          dilemma: cleanBookFieldText(item?.dilemma, { stripNormativePrefix: true }),
-          tensionOrConflict: cleanBookFieldText(item?.tensionOrConflict, {
-            stripNormativePrefix: true,
-          }),
-          reference: formatBookTraceableRef(item?.reference, undefined, lang),
-        }))
+        .map((item) => {
+          const openQuestionOrReadingKey = cleanBookFieldText(
+            item?.openQuestionOrReadingKey,
+            { stripNormativePrefix: true, allowEmpty: true }
+          );
+          return {
+            dilemma: cleanBookFieldText(item?.dilemma, { stripNormativePrefix: true }),
+            tensionOrConflict: cleanBookFieldText(item?.tensionOrConflict, {
+              stripNormativePrefix: true,
+            }),
+            ...(openQuestionOrReadingKey ? { openQuestionOrReadingKey } : {}),
+            reference: formatBookTraceableRef(item?.reference, undefined, lang),
+          };
+        })
         .filter((item) => Boolean(item.dilemma && item.tensionOrConflict))
         .slice(0, 10)
     : [];
+
+  let structureMethodsAndResources: BookStructureMethodsResources | undefined;
+  if (
+    raw.structureMethodsAndResources &&
+    typeof raw.structureMethodsAndResources === 'object'
+  ) {
+    const smr = raw.structureMethodsAndResources;
+    const rawTemporalArch = cleanBookFieldText(smr.temporalArchitecture, {
+      stripNormativePrefix: true,
+      allowEmpty: true,
+    });
+    const temporalArchitecture =
+      rawTemporalArch && !isGenericBookSection5Line(rawTemporalArch)
+        ? rawTemporalArch
+        : undefined;
+
+    const narrativeOrConceptualDevices = Array.isArray(smr.narrativeOrConceptualDevices)
+      ? smr.narrativeOrConceptualDevices
+          .map((d) => ({
+            name: cleanBookFieldText(d?.name, { stripNormativePrefix: true }),
+            usage: cleanBookFieldText(d?.usage, { stripNormativePrefix: true }),
+            reference: formatBookTraceableRef(d?.reference, undefined, lang),
+          }))
+          .filter(
+            (d) =>
+              d.name &&
+              d.usage &&
+              !isGenericBookSection5Line(d.name) &&
+              !isGenericBookSection5Line(d.usage)
+          )
+          .slice(0, 10)
+      : [];
+
+    const temporalMilestones = Array.isArray(smr.temporalMilestones)
+      ? smr.temporalMilestones
+          .map((m) => ({
+            item: cleanBookFieldText(m?.item, { stripNormativePrefix: true }),
+            milestone: cleanBookFieldText(m?.milestone, { stripNormativePrefix: true }),
+            reference: formatBookTraceableRef(m?.reference, undefined, lang),
+          }))
+          .filter(
+            (m) =>
+              m.item &&
+              m.milestone &&
+              !isGenericBookSection5Line(m.item) &&
+              !isGenericBookSection5Line(m.milestone)
+          )
+          .slice(0, 10)
+      : [];
+
+    const keyArtifacts = Array.isArray(smr.keyArtifacts)
+      ? smr.keyArtifacts
+          .map((a) => ({
+            artifact: cleanBookFieldText(a?.artifact, { stripNormativePrefix: true }),
+            roleOrOwner: cleanBookFieldText(a?.roleOrOwner, {
+              stripNormativePrefix: true,
+              allowEmpty: true,
+            }),
+            reference: formatBookTraceableRef(a?.reference, undefined, lang),
+          }))
+          .filter((a) => a.artifact && !isGenericBookSection5Line(a.artifact))
+          .slice(0, 10)
+      : [];
+
+    const textualLimitationsOrAmbiguities = Array.isArray(
+      smr.textualLimitationsOrAmbiguities
+    )
+      ? smr.textualLimitationsOrAmbiguities
+          .map((l) => ({
+            item: cleanBookFieldText(l?.item, { stripNormativePrefix: true }),
+            detail: cleanBookFieldText(l?.detail, { stripNormativePrefix: true }),
+            reference: formatBookTraceableRef(l?.reference, undefined, lang),
+          }))
+          .filter(
+            (l) =>
+              l.item &&
+              l.detail &&
+              !isGenericBookSection5Line(l.item) &&
+              !isGenericBookSection5Line(l.detail)
+          )
+          .slice(0, 10)
+      : [];
+
+    if (
+      temporalArchitecture ||
+      narrativeOrConceptualDevices.length > 0 ||
+      temporalMilestones.length > 0 ||
+      keyArtifacts.length > 0 ||
+      textualLimitationsOrAmbiguities.length > 0
+    ) {
+      structureMethodsAndResources = {
+        ...(temporalArchitecture ? { temporalArchitecture } : {}),
+        narrativeOrConceptualDevices,
+        temporalMilestones,
+        keyArtifacts,
+        textualLimitationsOrAmbiguities,
+      };
+    }
+  }
 
   const rawPaginationNote = cleanBookFieldText(raw.paginationDivergenceNote, {
     stripNormativePrefix: true,
@@ -814,6 +1050,18 @@ export function sanitizeBookWorkProfile(
       ? rawPaginationNote
       : undefined;
 
+  const rawTruncationAlert = cleanBookFieldText(raw.truncationOrIncompletenessAlert, {
+    stripNormativePrefix: true,
+    allowEmpty: true,
+  });
+  const truncationOrIncompletenessAlert =
+    rawTruncationAlert &&
+    !/^(?:nenhum[ao]?(?:\s+truncamento|\s+alerta)?|sem\s+truncamento|arquivo\s+[ií]ntegro|n[aã]o\s+h[aá]\s+truncamento|none|no\s+truncation|complete|ninguno)\.?$/i.test(
+      rawTruncationAlert
+    )
+      ? rawTruncationAlert
+      : undefined;
+
   const hasMeaningfulContent = Boolean(
     workTitle ||
       authorOrInstitution ||
@@ -822,7 +1070,9 @@ export function sanitizeBookWorkProfile(
       partsAndChapters.length > 0 ||
       mainCharactersOrActors.length > 0 ||
       centralDilemmas.length > 0 ||
-      paginationDivergenceNote
+      structureMethodsAndResources ||
+      paginationDivergenceNote ||
+      truncationOrIncompletenessAlert
   );
 
   if (!hasMeaningfulContent) return undefined;
@@ -831,12 +1081,15 @@ export function sanitizeBookWorkProfile(
     workTitle: workTitle || fallbackTitle || fallbacks.defaultGenre,
     ...(authorOrInstitution ? { authorOrInstitution } : {}),
     literaryGenre,
+    ...(subgenre ? { subgenre } : {}),
     centralPremiseOrThesis,
     narrativeOrArgumentativeArc,
     partsAndChapters,
     mainCharactersOrActors,
     centralDilemmas,
+    ...(structureMethodsAndResources ? { structureMethodsAndResources } : {}),
     ...(paginationDivergenceNote ? { paginationDivergenceNote } : {}),
+    ...(truncationOrIncompletenessAlert ? { truncationOrIncompletenessAlert } : {}),
     ...(raw.structuralMeta ? { structuralMeta: raw.structuralMeta } : {}),
   };
 }
@@ -857,12 +1110,13 @@ interface ReconciliationResult {
  */
 function reconcileBookStructuralMetadata(
   analysis: NormativeAnalysis,
-  lang: ConcreteLanguage
+  lang: ConcreteLanguage,
+  bookPreScan?: BookStructuralPreScanInput
 ): ReconciliationResult {
   const allText = collectAllBookStrings(analysis).join('\n');
 
-  // 1a. Discover highest part number cited anywhere in the analysis (Parte I/II/III or Parte 1/2/3)
-  let maxReferencedPart = 0;
+  // 1a. Discover highest part number cited anywhere in the analysis (or verified by PDF pre-scan)
+  let maxReferencedPart = bookPreScan?.maxPartNumber ?? 0;
   const distinctPartLabels = new Set<number>();
   PART_NUMBER_REF_REGEX.lastIndex = 0;
   let partMatch: RegExpExecArray | null;
@@ -878,8 +1132,8 @@ function reconcileBookStructuralMetadata(
     maxReferencedPart = distinctPartLabels.size;
   }
 
-  // 1b. Discover highest chapter number actually cited anywhere in the analysis
-  let maxReferencedChapter = 0;
+  // 1b. Discover highest chapter number actually cited anywhere in the analysis (or verified by PDF pre-scan)
+  let maxReferencedChapter = bookPreScan?.maxChapterNumber ?? 0;
   CHAPTER_NUMBER_REF_REGEX.lastIndex = 0;
   let chMatch: RegExpExecArray | null;
   while ((chMatch = CHAPTER_NUMBER_REF_REGEX.exec(allText)) !== null) {
@@ -949,20 +1203,25 @@ function reconcileBookStructuralMetadata(
   STANDALONE_PAGE_NUMBER_REGEX.lastIndex = 0;
 
   const editionPageRange =
-    Number.isFinite(minEditionPage) && maxEditionPage > 0
+    bookPreScan?.editionPageRange ||
+    (Number.isFinite(minEditionPage) && maxEditionPage > 0
       ? minEditionPage === maxEditionPage
         ? `p. ${minEditionPage}`
         : `p. ${minEditionPage}–${maxEditionPage}`
-      : undefined;
+      : undefined);
   const pdfPageRange =
-    Number.isFinite(minPdfPage) && maxPdfPage > 0
+    bookPreScan?.pdfPageRange ||
+    (Number.isFinite(minPdfPage) && maxPdfPage > 0
       ? minPdfPage === maxPdfPage
         ? `p. ${minPdfPage} (PDF)`
         : `p. ${minPdfPage}–${maxPdfPage} (PDF)`
-      : undefined;
+      : bookPreScan?.totalPdfPages && bookPreScan.totalPdfPages > 0
+        ? `p. 1–${bookPreScan.totalPdfPages} (PDF)`
+        : undefined);
 
   const hasExplicitDivergence = Boolean(
-    analysis.bookProfile?.paginationDivergenceNote ||
+    bookPreScan?.hasPaginationDivergence ||
+      analysis.bookProfile?.paginationDivergenceNote ||
       observedPairExample ||
       PAGINATION_DIVERGENCE_REGEX.test(allText)
   );
@@ -970,7 +1229,9 @@ function reconcileBookStructuralMetadata(
   // Build canonical unified pagination divergence note if divergence is detected
   let canonicalPaginationNote = analysis.bookProfile?.paginationDivergenceNote;
   if (hasExplicitDivergence && !canonicalPaginationNote) {
-    if (observedPairExample && observedOffset !== null) {
+    if (bookPreScan?.paginationOffsetNote) {
+      canonicalPaginationNote = bookPreScan.paginationOffsetNote;
+    } else if (observedPairExample && observedOffset !== null) {
       const sign = observedOffset > 0 ? `+${observedOffset}` : String(observedOffset);
       canonicalPaginationNote =
         lang === 'en'
@@ -987,6 +1248,20 @@ function reconcileBookStructuralMetadata(
             : 'Divergência identificada entre a paginação interna da obra e a numeração do arquivo PDF; referências seguem a localização verificável no trecho analisado.';
     }
   }
+
+  // Consolidate explicit end-of-file truncation / incompleteness alert
+  const existingTruncationAlert = analysis.bookProfile?.truncationOrIncompletenessAlert;
+  const isTruncatedOrIncomplete = Boolean(
+    existingTruncationAlert ||
+      bookPreScan?.appearsTruncatedAtEnd ||
+      analysis.processingMeta?.isPartial
+  );
+  const canonicalTruncationAlert =
+    existingTruncationAlert ||
+    bookPreScan?.truncationReason ||
+    (analysis.processingMeta?.isPartial && analysis.processingMeta.reason
+      ? analysis.processingMeta.reason
+      : undefined);
 
   let hadPartContradiction = false;
   let hadChapterContradiction = false;
@@ -1118,6 +1393,10 @@ function reconcileBookStructuralMetadata(
     ...(editionPageRange ? { editionPageRange } : {}),
     ...(pdfPageRange ? { pdfPageRange } : {}),
     hasPaginationDivergence: hasExplicitDivergence,
+    ...(isTruncatedOrIncomplete ? { isTruncatedOrIncomplete: true } : {}),
+    ...(canonicalTruncationAlert
+      ? { truncationNote: reconcileText(canonicalTruncationAlert) }
+      : {}),
     unifiedScopeLabel,
   };
 
@@ -1167,6 +1446,39 @@ function reconcileBookStructuralMetadata(
       }
     : undefined;
 
+  const rawSmr = analysis.bookProfile?.structureMethodsAndResources;
+  const reconciledSmr: BookStructureMethodsResources | undefined = rawSmr
+    ? {
+        ...(rawSmr.temporalArchitecture
+          ? { temporalArchitecture: reconcileText(rawSmr.temporalArchitecture) }
+          : {}),
+        narrativeOrConceptualDevices: (rawSmr.narrativeOrConceptualDevices ?? []).map(
+          (d) => ({
+            name: reconcileText(d.name),
+            usage: reconcileText(d.usage),
+            reference: reconcileText(d.reference),
+          })
+        ),
+        temporalMilestones: (rawSmr.temporalMilestones ?? []).map((m) => ({
+          item: reconcileText(m.item),
+          milestone: reconcileText(m.milestone),
+          reference: reconcileText(m.reference),
+        })),
+        keyArtifacts: (rawSmr.keyArtifacts ?? []).map((a) => ({
+          artifact: reconcileText(a.artifact),
+          roleOrOwner: a.roleOrOwner ? reconcileText(a.roleOrOwner) : '',
+          reference: reconcileText(a.reference),
+        })),
+        textualLimitationsOrAmbiguities: (
+          rawSmr.textualLimitationsOrAmbiguities ?? []
+        ).map((l) => ({
+          item: reconcileText(l.item),
+          detail: reconcileText(l.detail),
+          reference: reconcileText(l.reference),
+        })),
+      }
+    : undefined;
+
   const reconciledProfile: BookWorkProfile | undefined = analysis.bookProfile
     ? {
         ...analysis.bookProfile,
@@ -1184,6 +1496,9 @@ function reconcileBookStructuralMetadata(
           partOrChapter: reconcileText(p?.partOrChapter ?? ''),
           titleOrFocus: reconcileText(p?.titleOrFocus ?? ''),
           synthesis: reconcileText(p?.synthesis ?? ''),
+          ...(p?.tensionOrHypothesisShift
+            ? { tensionOrHypothesisShift: reconcileText(p.tensionOrHypothesisShift) }
+            : {}),
           ...(p?.relationalShift
             ? { relationalShift: reconcileText(p.relationalShift) }
             : {}),
@@ -1201,6 +1516,10 @@ function reconcileBookStructuralMetadata(
           ...c,
           name: reconcileText(c?.name ?? ''),
           roleInWork: reconcileText(c?.roleInWork ?? ''),
+          ...(c?.internalConflict
+            ? { internalConflict: reconcileText(c.internalConflict) }
+            : {}),
+          ...(c?.evolution ? { evolution: reconcileText(c.evolution) } : {}),
           reference: reconcileText(c?.reference ?? ''),
         })),
         centralDilemmas: (Array.isArray(analysis.bookProfile.centralDilemmas)
@@ -1210,10 +1529,17 @@ function reconcileBookStructuralMetadata(
           ...d,
           dilemma: reconcileText(d?.dilemma ?? ''),
           tensionOrConflict: reconcileText(d?.tensionOrConflict ?? ''),
+          ...(d?.openQuestionOrReadingKey
+            ? { openQuestionOrReadingKey: reconcileText(d.openQuestionOrReadingKey) }
+            : {}),
           reference: reconcileText(d?.reference ?? ''),
         })),
+        ...(reconciledSmr ? { structureMethodsAndResources: reconciledSmr } : {}),
         ...(canonicalPaginationNote
           ? { paginationDivergenceNote: reconcileText(canonicalPaginationNote) }
+          : {}),
+        ...(canonicalTruncationAlert
+          ? { truncationOrIncompletenessAlert: reconcileText(canonicalTruncationAlert) }
           : {}),
         structuralMeta,
       }
@@ -1230,6 +1556,9 @@ function reconcileBookStructuralMetadata(
         centralDilemmas: [],
         ...(canonicalPaginationNote
           ? { paginationDivergenceNote: reconcileText(canonicalPaginationNote) }
+          : {}),
+        ...(canonicalTruncationAlert
+          ? { truncationOrIncompletenessAlert: reconcileText(canonicalTruncationAlert) }
           : {}),
         structuralMeta,
       };
@@ -1268,6 +1597,7 @@ function reconcileBookStructuralMetadata(
       ...d,
       provision: reconcileText(d.provision),
       determination: reconcileText(d.determination),
+      ...(d.tensionShift ? { tensionShift: reconcileText(d.tensionShift) } : {}),
       practicalImpact: reconcileText(d.practicalImpact),
       conditionsOrExceptions: reconcileText(d.conditionsOrExceptions),
       whatToDo: reconcileText(d.whatToDo),
@@ -1369,14 +1699,26 @@ function deduplicateBookEntities(analysis: NormativeAnalysis): NormativeAnalysis
         actorMap.set(rawKey, {
           name: cleanName,
           roleInWork: enrichedRole,
+          ...(actor.internalConflict ? { internalConflict: actor.internalConflict } : {}),
+          ...(actor.evolution ? { evolution: actor.evolution } : {}),
           reference: actor.reference,
         });
       } else {
         const canonicalName = pickCanonicalEntityName(existing.name, actor.name);
         const preferredKey = normalizeBookEntityKey(canonicalName) || matchedKey;
+        const mergedConflict = mergeBookEntityDescriptions(
+          existing.internalConflict ?? '',
+          actor.internalConflict ?? ''
+        );
+        const mergedEvolution = mergeBookEntityDescriptions(
+          existing.evolution ?? '',
+          actor.evolution ?? ''
+        );
         const mergedActor: BookCharacterOrActorItem = {
           name: canonicalName,
           roleInWork: mergeBookEntityDescriptions(existing.roleInWork, enrichedRole),
+          ...(mergedConflict ? { internalConflict: mergedConflict } : {}),
+          ...(mergedEvolution ? { evolution: mergedEvolution } : {}),
           reference: mergeBookEntityReferences(existing.reference, actor.reference),
         };
         if (preferredKey !== matchedKey) {
@@ -1396,6 +1738,10 @@ function deduplicateBookEntities(analysis: NormativeAnalysis): NormativeAnalysis
       if (!existing) {
         partMap.set(key, { ...part });
       } else {
+        const mergedTension = mergeBookEntityDescriptions(
+          existing.tensionOrHypothesisShift ?? '',
+          part.tensionOrHypothesisShift ?? ''
+        );
         const mergedShift = mergeBookEntityDescriptions(
           existing.relationalShift ?? '',
           part.relationalShift ?? ''
@@ -1407,6 +1753,7 @@ function deduplicateBookEntities(analysis: NormativeAnalysis): NormativeAnalysis
         partMap.set(key, {
           ...existing,
           synthesis: mergeBookEntityDescriptions(existing.synthesis, part.synthesis),
+          ...(mergedTension ? { tensionOrHypothesisShift: mergedTension } : {}),
           ...(mergedShift ? { relationalShift: mergedShift } : {}),
           ...(mergedNext ? { nextArcConsequence: mergedNext } : {}),
           pageIndication: mergeBookEntityReferences(
@@ -1425,12 +1772,17 @@ function deduplicateBookEntities(analysis: NormativeAnalysis): NormativeAnalysis
       if (!existing) {
         dilemmaMap.set(key, { ...d });
       } else {
+        const mergedOpenKey = mergeBookEntityDescriptions(
+          existing.openQuestionOrReadingKey ?? '',
+          d.openQuestionOrReadingKey ?? ''
+        );
         dilemmaMap.set(key, {
           ...existing,
           tensionOrConflict: mergeBookEntityDescriptions(
             existing.tensionOrConflict,
             d.tensionOrConflict
           ),
+          ...(mergedOpenKey ? { openQuestionOrReadingKey: mergedOpenKey } : {}),
           reference: mergeBookEntityReferences(existing.reference, d.reference),
         });
       }
@@ -1464,7 +1816,7 @@ function deduplicateBookEntities(analysis: NormativeAnalysis): NormativeAnalysis
     if (!rawKey) continue;
     const enrichedAttr = enrichRoleWithInlineTag(agent.agent, agent.attributions);
 
-    // If already modeled in bookProfile.mainCharactersOrActors, FUSE role/arc/contribution & references into that single card!
+    // If already modeled in bookProfile.mainCharactersOrActors, FUSE role/conflict/evolution & references into that single card!
     if (nextProfile && actorMap.size > 0) {
       const matchedActorKey = resolveCanonicalEntityMatch(rawKey, actorMap.keys());
       if (matchedActorKey) {
@@ -1474,6 +1826,10 @@ function deduplicateBookEntities(analysis: NormativeAnalysis): NormativeAnalysis
         const fusedActor: BookCharacterOrActorItem = {
           name: canonicalName,
           roleInWork: mergeBookEntityDescriptions(existingActor.roleInWork, enrichedAttr),
+          ...(existingActor.internalConflict
+            ? { internalConflict: existingActor.internalConflict }
+            : {}),
+          ...(existingActor.evolution ? { evolution: existingActor.evolution } : {}),
           reference: mergeBookEntityReferences(existingActor.reference, agent.legalBasis),
         };
         if (preferredKey !== matchedActorKey) {
@@ -1620,7 +1976,10 @@ export function applyBookWorkIqcrPenalty(
   const isTruncated = Boolean(
     context.wasTruncated ||
       context.isProgressivePartial ||
+      context.bookPreScan?.appearsTruncatedAtEnd ||
       analysis.processingMeta?.isPartial ||
+      analysis.bookProfile?.truncationOrIncompletenessAlert ||
+      analysis.bookProfile?.structuralMeta?.isTruncatedOrIncomplete ||
       BOOK_TRUNCATION_OR_GAP_REGEX.test(summary) ||
       BOOK_TRUNCATION_OR_GAP_REGEX.test(analysis.processingMeta?.reason ?? '')
   );
@@ -1867,7 +2226,43 @@ export interface BookEditorialEnrichment {
   extraDeterminations: LegalDetermination[];
   extraAgents: AgentResponsibility[];
   extraRisks: CriticalRiskItem[];
+  bookSection5: DeadlinesAndSystems | null;
   paginationGapItem?: AttentionPoint;
+  truncationGapItem?: AttentionPoint;
+}
+
+/**
+ * Formats a canonical Book/Work character or voice card fusing function,
+ * internal conflict, and evolution across the work into one cohesive ficha.
+ */
+function formatBookCharacterCardText(
+  actor: BookCharacterOrActorItem,
+  fallbacks: ReturnType<typeof getBookLocaleFallbacks>
+): string {
+  const role = String(actor.roleInWork ?? '').trim();
+  const conflict = String(actor.internalConflict ?? '').trim();
+  const evolution = String(actor.evolution ?? '').trim();
+
+  if (!conflict && !evolution) return role;
+
+  const ensurePeriod = (s: string) => (/[.!?)]$/.test(s) ? s : `${s}.`);
+  const parts: string[] = [];
+
+  if (role) {
+    parts.push(`${fallbacks.labels.charRole}: ${ensurePeriod(role)}`);
+  }
+  if (conflict && bookTokenContainment(conflict, role) < 0.78) {
+    parts.push(`${fallbacks.labels.charConflict}: ${ensurePeriod(conflict)}`);
+  }
+  if (
+    evolution &&
+    bookTokenContainment(evolution, role) < 0.78 &&
+    (!conflict || bookTokenContainment(evolution, conflict) < 0.78)
+  ) {
+    parts.push(`${fallbacks.labels.charEvolution}: ${ensurePeriod(evolution)}`);
+  }
+
+  return parts.join(' ') || role;
 }
 
 /**
@@ -1884,16 +2279,23 @@ export function buildBookEditorialEnrichment(
   const fallbacks = getBookLocaleFallbacks(lang);
   const leadingPanoramaRows: Array<{ label: string; value: string }> = [];
 
+  const combinedGenreLabel =
+    bp.literaryGenre &&
+    bp.subgenre &&
+    !bp.literaryGenre.toLowerCase().includes(bp.subgenre.toLowerCase())
+      ? `${bp.literaryGenre} · ${bp.subgenre}`
+      : bp.literaryGenre || undefined;
+
   if (bp.authorOrInstitution) {
     leadingPanoramaRows.push({
       label: fallbacks.labels.author,
       value: bp.authorOrInstitution,
     });
   }
-  if (bp.literaryGenre) {
+  if (combinedGenreLabel) {
     leadingPanoramaRows.push({
       label: fallbacks.labels.genre,
-      value: bp.literaryGenre,
+      value: combinedGenreLabel,
     });
   }
   if (bp.structuralMeta?.unifiedScopeLabel) {
@@ -1912,6 +2314,12 @@ export function buildBookEditorialEnrichment(
     leadingPanoramaRows.push({
       label: fallbacks.labels.paginationNote,
       value: bp.paginationDivergenceNote,
+    });
+  }
+  if (bp.truncationOrIncompletenessAlert) {
+    leadingPanoramaRows.push({
+      label: fallbacks.labels.truncationAlert,
+      value: bp.truncationOrIncompletenessAlert,
     });
   }
 
@@ -1945,6 +2353,10 @@ export function buildBookEditorialEnrichment(
         !partSynthesis.toLowerCase().startsWith(partTitle.toLowerCase())
           ? `${partTitle}: ${partSynthesis}`
           : partSynthesis;
+      const tensionShift = mergeBookEntityDescriptions(
+        part?.tensionOrHypothesisShift ?? '',
+        matchedDet?.tensionShift ?? ''
+      );
       const relationalShift = mergeBookEntityDescriptions(
         part?.relationalShift ?? '',
         matchedDet?.practicalImpact ?? ''
@@ -1960,6 +2372,7 @@ export function buildBookEditorialEnrichment(
       return {
         provision: provisionRef,
         determination: baseSynthesis,
+        ...(tensionShift ? { tensionShift } : {}),
         classification: 'Não especificado',
         responsible: part?.partOrChapter ?? '',
         practicalImpact: relationalShift,
@@ -1972,7 +2385,7 @@ export function buildBookEditorialEnrichment(
   const extraAgents: AgentResponsibility[] = (bp.mainCharactersOrActors ?? []).map(
     (actor) => ({
       agent: actor.name,
-      attributions: actor.roleInWork,
+      attributions: formatBookCharacterCardText(actor, fallbacks),
       legalBasis: formatBookTraceableRef(actor.reference, undefined, lang),
     })
   );
@@ -1981,8 +2394,149 @@ export function buildBookEditorialEnrichment(
     provision: formatBookTraceableRef(item.reference, undefined, lang),
     riskIdentified: item.dilemma,
     safestInterpretation: item.tensionOrConflict,
-    recommendedAction: '',
+    recommendedAction: item.openQuestionOrReadingKey ?? '',
   }));
+
+  // Pillar 5: Build a substantive, non-generic Section 5 (Structure, Methods, Resources & Limitations)
+  // fusing `bookProfile.structureMethodsAndResources` with non-generic items from `deadlinesAndSystems`.
+  const smr = bp.structureMethodsAndResources;
+  const rawDs = analysis.deadlinesAndSystems;
+
+  const effectiveStartCandidate =
+    (smr?.temporalArchitecture && !isGenericBookSection5Line(smr.temporalArchitecture)
+      ? smr.temporalArchitecture
+      : '') ||
+    (rawDs?.effectiveStart && !isGenericBookSection5Line(rawDs.effectiveStart)
+      ? rawDs.effectiveStart
+      : '');
+
+  const expressDeadlines: DeadlinesAndSystems['expressDeadlines'] = [];
+  const seenMilestoneKeys = new Set<string>();
+  const pushMilestone = (item: string, milestone: string, ref: string) => {
+    if (
+      !item ||
+      !milestone ||
+      isGenericBookSection5Line(item) ||
+      isGenericBookSection5Line(milestone)
+    ) {
+      return;
+    }
+    const key = normalizeBookEntityKey(`${item} ${milestone}`);
+    if (!key || seenMilestoneKeys.has(key)) return;
+    seenMilestoneKeys.add(key);
+    expressDeadlines.push({
+      item,
+      deadline: milestone,
+      legalBasis: formatBookTraceableRef(ref, undefined, lang),
+    });
+  };
+  for (const m of smr?.temporalMilestones ?? []) {
+    pushMilestone(m.item, m.milestone, m.reference);
+  }
+  for (const d of rawDs?.expressDeadlines ?? []) {
+    pushMilestone(d.item, d.deadline, d.legalBasis);
+  }
+
+  const systemsAndPlatforms: DeadlinesAndSystems['systemsAndPlatforms'] = [];
+  const seenDeviceKeys = new Set<string>();
+  const pushDevice = (name: string, usage: string, ref: string) => {
+    if (
+      !name ||
+      !usage ||
+      isGenericBookSection5Line(name) ||
+      isGenericBookSection5Line(usage)
+    ) {
+      return;
+    }
+    const key = normalizeBookEntityKey(name);
+    if (!key || seenDeviceKeys.has(key)) return;
+    seenDeviceKeys.add(key);
+    systemsAndPlatforms.push({
+      name,
+      usage,
+      legalBasis: formatBookTraceableRef(ref, undefined, lang),
+    });
+  };
+  for (const dev of smr?.narrativeOrConceptualDevices ?? []) {
+    pushDevice(dev.name, dev.usage, dev.reference);
+  }
+  for (const sys of rawDs?.systemsAndPlatforms ?? []) {
+    pushDevice(sys.name, sys.usage, sys.legalBasis);
+  }
+
+  const requiredRecords: DeadlinesAndSystems['requiredRecords'] = [];
+  const seenArtifactKeys = new Set<string>();
+  const pushArtifact = (docLabel: string, owner: string, ref: string) => {
+    if (!docLabel || isGenericBookSection5Line(docLabel)) return;
+    const key = normalizeBookEntityKey(docLabel);
+    if (!key || seenArtifactKeys.has(key)) return;
+    seenArtifactKeys.add(key);
+    requiredRecords.push({
+      document: docLabel,
+      responsible: owner && !isGenericBookSection5Line(owner) ? owner : '',
+      legalBasis: formatBookTraceableRef(ref, undefined, lang),
+    });
+  };
+  for (const art of smr?.keyArtifacts ?? []) {
+    pushArtifact(art.artifact, art.roleOrOwner ?? '', art.reference);
+  }
+  for (const rec of rawDs?.requiredRecords ?? []) {
+    pushArtifact(rec.document, rec.responsible ?? '', rec.legalBasis);
+  }
+
+  const conditionalDeadlines: DeadlinesAndSystems['conditionalDeadlines'] = [];
+  const seenLimitKeys = new Set<string>();
+  const pushLimitation = (item: string, detail: string, ref: string) => {
+    if (
+      !item ||
+      !detail ||
+      isGenericBookSection5Line(item) ||
+      isGenericBookSection5Line(detail)
+    ) {
+      return;
+    }
+    const key = normalizeBookEntityKey(`${item} ${detail}`);
+    if (!key || seenLimitKeys.has(key)) return;
+    seenLimitKeys.add(key);
+    conditionalDeadlines.push({
+      item,
+      conditionOrRegulation: detail,
+      legalBasis: formatBookTraceableRef(ref, undefined, lang),
+    });
+  };
+  for (const lim of smr?.textualLimitationsOrAmbiguities ?? []) {
+    pushLimitation(lim.item, lim.detail, lim.reference);
+  }
+  for (const cd of rawDs?.conditionalDeadlines ?? []) {
+    pushLimitation(cd.item, cd.conditionOrRegulation, cd.legalBasis);
+  }
+  if (
+    conditionalDeadlines.length === 0 &&
+    bp.truncationOrIncompletenessAlert
+  ) {
+    pushLimitation(
+      fallbacks.labels.truncationGapTopic,
+      bp.truncationOrIncompletenessAlert,
+      bp.structuralMeta?.pdfPageRange || fallbacks.labels.truncationAlert
+    );
+  }
+
+  const hasBookSection5 =
+    Boolean(effectiveStartCandidate) ||
+    expressDeadlines.length > 0 ||
+    systemsAndPlatforms.length > 0 ||
+    requiredRecords.length > 0 ||
+    conditionalDeadlines.length > 0;
+
+  const bookSection5: DeadlinesAndSystems | null = hasBookSection5
+    ? {
+        effectiveStart: effectiveStartCandidate,
+        expressDeadlines,
+        conditionalDeadlines,
+        systemsAndPlatforms,
+        requiredRecords,
+      }
+    : null;
 
   const paginationGapItem: AttentionPoint | undefined = bp.paginationDivergenceNote
     ? {
@@ -1998,16 +2552,33 @@ export function buildBookEditorialEnrichment(
       }
     : undefined;
 
+  const truncationGapItem: AttentionPoint | undefined = bp.truncationOrIncompletenessAlert
+    ? {
+        topic: fallbacks.labels.truncationGapTopic,
+        detail: bp.truncationOrIncompletenessAlert,
+        isOmissionOrGap: true,
+        documentReference:
+          bp.structuralMeta?.pdfPageRange ||
+          (lang === 'en'
+            ? 'End-of-PDF integrity check'
+            : lang === 'es'
+              ? 'Verificación de integridad final del PDF'
+              : 'Verificação de integridade final do PDF'),
+      }
+    : undefined;
+
   return {
     bookProfile: bp,
     preferredTitle: bp.workTitle || undefined,
-    preferredGenreLabel: bp.literaryGenre || undefined,
+    preferredGenreLabel: combinedGenreLabel,
     preferredCoreThesis: bp.centralPremiseOrThesis || undefined,
     leadingPanoramaRows,
     extraDeterminations,
     extraAgents,
     extraRisks,
+    bookSection5,
     paginationGapItem,
+    truncationGapItem,
   };
 }
 
@@ -2015,10 +2586,11 @@ export function buildBookEditorialEnrichment(
  * End-to-end post-processing pipeline EXCLUSIVELY for "Scan de Livros / Obras":
  * 1. Detects raw LaTeX/OCR/abrupt-cut flaws if not already provided via context.
  * 2. Deep-cleans `bookProfile` and strips artificial normative label prefixes.
- * 3. Reconciles unified part/chapter counts and pagination divergence across ALL
- *    outputs (eliminating contradictions like "21 capítulos" vs. Cap. 28 or
- *    "coincidência integral" vs. edition/PDF offsets).
- * 4. Applies package-level objective numeric IQCR penalties (prohibiting automatic 100/100).
+ * 3. Reconciles unified part/chapter counts, page ranges, pagination divergence,
+ *    and end-of-file truncation alerts across ALL outputs from one single source of truth.
+ * 4. Deduplicates canonical characters/actors (fusing function, conflict, evolution & refs)
+ *    and removes generic Section 5 filler lines (e.g., "Publicação da obra literária").
+ * 5. Applies package-level objective numeric IQCR penalties (kept strictly internal).
  *
  * Returns `analysis` untouched if not a Book/Work analysis.
  */
@@ -2077,43 +2649,90 @@ export function refineBookWorkAnalysis(
     executiveSummary: cleanedExecutive,
   };
 
-  // Unify part/chapter counts, page ranges, and pagination divergence across ALL sections & formats
+  // Unify part/chapter counts, page ranges, pagination divergence, and truncation alerts
   const {
     analysis: reconciled,
     hadPartContradiction,
     hadChapterContradiction,
     hadPaginationContradiction,
-  } = reconcileBookStructuralMetadata(preReconciled, lang);
+  } = reconcileBookStructuralMetadata(preReconciled, lang, context.bookPreScan);
 
   // Deduplicate characters/actors, parts/chapters, dilemmas, mind map branches, and metrics
   const deduped = deduplicateBookEntities(reconciled);
 
-  // Ensure unified pagination divergence note is also reflected in attentionAndGaps
+  // Strip generic/boilerplate Section 5 lines from deadlinesAndSystems in Books/Works mode
+  const rawDs = deduped.deadlinesAndSystems;
+  const cleanedDs: DeadlinesAndSystems | undefined = rawDs
+    ? {
+        effectiveStart: isGenericBookSection5Line(rawDs.effectiveStart)
+          ? ''
+          : rawDs.effectiveStart,
+        expressDeadlines: (rawDs.expressDeadlines ?? []).filter(
+          (d) =>
+            !isGenericBookSection5Line(d.item) &&
+            !isGenericBookSection5Line(d.deadline)
+        ),
+        conditionalDeadlines: (rawDs.conditionalDeadlines ?? []).filter(
+          (d) =>
+            !isGenericBookSection5Line(d.item) &&
+            !isGenericBookSection5Line(d.conditionOrRegulation)
+        ),
+        systemsAndPlatforms: (rawDs.systemsAndPlatforms ?? []).filter(
+          (s) =>
+            !isGenericBookSection5Line(s.name) &&
+            !isGenericBookSection5Line(s.usage)
+        ),
+        requiredRecords: (rawDs.requiredRecords ?? []).filter(
+          (r) => !isGenericBookSection5Line(r.document)
+        ),
+      }
+    : undefined;
+
+  // Ensure unified pagination divergence & truncation alerts are also reflected in attentionAndGaps
   const existingGaps = deduped.practicalGuidance?.attentionAndGaps ?? [];
   const hasPaginationGap = existingGaps.some((g) =>
     PAGINATION_DIVERGENCE_REGEX.test(`${g.topic} ${g.detail}`)
   );
+  const hasTruncationGap = existingGaps.some((g) =>
+    BOOK_TRUNCATION_OR_GAP_REGEX.test(`${g.topic} ${g.detail}`)
+  );
   const fallbacks = getBookLocaleFallbacks(lang);
-  const nextGaps =
-    deduped.bookProfile?.paginationDivergenceNote && !hasPaginationGap
-      ? [
-          {
-            topic: fallbacks.labels.paginationGapTopic,
-            detail: deduped.bookProfile.paginationDivergenceNote,
-            isOmissionOrGap: true,
-            documentReference:
-              lang === 'en'
-                ? 'Edition vs. PDF pagination'
-                : lang === 'es'
-                  ? 'Paginación Obra vs. PDF'
-                  : 'Paginação Obra vs. PDF',
-          },
-          ...existingGaps,
-        ]
-      : existingGaps;
+  const prependedGaps: AttentionPoint[] = [];
+
+  if (deduped.bookProfile?.truncationOrIncompletenessAlert && !hasTruncationGap) {
+    prependedGaps.push({
+      topic: fallbacks.labels.truncationGapTopic,
+      detail: deduped.bookProfile.truncationOrIncompletenessAlert,
+      isOmissionOrGap: true,
+      documentReference:
+        deduped.bookProfile.structuralMeta?.pdfPageRange ||
+        (lang === 'en'
+          ? 'End-of-PDF integrity'
+          : lang === 'es'
+            ? 'Integridad final del PDF'
+            : 'Integridade final do PDF'),
+    });
+  }
+
+  if (deduped.bookProfile?.paginationDivergenceNote && !hasPaginationGap) {
+    prependedGaps.push({
+      topic: fallbacks.labels.paginationGapTopic,
+      detail: deduped.bookProfile.paginationDivergenceNote,
+      isOmissionOrGap: true,
+      documentReference:
+        lang === 'en'
+          ? 'Edition vs. PDF pagination'
+          : lang === 'es'
+            ? 'Paginación Obra vs. PDF'
+            : 'Paginação Obra vs. PDF',
+    });
+  }
+
+  const nextGaps = [...prependedGaps, ...existingGaps];
 
   const finalBookAnalysis: NormativeAnalysis = {
     ...deduped,
+    ...(cleanedDs ? { deadlinesAndSystems: cleanedDs } : {}),
     practicalGuidance: {
       ...deduped.practicalGuidance,
       attentionAndGaps: nextGaps,

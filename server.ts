@@ -287,52 +287,66 @@ Mapeie com naturalidade e rigor os componentes pertinentes ao gênero do documen
    - "relatedNormatives": principais obras, marcos teóricos, leis ou estudos referenciados no PDF.
    - "implementationChecklist": passos práticos ou roteiro de aplicação/estudo/pesquisa derivado do documento.
    - "legalAudit": Auditoria Técnica 360° de coerência e fidelidade (leitura integrada entre problema, método e resultados; distinção entre evidência empírica, hipótese e recomendação; finalidade dos instrumentos metodológicos; controle contra generalizações indevidas; e "fidelityValidationSummary" contendo validação final de fidelidade + Avaliação Final 0–100 nos 9 critérios oficiais).`
-        : `MODO ATIVO NA INTERFACE: SCAN DE LIVROS / OBRAS (APLICANDO O MODELO 360° A LIVROS, OBRAS LITERÁRIAS, FICÇÃO ESPECULATIVA, ROMANCES, ENSAIOS, LIVROS TÉCNICOS E OBRAS DE REFERÊNCIA)
-1. ENQUADRAMENTO E ESTRUTURA NARRATIVA / CONCEITUAL (ZERO JARGÃO DE NORMA LEGAL):
-   - Leia integralmente o PDF anexado (capa, folha de rosto, sumário, prefácio, prólogo, partes, capítulos, arcos dramáticos ou progressão argumentativa, personagens/atores principais, evolução temática, dilemas/conflitos centrais, notas e epílogo/conclusões).
-   - Preencha OBRIGATORIAMENTE o objeto estruturado "bookProfile" identificando:
+        : `MODO ATIVO NA INTERFACE: SCAN DE LIVROS / OBRAS (NÍVEL BANCA EDITORIAL / CRÍTICA LITERÁRIA E DE NÃO FICÇÃO — ZERO JARGÃO DE NORMA LEGAL)
+Atue como editor-chefe literário e crítico de não ficção/ficção especulativa. Sua síntese será avaliada por especialistas humanos que exigem precisão textual, causalidade narrativa/conceitual e rigor bibliográfico.
+
+1. EXTRAÇÃO ESTRUTURAL PRÉVIA (FONTE ÚNICA ANTES DE REDIGIR):
+   - Antes de escrever uma única frase do resumo, consolide a partir do texto integral do PDF e do "RAIO-X ESTRUTURAL PRÉVIO":
      * "workTitle": título completo da obra;
-     * "authorOrInstitution": autor(es) ou instituição responsável (APENAS quando constar no PDF; deixe vazio "" se não constar);
-     * "literaryGenre": gênero real da obra (ex.: "Ficção especulativa", "Romance", "Ensaio", "Livro técnico", "Obra filosófica", "Biografia");
-     * "centralPremiseOrThesis": tese ou premissa central formulada em frase(s) completa(s);
-     * "narrativeOrArgumentativeArc": arco dramático ou progressão argumentativa da abertura ao desfecho, sem cortes abruptos;
-     * "partsAndChapters": lista das partes e capítulos principais com explicações SUBSTANCIAIS (PROIBIDO redigir frases telegráficas ou genéricas), contendo obrigatoriamente:
-       - "partOrChapter": identificação da Parte/Capítulo;
-       - "titleOrFocus": título ou foco temático;
-       - "synthesis": (a) o que acontece de central e qual tese ou virada narrativa/conceitual se consolida em frase(s) completa(s);
-       - "relationalShift": (b) como esse acontecimento ou argumento altera a relação entre personagens, grupos ou forças em jogo na obra;
-       - "nextArcConsequence": (c) qual o desdobramento ou consequência direta para o arco ou capítulo seguinte;
-       - "pageIndication": referência verificável de página da edição / PDF (ou declaração explícita de limitação se não confirmável);
-     * "mainCharactersOrActors": lista CONSOLIDADA e SEM DUPLICIDADES de personagens, vozes narrativas, atores ou interlocutores centrais com "name" (nome canônico limpo, sem sufixo de cargo após travessão ou parênteses redundantes), "roleInWork" (fundindo papel, arco e contribuições em um único registro) e "reference" (todas as referências verificáveis de capítulo/página);
-     * "centralDilemmas": dilemas, tensões éticas, conflitos dramáticos ou impasses conceituais com "dilemma", "tensionOrConflict" e "reference";
-     * "paginationDivergenceNote": se a paginação interna impressa da obra divergir da numeração de páginas do arquivo PDF (ou se o PDF não tiver numeração impressa), SINALIZE EXPLICITAMENTE essa divergência em vez de inferir números; se coincidirem integralmente, deixe "".
-   - PROIBIDO forçar rótulos administrativos ou normativos (como "vigência", "obrigações", "dispositivos", "revogação", "determinação obrigatória" ou "compliance") quando o material for literário, ficcional, filosófico ou ensaístico.
-   - Preserve com fidelidade o pensamento, o arco e o estilo do autor sem distorções, cortes bruscos ou conclusões truncadas.
-2. RASTREABILIDADE DE PARTE/CAPÍTULO, PAGINAÇÃO E LIMPEZA DE RUÍDO OCR:
-   - Associe cada ponto à Parte/Capítulo e à indicação de página disponível (ex.: "Parte II, Cap. 4 (p. 88 da edição / p. 94 do PDF)" ou "Cap. III (p. 42 do PDF)").
-   - Sempre que a paginação interna da obra divergir da numeração do PDF, sinalize explicitamente em vez de estimar ou adivinhar.
-   - Quando a localização exata de capítulo/parte ou página NÃO puder ser confirmada com segurança no trecho analisado, declare explicitamente essa limitação no idioma de saída em vez de inventar números.
-   - Elimine ruídos de OCR ou pontuação solta (como " . 151", numerações quebradas como "205)" ou letras gregas/cirílicas trocadas) nos trechos e referências montados.
-3. COMO PREENCHER AS DEMAIS CAMADAS ESTRUTURADAS PARA LIVROS / OBRAS (100% NO IDIOMA DE SAÍDA):
-   - "identification": título da obra (com autor/edição/ano, se constarem no PDF), "detectedLanguage" e síntese executiva qualificada completa (início, meio e fim, sem reticências "...") cobrindo premissa/tese, gênero, arco e arquitetura da obra com referências a partes/capítulos e páginas.
-   - "documentTheme": defina "documentNature" com o gênero real da obra (ex.: "Ficção Especulativa", "Romance Literário", "Ensaio", "Obra Filosófica", "Livro Técnico") e "contentArchetype" como "Narrativo / Argumentativo" ou "Filosófico / Literário".
-   - "executiveSummary":
-     * "normObject": obra, autor/instituição (se constar), gênero e proposta narrativa/conceitual;
-     * "appliesTo": público leitor, universo temático e contextos de diálogo da obra;
-     * "purpose": premissa central, tese principal ou conflito motor da obra;
-     * "whatEffectivelyChanges": arco dramático ou progressão argumentativa e grandes viradas;
-     * "mainDeterminations": síntese articulada das partes e capítulos estruturantes;
-     * "schoolDecisionsNeeded": reflexões centrais, sentidos e desdobramentos interpretativos;
-     * "effectiveDate": edição, ano, contexto histórico ou nota explícita de divergência entre paginação interna e PDF (deixe "" se não aplicável — nunca escreva "vigência");
-     * "revokedOrAlteredNorms": tradições, escolas, autores ou obras anteriores debatidas ou tensionadas pelo autor (deixe "" se não houver).
-   - "determinationMap": partes, capítulos, arcos ou núcleos conceituais da obra com profundidade real (ZERO descrições telegráficas): em "provision", cite Parte/Capítulo + página verificável; em "determination", explique (a) o que acontece e qual tese/virada se consolida; em "practicalImpact", explique (b) como isso altera a relação entre personagens ou forças em jogo; em "whatToDo", explique (c) qual o desdobramento/consequência para o arco seguinte; em "classification", use "Não especificado" ou "Recomendado" apenas se houver recomendação explícita do autor; em "responsible", indique a Parte/Capítulo ou eixo temático; em "conditionsOrExceptions", registre dilemas, tensões e ressalvas.
-   - "agentResponsibilities": conceitos-chave, escolas de pensamento ou vozes complementares NÃO listados em "bookProfile.mainCharactersOrActors" (PROIBIDO repetir o mesmo personagem sob variações de nome como "Heitor Valença" e "Heitor Valença — Engenheiro" — consolide papéis, arcos, contribuições e referências em uma única entrada canônica).
-   - "practicalGuidance": leitura analítica por eixo (texto da obra em "documentProvision", leitura crítica/conceitual em "technicalInterpretation" e desdobramento reflexivo/prático em "practicalGuidance").
-   - "deadlinesAndSystems": fases da progressão narrativa/editorial ou métodos/frameworks apresentados (deixe arrays vazios [] quando não se aplicarem a ficção/ensaio, sem forçar prazos artificiais).
-   - "criticalRisks": dilemas centrais, conflitos dramáticos/éticos, tensões interpretativas ou limites do trecho/edição analisada.
-   - "relatedNormatives": autores, correntes filosóficas, movimentos literários ou obras citadas ao longo do PDF.
-   - "implementationChecklist": roteiro conciso de estudo, debate crítico ou apropriação reflexiva da obra, coerente com o gênero.
-   - "legalAudit": auditoria técnica interna de diagnóstico/telemetria (uso estritamente interno do servidor, não exibido no documento final de Livros/Obras).`;
+     * "authorOrInstitution": autor(es) ou instituição responsável (APENAS quando constar no PDF; deixe "" se ausente);
+     * "literaryGenre": gênero principal real (ex.: "Ficção especulativa", "Romance literário", "Ensaio filosófico", "Não ficção científica", "Livro técnico");
+     * "subgenre": subgênero específico (ex.: "Thriller científico / ficção perceptual", "Ensaio sociopolítico", "Biografia intelectual");
+     * Partes e capítulos REAIS detectados (jamais declare uma contagem de partes ou capítulos menor do que as partes/capítulos citados no corpo);
+     * Intervalo real de páginas do PDF vs. numeração interna da obra ("paginationDivergenceNote": se divergirem ou se a edição não tiver numeração impressa, declare EXPLICITAMENTE essa divergência sem estimar);
+     * "truncationOrIncompletenessAlert": ALERTA OBRIGATÓRIO se o arquivo PDF estiver truncado, cortado no meio de frase/capítulo ou incompleto no final (ou se houve recorte intermediário na extração). Jamais invente desfecho ausente; se o arquivo estiver íntegro do início ao fim, deixe "".
+
+2. TESE E SÍNTESE EXECUTIVA DE ALTO NÍVEL (PROIBIDA "SINOPSE DE ORELHA" RASA):
+   - "centralPremiseOrThesis" (e "documentTheme.coreThesis"): abra com a tese ou premissa central em EXATAMENTE 1 a 2 frases precisas, incisivas e analíticas (proibido abrir com clichês como "Este livro conta a história de..." ou "A obra aborda...").
+   - "identification.qualifiedSummary" e "narrativeOrArgumentativeArc": elabore um panorama executivo denso que responda explicitamente: (1) qual é o problema central da obra, (2) qual o mecanismo ou conflito motor que move a narrativa/argumentação, (3) quais são as viradas decisivas que redefinem o sentido do texto e (4) qual é o sentido analítico do desfecho (ou exatamente em que ponto o exemplar termina, se estiver truncado/incompleto).
+
+3. ARCOS, PARTES E CAPÍTULOS COM CAUSALIDADE EM 4 DIMENSÕES ("partsAndChapters" e "determinationMap"):
+   - PROIBIDO redigir resumos telegráficos ou genéricos. Cada bloco de "partsAndChapters" deve responder explicitamente às 4 dimensões causais:
+     * (a) "synthesis": o que acontece de central nesta parte/capítulo e qual marco/argumento se estabelece;
+     * (b) "tensionOrHypothesisShift": qual tensão dramática, conflito ou hipótese conceitual muda de patamar neste bloco;
+     * (c) "relationalShift": como os personagens, vozes, grupos ou forças em jogo se reconfiguram a partir disso;
+     * (d) "nextArcConsequence": qual consequência concreta empurra o arco ou capítulo seguinte (ou o encerramento);
+     * "pageIndication": citação verificável de Parte/Capítulo e página (diferenciando edição vs. PDF quando divergirem, ou declarando limitação explícita se não verificável).
+
+4. PERSONAGENS, VOZES E ATORES SEM DUPLICIDADE ("mainCharactersOrActors"):
+   - Consolide CADA personagem, voz narrativa ou ator sob UM ÚNICO nome canônico limpo (ex.: ficha única para "Heitor Valença", "Amara Okafor", "Ilse Brandt" — PROIBIDO repetir o mesmo nome com variações como "Heitor Valença — Engenheiro", "Dr. Heitor Valença" ou duplicar entre "mainCharactersOrActors" e "agentResponsibilities").
+   - Para cada entidade canônica, preencha obrigatoriamente:
+     * "name": nome canônico limpo (sem cargos após travessão, sem parênteses, sem pipes);
+     * "roleInWork": função narrativa/conceitual e papel estrutural na obra;
+     * "internalConflict": conflito interno, dilema pessoal ou contradição que move o personagem/voz;
+     * "evolution": arco de transformação ou deslocamento da abertura ao desfecho;
+     * "reference": todas as referências verificáveis de Parte/Capítulo e página onde atua de forma decisiva.
+
+5. SEÇÃO DE ESTRUTURA, MÉTODOS E RECURSOS PREENCHIDA ("structureMethodsAndResources" + "deadlinesAndSystems"):
+   - PROIBIDO preencher com linhas genéricas, óbvias ou vazias (PROIBIDO escrever "Publicação da obra literária", "Lançamento do livro", "Estrutura em capítulos", "Não se aplica" ou frases de preenchimento).
+   - Preencha OBRIGATORIAMENTE "bookProfile.structureMethodsAndResources" com conteúdo real extraído do texto:
+     * "temporalArchitecture": arquitetura temporal e ritmo da obra (ex.: linearidade, saltos cronológicos, estrutura em atos, prólogo/epílogo);
+     * "narrativeOrConceptualDevices": dispositivos narrativos ou conceituais reais usados pelo autor (ex.: alternância de foco narrativo, documentos/laudos intercalados, escalada epistêmica, metáfora estruturante, revisão teórica), cada um com "name", "usage" e "reference";
+     * "temporalMilestones": marcos temporais internos, fases da trama ou cronologia argumentativa verificável no texto (com "item", "milestone", "reference");
+     * "keyArtifacts": artefatos-chave, objetos simbólicos, protocolos, documentos internos ou evidências estruturantes da obra (com "artifact", "roleOrOwner", "reference");
+     * "textualLimitationsOrAmbiguities": limitações, elipses deliberadas, lacunas de informação, ambiguidades interpretativas ou cortes reais do texto/arquivo (com "item", "detail", "reference").
+
+6. DILEMAS, TENSÕES E HIGIENE TIPOGRÁFICA TOTAL ("centralDilemmas" e "criticalRisks"):
+   - Explicite os paradoxos centrais, impasses éticos/epistêmicos e questões deixadas em aberto com honestidade intelectual, preenchendo "dilemma", "tensionOrConflict", "openQuestionOrReadingKey" (chave crítica de leitura ou pergunta que a obra deixa propositalmente em aberto) e "reference".
+   - PROIBIDO jargão administrativo/normativo ("vigência", "obrigações", "dispositivos", "revogação", "compliance"), caixas vazias ("☐", "[ ]"), pipes soltos ("Thessa|"), ruído OCR (" . 193", "ΕΙΧΟ", "FJx", "Isc-fejex.com.br") e cortes com reticências ("...").
+   - Preserve nomes próprios e siglas sempre íntegros (sem espaços estranhos nem quebras de linha no meio de nomes ou siglas).
+
+7. ALINHAMENTO DAS DEMAIS CAMADAS ESTRUTURADAS (100% NO IDIOMA DE SAÍDA):
+   - "identification": título da obra (com autor/edição se constarem), "detectedLanguage" e síntese executiva qualificada completa (problema central, mecanismo/conflito motor, viradas decisivas e sentido do desfecho, sem "sinopse de orelha" nem reticências "...").
+   - "documentTheme": "documentNature" = gênero/subgênero real; "contentArchetype" = "Narrativo / Argumentativo" ou "Filosófico / Literário"; "coreThesis" = premissa/tese em 1–2 frases precisas.
+   - "executiveSummary": preencha com profundidade analítica (obra/autor/gênero; universo temático/leitor; premissa e conflito motor; viradas e evolução; arquitetura das partes; sentidos/desdobramentos; edição/contexto/paginação; diálogos com outras obras/tradições — deixe "" em campos não aplicáveis, nunca "vigência").
+   - "determinationMap": reflita os arcos/partes/capítulos com as mesmas 4 dimensões causais e referências verificáveis (em "classification", use "Não especificado").
+   - "agentResponsibilities": APENAS vozes coletivas, instituições, conceitos-chave ou escolas de pensamento que NÃO estejam em "bookProfile.mainCharactersOrActors" (zero duplicação de personagens!).
+   - "practicalGuidance": leitura analítica por eixo (evidência na obra em "documentProvision", leitura crítica em "technicalInterpretation", desdobramento interpretativo em "practicalGuidance").
+   - "deadlinesAndSystems": espelhe os marcos temporais, dispositivos narrativos/conceituais, artefatos-chave e limitações reais de "structureMethodsAndResources" (PROIBIDO "Publicação da obra literária" ou linhas vazias).
+   - "criticalRisks": paradoxos, tensões e cuidados interpretativos coerentes com "centralDilemmas".
+   - "relatedNormatives": autores, obras, tradições ou correntes filosóficas/científicas citadas no PDF.
+   - "implementationChecklist": roteiro objetivo de estudo crítico, debate editorial ou releitura analítica.
+   - "legalAudit": uso estritamente interno de telemetria no servidor (não entregue ao usuário no PDF de Livros/Obras).`;
 
   const sharedTail = `
 
@@ -368,7 +382,7 @@ function buildProgressiveSystemInstruction(
   const languageDirective = getLanguagePromptDirective(outputLanguage);
   const bookGuard =
     scanMode === 'Scan de Livros / Obras'
-      ? `\n- ENQUADRAMENTO DE LIVROS/OBRAS: Preencha obrigatoriamente "bookProfile" (workTitle, authorOrInstitution se constar, literaryGenre, centralPremiseOrThesis, narrativeOrArgumentativeArc, partsAndChapters com synthesis + relationalShift + nextArcConsequence + pageIndication substanciais e NÃO telegráficos, mainCharactersOrActors consolidados sem duplicidade de variantes de nome, centralDilemmas e paginationDivergenceNote). Derive contagem de partes, capítulos e intervalo de páginas EXCLUSIVAMENTE da estrutura real extraída antes de redigir a abertura (jamais declare contagem menor do que partes/capítulos citados no corpo). NÃO duplique personagens/atores entre "mainCharactersOrActors" e "agentResponsibilities" (funda papéis, arcos e referências em um único registro canônico por entidade). Jamais use rótulos administrativos/normativos ("vigência", "obrigações", "dispositivos", "revogação"), caixas vazias ("☐", "[ ]"), pipes soltos ("Thessa|") ou ruído OCR (" . 193", "ΕΙΧΟ").`
+      ? `\n- ENQUADRAMENTO EDITORIAL DE LIVROS/OBRAS: Preencha obrigatoriamente "bookProfile" completo: workTitle, authorOrInstitution (se constar), literaryGenre, subgenre, centralPremiseOrThesis (1–2 frases precisas, sem sinopse de orelha), narrativeOrArgumentativeArc (problema central, conflito motor, viradas decisivas e sentido do desfecho), partsAndChapters com causalidade em 4 dimensões (synthesis, tensionOrHypothesisShift, relationalShift, nextArcConsequence + pageIndication), mainCharactersOrActors consolidados por nome canônico único com roleInWork + internalConflict + evolution + reference (PROIBIDO duplicar nomes entre mainCharactersOrActors e agentResponsibilities), structureMethodsAndResources preenchido com dispositivos narrativos/conceituais, marcos temporais, artefatos-chave e limitações/ambiguidades reais (PROIBIDO "Publicação da obra literária" ou linhas vazias), centralDilemmas com openQuestionOrReadingKey, paginationDivergenceNote e truncationOrIncompletenessAlert (alerta explícito se o PDF estiver truncado ou incompleto no final). Respeite o Raio-X Estrutural Prévio sem contradizer contagem de partes/capítulos ou páginas. Jamais use jargão normativo ("vigência", "obrigações", "dispositivos", "revogação"), caixas vazias ("☐"), pipes soltos ou ruído OCR (" . 193", "ΕΙΧΟ", "FJx", "Isc-fejex.com.br").`
       : '';
   return `Você é o motor especialista do aplicativo ${APP_PRODUCT_NAME} (${FEJEX_BRAND_NAME}) operando em MODO PROGRESSIVO ESSENCIAL (alta velocidade com rigor total do Modelo 360°).
 - Modo de leitura: ${scanMode}.
@@ -783,8 +797,20 @@ const BOOK_PROFILE_SCHEMA = {
     workTitle: { type: Type.STRING },
     authorOrInstitution: { type: Type.STRING },
     literaryGenre: { type: Type.STRING },
-    centralPremiseOrThesis: { type: Type.STRING },
-    narrativeOrArgumentativeArc: { type: Type.STRING },
+    subgenre: {
+      type: Type.STRING,
+      description: 'Subgênero literário, científico ou ensaístico específico da obra.',
+    },
+    centralPremiseOrThesis: {
+      type: Type.STRING,
+      description:
+        'Tese ou premissa central em 1 a 2 frases precisas e analíticas (sem sinopse de orelha rasa).',
+    },
+    narrativeOrArgumentativeArc: {
+      type: Type.STRING,
+      description:
+        'Panorama analítico explicando problema central, mecanismo/conflito motor, viradas decisivas e sentido do desfecho (ou limite exato se truncado).',
+    },
     partsAndChapters: {
       type: Type.ARRAY,
       items: {
@@ -795,17 +821,22 @@ const BOOK_PROFILE_SCHEMA = {
           synthesis: {
             type: Type.STRING,
             description:
-              'Explicação substancial (não telegráfica) do que acontece nesta parte/capítulo e qual tese ou virada narrativa/conceitual se consolida.',
+              '(a) O que acontece de central nesta parte/capítulo e qual marco narrativo ou tese se estabelece.',
+          },
+          tensionOrHypothesisShift: {
+            type: Type.STRING,
+            description:
+              '(b) Qual tensão dramática, conflito central ou hipótese conceitual muda de patamar neste bloco.',
           },
           relationalShift: {
             type: Type.STRING,
             description:
-              'Como os acontecimentos ou argumentos desta parte/capítulo alteram a relação entre personagens, grupos ou forças em jogo na obra.',
+              '(c) Como os personagens, vozes ou forças em jogo se reconfiguram a partir deste bloco.',
           },
           nextArcConsequence: {
             type: Type.STRING,
             description:
-              'Qual o desdobramento ou consequência direta deste ponto para o arco ou capítulo seguinte.',
+              '(d) Qual consequência concreta empurra o arco ou capítulo seguinte (ou redefine o desfecho).',
           },
           pageIndication: { type: Type.STRING },
         },
@@ -813,6 +844,7 @@ const BOOK_PROFILE_SCHEMA = {
           'partOrChapter',
           'titleOrFocus',
           'synthesis',
+          'tensionOrHypothesisShift',
           'relationalShift',
           'nextArcConsequence',
           'pageIndication',
@@ -824,11 +856,25 @@ const BOOK_PROFILE_SCHEMA = {
       items: {
         type: Type.OBJECT,
         properties: {
-          name: { type: Type.STRING },
-          roleInWork: { type: Type.STRING },
+          name: {
+            type: Type.STRING,
+            description: 'Nome canônico limpo (sem cargos após travessão, sem duplicar variantes).',
+          },
+          roleInWork: {
+            type: Type.STRING,
+            description: 'Função narrativa ou papel conceitual estruturante na obra.',
+          },
+          internalConflict: {
+            type: Type.STRING,
+            description: 'Conflito interno, dilema pessoal ou tensão que move o personagem/voz.',
+          },
+          evolution: {
+            type: Type.STRING,
+            description: 'Evolução ou transformação do personagem/voz ao longo da obra.',
+          },
           reference: { type: Type.STRING },
         },
-        required: ['name', 'roleInWork', 'reference'],
+        required: ['name', 'roleInWork', 'internalConflict', 'evolution', 'reference'],
       },
     },
     centralDilemmas: {
@@ -838,12 +884,85 @@ const BOOK_PROFILE_SCHEMA = {
         properties: {
           dilemma: { type: Type.STRING },
           tensionOrConflict: { type: Type.STRING },
+          openQuestionOrReadingKey: {
+            type: Type.STRING,
+            description:
+              'Questão deixada em aberto, paradoxo insolúvel ou chave crítica de leitura com honestidade intelectual.',
+          },
           reference: { type: Type.STRING },
         },
-        required: ['dilemma', 'tensionOrConflict', 'reference'],
+        required: ['dilemma', 'tensionOrConflict', 'openQuestionOrReadingKey', 'reference'],
       },
     },
+    structureMethodsAndResources: {
+      type: Type.OBJECT,
+      description:
+        'Seção 5 preenchida com dispositivos narrativos/conceituais, marcos temporais, artefatos-chave e limitações/ambiguidades reais do texto (PROIBIDO linhas genéricas como "Publicação da obra literária").',
+      properties: {
+        temporalArchitecture: { type: Type.STRING },
+        narrativeOrConceptualDevices: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING },
+              usage: { type: Type.STRING },
+              reference: { type: Type.STRING },
+            },
+            required: ['name', 'usage', 'reference'],
+          },
+        },
+        temporalMilestones: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              item: { type: Type.STRING },
+              milestone: { type: Type.STRING },
+              reference: { type: Type.STRING },
+            },
+            required: ['item', 'milestone', 'reference'],
+          },
+        },
+        keyArtifacts: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              artifact: { type: Type.STRING },
+              roleOrOwner: { type: Type.STRING },
+              reference: { type: Type.STRING },
+            },
+            required: ['artifact', 'roleOrOwner', 'reference'],
+          },
+        },
+        textualLimitationsOrAmbiguities: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              item: { type: Type.STRING },
+              detail: { type: Type.STRING },
+              reference: { type: Type.STRING },
+            },
+            required: ['item', 'detail', 'reference'],
+          },
+        },
+      },
+      required: [
+        'temporalArchitecture',
+        'narrativeOrConceptualDevices',
+        'temporalMilestones',
+        'keyArtifacts',
+        'textualLimitationsOrAmbiguities',
+      ],
+    },
     paginationDivergenceNote: { type: Type.STRING },
+    truncationOrIncompletenessAlert: {
+      type: Type.STRING,
+      description:
+        'Alerta explícito se o PDF estiver truncado, cortado no meio de frase/capítulo ou incompleto no final; vazio "" se íntegro.',
+    },
   },
   required: [
     'workTitle',
@@ -853,6 +972,7 @@ const BOOK_PROFILE_SCHEMA = {
     'partsAndChapters',
     'mainCharactersOrActors',
     'centralDilemmas',
+    'structureMethodsAndResources',
   ],
 };
 
@@ -909,25 +1029,56 @@ interface RawGeminiPayload {
     workTitle?: string;
     authorOrInstitution?: string;
     literaryGenre?: string;
+    subgenre?: string;
     centralPremiseOrThesis?: string;
     narrativeOrArgumentativeArc?: string;
     partsAndChapters?: Array<{
       partOrChapter?: string;
       titleOrFocus?: string;
       synthesis?: string;
+      tensionOrHypothesisShift?: string;
+      relationalShift?: string;
+      nextArcConsequence?: string;
       pageIndication?: string;
     }>;
     mainCharactersOrActors?: Array<{
       name?: string;
       roleInWork?: string;
+      internalConflict?: string;
+      evolution?: string;
       reference?: string;
     }>;
     centralDilemmas?: Array<{
       dilemma?: string;
       tensionOrConflict?: string;
+      openQuestionOrReadingKey?: string;
       reference?: string;
     }>;
+    structureMethodsAndResources?: {
+      temporalArchitecture?: string;
+      narrativeOrConceptualDevices?: Array<{
+        name?: string;
+        usage?: string;
+        reference?: string;
+      }>;
+      temporalMilestones?: Array<{
+        item?: string;
+        milestone?: string;
+        reference?: string;
+      }>;
+      keyArtifacts?: Array<{
+        artifact?: string;
+        roleOrOwner?: string;
+        reference?: string;
+      }>;
+      textualLimitationsOrAmbiguities?: Array<{
+        item?: string;
+        detail?: string;
+        reference?: string;
+      }>;
+    };
     paginationDivergenceNote?: string;
+    truncationOrIncompletenessAlert?: string;
   };
   mindMap?: {
     centralTopic?: string;
@@ -1159,7 +1310,7 @@ async function callGeminiWithFailover(
 ): Promise<GeminiFailoverResult> {
   const bookProfileUnconstrainedSnippet =
     options?.scanMode === 'Scan de Livros / Obras'
-      ? `\n  "bookProfile": { "workTitle": "título da obra", "authorOrInstitution": "autor ou instituição (ou vazio se não constar)", "literaryGenre": "gênero real (ficção especulativa, romance, ensaio, livro técnico, etc.)", "centralPremiseOrThesis": "premissa ou tese central completa", "narrativeOrArgumentativeArc": "arco dramático ou progressão argumentativa completa", "partsAndChapters": [{ "partOrChapter": "Parte/Capítulo", "titleOrFocus": "foco do capítulo", "synthesis": "explicação substancial do que ocorre e qual tese/virada se consolida", "relationalShift": "como altera a relação entre personagens ou forças em jogo", "nextArcConsequence": "desdobramento/consequência para o arco seguinte", "pageIndication": "página da edição / PDF ou declaração explícita de limitação" }], "mainCharactersOrActors": [{ "name": "nome canônico limpo sem duplicar variantes", "roleInWork": "papel, arco e contribuições consolidados em um único registro", "reference": "Parte/Cap. e página" }], "centralDilemmas": [{ "dilemma": "dilema central", "tensionOrConflict": "tensão ou conflito na obra", "reference": "Parte/Cap. e página" }], "paginationDivergenceNote": "nota explícita se paginação interna divergir da numeração do PDF, ou vazio" },`
+      ? `\n  "bookProfile": { "workTitle": "título da obra", "authorOrInstitution": "autor ou instituição (ou vazio se não constar)", "literaryGenre": "gênero principal real", "subgenre": "subgênero específico", "centralPremiseOrThesis": "premissa ou tese central em 1–2 frases precisas", "narrativeOrArgumentativeArc": "panorama analítico cobrindo problema central, conflito motor, viradas decisivas e sentido do desfecho", "partsAndChapters": [{ "partOrChapter": "Parte/Capítulo", "titleOrFocus": "foco do capítulo", "synthesis": "(a) o que acontece de central", "tensionOrHypothesisShift": "(b) qual tensão ou hipótese muda de patamar", "relationalShift": "(c) como personagens/forças se reconfiguram", "nextArcConsequence": "(d) consequência que empurra o arco seguinte", "pageIndication": "página da edição / PDF ou declaração explícita de limitação" }], "mainCharactersOrActors": [{ "name": "nome canônico limpo sem duplicar variantes", "roleInWork": "função narrativa/conceitual", "internalConflict": "conflito interno", "evolution": "evolução ao longo da obra", "reference": "Parte/Cap. e página" }], "centralDilemmas": [{ "dilemma": "paradoxo/dilema central", "tensionOrConflict": "tensão ou conflito na obra", "openQuestionOrReadingKey": "questão em aberto ou chave crítica de leitura", "reference": "Parte/Cap. e página" }], "structureMethodsAndResources": { "temporalArchitecture": "arquitetura temporal/ritmo real", "narrativeOrConceptualDevices": [{ "name": "dispositivo", "usage": "como opera na obra", "reference": "Cap./p." }], "temporalMilestones": [{ "item": "marco", "milestone": "data/fase interna real", "reference": "Cap./p." }], "keyArtifacts": [{ "artifact": "artefato-chave", "roleOrOwner": "função/vínculo na obra", "reference": "Cap./p." }], "textualLimitationsOrAmbiguities": [{ "item": "limitação/ambiguidade", "detail": "detalhe fiel ao texto", "reference": "Cap./p." }] }, "paginationDivergenceNote": "nota explícita se paginação interna divergir do PDF, ou vazio", "truncationOrIncompletenessAlert": "alerta explícito se o arquivo estiver truncado/incompleto no final, ou vazio" },`
       : '';
 
   const unconstrainedPromptSuffix = `\n\nFORMATO DE SAÍDA (CONTINGÊNCIA): Retorne EXCLUSIVAMENTE um único objeto JSON válido (sem markdown nem texto fora do JSON e sem LaTeX), com 100% dos valores redigidos no idioma de saída escolhido, seguindo exatamente esta estrutura de chaves:
@@ -1622,7 +1773,9 @@ async function createServer() {
         // Stage 2: Hybrid PDF ingestion — extract clean page-numbered UTF-8 text locally (<500ms)
         // for digital PDFs (eliminating multimodal vision latency), falling back seamlessly to
         // Gemini inlineData (<= 600 KB) or Files API (> 600 KB) for scanned/image-only PDFs.
-        const localExtraction = await extractPdfTextLocally(normalizedPdfBuffer);
+        const localExtraction = await extractPdfTextLocally(normalizedPdfBuffer, {
+          includeBookPreScan: scanMode === 'Scan de Livros / Obras',
+        });
         let documentPart: DocumentContentPart;
         let extractionMode: 'local_text' | 'multimodal_inline' | 'multimodal_files_api';
         let uploadedFileNameForCleanup: string | null = null;
@@ -1730,9 +1883,13 @@ async function createServer() {
           );
         }
 
+        if (scanMode === 'Scan de Livros / Obras' && localExtraction.bookPreScan?.promptBrief) {
+          promptLines.push(localExtraction.bookPreScan.promptBrief);
+        }
+
         const booksDirectiveNote =
           scanMode === 'Scan de Livros / Obras'
-            ? ` DIRETRIZ ESPECÍFICA DE LIVROS/OBRAS: preencha obrigatoriamente "bookProfile" identificando obra, autor/instituição (quando constar), gênero real (ficção especulativa, romance, ensaio, livro técnico, etc.), tese/premissa central, partes/capítulos, arco dramático ou progressão argumentativa, personagens/atores principais, dilemas centrais e "paginationDivergenceNote" (sinalizando explicitamente divergência entre paginação interna da obra e numeração do PDF sem inferir). APROFUNDAMENTO OBRIGATÓRIO DA SEÇÃO 2 ("partsAndChapters" e "determinationMap"): substitua descrições curtas/telegráficas por explicações substanciais em cada subitem cobrindo (a) o que acontece e qual tese/virada se consolida ("synthesis"/"determination"), (b) como isso altera a relação entre personagens ou forças em jogo ("relationalShift"/"practicalImpact") e (c) qual o desdobramento/consequência para o arco seguinte ("nextArcConsequence"/"whatToDo"), sempre com referências verificáveis de capítulo/página. CONSOLIDAÇÃO CANÔNICA DA SEÇÃO 3: cada personagem, voz ou ator deve aparecer UMA ÚNICA VEZ sob nome canônico limpo (proibido duplicar entradas como "Heitor Valença" e "Heitor Valença — Engenheiro" entre "mainCharactersOrActors" e "agentResponsibilities" — funda papéis, arcos, contribuições e referências em um único registro). Derive a contagem de partes, capítulos e intervalo de páginas EXCLUSIVAMENTE da estrutura real extraída antes de redigir a abertura (jamais declare contagem divergente das partes/capítulos citados no corpo). Jamais use rótulos administrativos/normativos ("vigência", "obrigações", "dispositivos", "revogação"), caixas vazias ("☐", "[ ]"), pipes soltos ("Thessa|") ou ruído OCR (" . 193", "ΕΙΧΟ"); entregue síntese completa sem cortes bruscos.`
+            ? ` DIRETRIZ DE EXCELÊNCIA EDITORIAL (LIVROS/OBRAS): (1) FONTE ÚNICA PRÉVIA: consolide título, autor/instituição (quando constar), gênero/subgênero, partes/capítulos reais do Raio-X, intervalo de páginas PDF vs. edição ("paginationDivergenceNote") e alerta explícito se o arquivo estiver truncado ou incompleto no final ("truncationOrIncompletenessAlert"). (2) TESE E SÍNTESE EXECUTIVA DE ALTO NÍVEL: abra "centralPremiseOrThesis"/"coreThesis" em 1–2 frases precisas e entregue em "qualifiedSummary" e "narrativeOrArgumentativeArc" um panorama que explique problema central, mecanismo/conflito motor, viradas decisivas e sentido do desfecho (PROIBIDA "sinopse de orelha" rasa). (3) CAUSALIDADE EM 4 DIMENSÕES NA SEÇÃO 2 ("partsAndChapters" e "determinationMap"): cada bloco deve responder (a) o que acontece ("synthesis"), (b) qual tensão ou hipótese muda de patamar ("tensionOrHypothesisShift"), (c) como os personagens/forças se reconfiguram ("relationalShift") e (d) qual consequência empurra o arco seguinte ("nextArcConsequence"), sempre com referências verificáveis. (4) PERSONAGENS/VOZES SEM DUPLICIDADE: consolide cada entidade sob nome canônico único fundindo função narrativa ("roleInWork"), conflito interno ("internalConflict"), evolução ("evolution") e referências verificáveis — PROIBIDO duplicar o mesmo nome entre "mainCharactersOrActors" e "agentResponsibilities". (5) SEÇÃO 5 PREENCHIDA ("structureMethodsAndResources" e "deadlinesAndSystems"): PROIBIDO linhas genéricas ou vazias (como "Publicação da obra literária"); documente dispositivos narrativos/conceituais, marcos temporais internos, artefatos-chave e limitações/ambiguidades reais do texto. (6) DILEMAS E SANITIZAÇÃO: explicite paradoxos centrais e questões em aberto ("openQuestionOrReadingKey") com honestidade intelectual; zero "ΕΙΧΟ", "FJx", "Isc-fejex.com.br", "☐", pipes soltos, jargão jurídico artificial ou reticências.`
             : '';
 
         promptLines.push(
@@ -1759,11 +1916,14 @@ async function createServer() {
 
         const essentialBooksSuffix =
           scanMode === 'Scan de Livros / Obras'
-            ? ' Inclua também "bookProfile" completo (obra, autor/instituição se constar, gênero real, tese/premissa, arco dramático/argumentativo, partes/capítulos com página, personagens/atores, dilemas centrais e nota de divergência de paginação quando houver).'
+            ? ' Inclua também "bookProfile" completo (obra, autor/instituição se constar, gênero e subgênero reais, tese/premissa em 1–2 frases precisas, panorama analítico sem sinopse rasa, partes/capítulos com 4 dimensões causais [synthesis, tensionOrHypothesisShift, relationalShift, nextArcConsequence] e página, personagens consolidados por nome canônico com roleInWork + internalConflict + evolution, structureMethodsAndResources preenchido sem linhas genéricas, dilemas com openQuestionOrReadingKey, paginationDivergenceNote e truncationOrIncompletenessAlert se truncado).'
             : '';
 
         const essentialPromptLines = [
           ...promptLines.slice(0, additionalContext ? 5 : 4),
+          ...(scanMode === 'Scan de Livros / Obras' && localExtraction.bookPreScan?.promptBrief
+            ? [localExtraction.bookPreScan.promptBrief]
+            : []),
           `MODO PROGRESSIVO ESSENCIAL (ALTA VELOCIDADE COM FIDELIDADE INTEGRAL): O documento é extenso ou denso para o tempo limite padrão. Priorize síntese objetiva, fiel à fonte e sem cortes de frase ("...") em "${languageDirective}" preenchendo EXCLUSIVAMENTE os blocos essenciais: identification (com detectedLanguage e qualifiedSummary claro em 2 a 4 parágrafos objetivos), documentTheme (com coreThesis, applicationSynthesis e verifiedMetrics literais), mindMap (4 a 5 ramos com 2 a 3 subtópicos cada), executiveSummary, priorities (4 a 5 prioridades), practicalGuidance (3 a 5 itens por eixo) e whatsappMessage completo com assinatura ${APP_SIGNATURE}.${essentialBooksSuffix}`,
         ];
 
@@ -2241,9 +2401,12 @@ async function createServer() {
         const sanitizedAnalysis =
           scanMode === 'Scan de Livros / Obras'
             ? refineBookWorkAnalysis(baseSanitized, {
-                wasTruncated: localExtraction.wasTruncated,
+                wasTruncated:
+                  localExtraction.wasTruncated ||
+                  Boolean(localExtraction.bookPreScan?.appearsTruncatedAtEnd),
                 isProgressivePartial,
                 rawFlaws: rawBookFlaws,
+                bookPreScan: localExtraction.bookPreScan,
               })
             : enforceHonestIqcrAudit(baseSanitized, {
                 wasTruncated: localExtraction.wasTruncated,

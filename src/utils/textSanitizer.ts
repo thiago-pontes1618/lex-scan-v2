@@ -97,8 +97,10 @@ function normalizeVisualHomoglyphsAndOcrNoise(raw: string): string {
     .replace(/(?:[\u2610-\u2612\u25A1\u25A2\u2B1B\u2B1C]|\u{1F532}|\u{1F533})/gu, '')
     .replace(/(^|\n)\s*(?:[•\-–—*]\s*)?\[\s*[xX✓✔]?\s*\]\s+/g, '$1')
     .replace(/\s*\[\s*\]\s+/g, ' ')
-    // 3. Repair mid-word OCR hyphenation and broken numbering across line breaks
-    .replace(/([A-Za-zÀ-ÿ]{3,})-\n([a-zà-ÿ]{2,})/g, '$1$2')
+    // 3. Repair mid-word OCR hyphenation, broken acronyms, and broken numbering across line breaks
+    .replace(/([A-Za-zÀ-ÿ]{2,})-\s*\n\s*([a-zà-ÿ]{2,})/g, '$1$2')
+    .replace(/\b([A-Z])\s*\n\s*([A-Z])\b/g, '$1$2')
+    .replace(/\b([A-Z]{2,4})\s*\n\s*([A-Z])\b/g, '$1$2')
     .replace(/\b(pp?\.|cap\.?|cap[ií]tulo|parte|se[çc][ãa]o|art\.?)\s*\n+\s*([IVXLCDM0-9]+)/gi, '$1 $2')
     .replace(/(\bp\.?\s*\d{1,3})\s*\n+\s*(\d{1,3})\b/gi, '$1$2')
     // 4. Repair OCR capital "O" misread as digit "0" before quoted words (e.g. "0 'sim'" -> "O 'sim'")
@@ -446,15 +448,97 @@ export function sanitizePdfExportText(input: string): string {
     .trim();
 }
 
+const NON_PROPER_NAME_LEADERS = new Set([
+  'o', 'a', 'os', 'as', 'um', 'uma', 'uns', 'umas', 'no', 'na', 'nos', 'nas',
+  'em', 'de', 'do', 'da', 'dos', 'das', 'ao', 'aos', 'se', 'por', 'com', 'sem',
+  'para', 'pelo', 'pela', 'pelos', 'pelas', 'quando', 'como', 'onde', 'entre',
+  'sobre', 'apos', 'antes', 'durante', 'segundo', 'conforme', 'enquanto', 'embora',
+  'porque', 'assim', 'ainda', 'tambem', 'mesmo', 'toda', 'todo', 'todos', 'todas',
+  'cada', 'este', 'esta', 'esse', 'essa', 'aquele', 'aquela', 'isto', 'isso',
+  'parte', 'capitulo', 'secao', 'resumo', 'mapa', 'autor', 'obra', 'genero',
+  'estrutura', 'dilema', 'tensao', 'conflito', 'funcao', 'evolucao', 'marcos',
+  'dispositivos', 'artefatos', 'limitacoes', 'alerta', 'nota', 'tese', 'premissa',
+  'the', 'in', 'on', 'at', 'for', 'with', 'from', 'by', 'as', 'if', 'when', 'where',
+  'el', 'la', 'los', 'las', 'en', 'con', 'sin', 'por', 'para', 'sobre', 'entre',
+]);
+
+function escapeRegExpLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Protects canonical proper names, multi-word character/author names, institutional
+ * tokens, acronyms, and compact bibliographic citations with non-breaking spaces (\u00A0)
+ * immediately prior to PDF line wrapping so jsPDF never breaks a name or acronym across lines.
+ */
+export function protectAtomicTokensForPdfWrap(
+  text: string,
+  protectedNames?: string[]
+): string {
+  if (!text) return '';
+  let out = text;
+
+  // 1. Protect explicit canonical entity/author names (longest first)
+  if (Array.isArray(protectedNames) && protectedNames.length > 0) {
+    const uniqueNames = Array.from(
+      new Set(
+        protectedNames
+          .map((n) => String(n ?? '').replace(/\s+/g, ' ').trim())
+          .filter((n) => n.includes(' ') && n.length >= 4 && n.length <= 42)
+      )
+    ).sort((a, b) => b.length - a.length);
+
+    for (const name of uniqueNames) {
+      const nbspName = name.replace(/ /g, '\u00A0');
+      const re = new RegExp(`(?<![A-Za-zÀ-ÿ])${escapeRegExpLiteral(name)}(?![A-Za-zÀ-ÿ])`, 'g');
+      out = out.replace(re, nbspName);
+    }
+  }
+
+  // 2. Protect institutional brand phrases & short bibliographic/chapter markers
+  out = out
+    .replace(/\bLex Scan\b/g, 'Lex\u00A0Scan')
+    .replace(/\b(Cap\.|Cap[ií]tulo|Parte|Livro|Vol\.|pp?\.|art\.|§)\s+([IVXLCDM0-9]+(?:[–-]\d+)?)\b/gi, '$1\u00A0$2');
+
+  // 3. Protect two-word capitalized proper names (e.g. "Heitor Valença", "Amara Okafor", "Ilse Brandt")
+  //    excluding sentence-initial stop words / section headings
+  out = out.replace(
+    /\b([A-ZÀ-Ý][a-zà-ÿ]{2,18}) ([A-ZÀ-Ý][a-zà-ÿ]{2,18})\b/g,
+    (full, first: string, second: string) => {
+      const firstNorm = first
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      const secondNorm = second
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      if (
+        NON_PROPER_NAME_LEADERS.has(firstNorm) ||
+        NON_PROPER_NAME_LEADERS.has(secondNorm)
+      ) {
+        return full;
+      }
+      return `${first}\u00A0${second}`;
+    }
+  );
+
+  // 4. Protect short acronyms preceded by single-letter Portuguese/Spanish articles or prepositions ("a ONU", "da USP")
+  out = out.replace(/\b(o|a|os|as|de|do|da|em|no|na)\s+([A-Z]{2,7})\b/g, '$1\u00A0$2');
+
+  return out;
+}
+
 /**
  * Post-processes wrapped PDF lines produced by jsPDF `splitTextToSize` to prevent
- * orphan leading punctuation (e.g. lines starting with ",", ".", ")", ";") and
- * punctuation-only orphan lines inside cards, KPIs, Mind Map nodes, and Infographic blocks.
+ * orphan leading punctuation (e.g. lines starting with ",", ".", ")", ";"),
+ * restore non-breaking spaces back to clean standard spaces for copy-paste, and
+ * drop punctuation-only orphan lines inside cards, KPIs, Mind Map nodes, and Summary blocks.
  */
 export function cleanWrappedPdfLines(rawLines: string[]): string[] {
   const result: string[] = [];
   for (const raw of rawLines) {
-    const trimmed = raw.trim();
+    const trimmed = raw.replace(/\u00A0/g, ' ').trim();
     if (!trimmed) continue;
 
     // If a line consists exclusively of stray punctuation, attach to previous line or drop
@@ -698,6 +782,9 @@ export function sanitizeNormativeAnalysis(
                 }
               : {}),
             literaryGenre: cleanPlain(analysis.bookProfile.literaryGenre),
+            ...(analysis.bookProfile.subgenre
+              ? { subgenre: cleanPlain(analysis.bookProfile.subgenre) }
+              : {}),
             centralPremiseOrThesis: cleanPlain(
               analysis.bookProfile.centralPremiseOrThesis
             ),
@@ -708,17 +795,20 @@ export function sanitizeNormativeAnalysis(
               partOrChapter?: unknown;
               titleOrFocus?: unknown;
               synthesis?: unknown;
+              tensionOrHypothesisShift?: unknown;
               relationalShift?: unknown;
               nextArcConsequence?: unknown;
               pageIndication?: unknown;
             }>(analysis.bookProfile.partsAndChapters)
               .map((p) => {
+                const tensionOrHypothesisShift = cleanPlain(p.tensionOrHypothesisShift);
                 const relationalShift = cleanPlain(p.relationalShift);
                 const nextArcConsequence = cleanPlain(p.nextArcConsequence);
                 return {
                   partOrChapter: cleanPlain(p.partOrChapter),
                   titleOrFocus: cleanPlain(p.titleOrFocus),
                   synthesis: cleanPlain(p.synthesis),
+                  ...(tensionOrHypothesisShift ? { tensionOrHypothesisShift } : {}),
                   ...(relationalShift ? { relationalShift } : {}),
                   ...(nextArcConsequence ? { nextArcConsequence } : {}),
                   pageIndication: cleanPlain(p.pageIndication),
@@ -728,29 +818,113 @@ export function sanitizeNormativeAnalysis(
             mainCharactersOrActors: safeObjectArray<{
               name?: unknown;
               roleInWork?: unknown;
+              internalConflict?: unknown;
+              evolution?: unknown;
               reference?: unknown;
             }>(analysis.bookProfile.mainCharactersOrActors)
-              .map((c) => ({
-                name: cleanPlain(c.name),
-                roleInWork: cleanPlain(c.roleInWork),
-                reference: cleanPlain(c.reference),
-              }))
+              .map((c) => {
+                const internalConflict = cleanPlain(c.internalConflict);
+                const evolution = cleanPlain(c.evolution);
+                return {
+                  name: cleanPlain(c.name),
+                  roleInWork: cleanPlain(c.roleInWork),
+                  ...(internalConflict ? { internalConflict } : {}),
+                  ...(evolution ? { evolution } : {}),
+                  reference: cleanPlain(c.reference),
+                };
+              })
               .filter((c) => Boolean(c.name && c.roleInWork)),
             centralDilemmas: safeObjectArray<{
               dilemma?: unknown;
               tensionOrConflict?: unknown;
+              openQuestionOrReadingKey?: unknown;
               reference?: unknown;
             }>(analysis.bookProfile.centralDilemmas)
-              .map((d) => ({
-                dilemma: cleanPlain(d.dilemma),
-                tensionOrConflict: cleanPlain(d.tensionOrConflict),
-                reference: cleanPlain(d.reference),
-              }))
+              .map((d) => {
+                const openQuestionOrReadingKey = cleanPlain(d.openQuestionOrReadingKey);
+                return {
+                  dilemma: cleanPlain(d.dilemma),
+                  tensionOrConflict: cleanPlain(d.tensionOrConflict),
+                  ...(openQuestionOrReadingKey ? { openQuestionOrReadingKey } : {}),
+                  reference: cleanPlain(d.reference),
+                };
+              })
               .filter((d) => Boolean(d.dilemma && d.tensionOrConflict)),
+            ...(analysis.bookProfile.structureMethodsAndResources &&
+            typeof analysis.bookProfile.structureMethodsAndResources === 'object'
+              ? {
+                  structureMethodsAndResources: {
+                    ...(analysis.bookProfile.structureMethodsAndResources.temporalArchitecture
+                      ? {
+                          temporalArchitecture: cleanPlain(
+                            analysis.bookProfile.structureMethodsAndResources.temporalArchitecture
+                          ),
+                        }
+                      : {}),
+                    narrativeOrConceptualDevices: safeObjectArray<{
+                      name?: unknown;
+                      usage?: unknown;
+                      reference?: unknown;
+                    }>(
+                      analysis.bookProfile.structureMethodsAndResources
+                        .narrativeOrConceptualDevices
+                    )
+                      .map((item) => ({
+                        name: cleanPlain(item.name),
+                        usage: cleanPlain(item.usage),
+                        reference: cleanPlain(item.reference),
+                      }))
+                      .filter((item) => Boolean(item.name && item.usage)),
+                    temporalMilestones: safeObjectArray<{
+                      item?: unknown;
+                      milestone?: unknown;
+                      reference?: unknown;
+                    }>(analysis.bookProfile.structureMethodsAndResources.temporalMilestones)
+                      .map((item) => ({
+                        item: cleanPlain(item.item),
+                        milestone: cleanPlain(item.milestone),
+                        reference: cleanPlain(item.reference),
+                      }))
+                      .filter((item) => Boolean(item.item && item.milestone)),
+                    keyArtifacts: safeObjectArray<{
+                      artifact?: unknown;
+                      roleOrOwner?: unknown;
+                      reference?: unknown;
+                    }>(analysis.bookProfile.structureMethodsAndResources.keyArtifacts)
+                      .map((item) => ({
+                        artifact: cleanPlain(item.artifact),
+                        roleOrOwner: cleanPlain(item.roleOrOwner),
+                        reference: cleanPlain(item.reference),
+                      }))
+                      .filter((item) => Boolean(item.artifact)),
+                    textualLimitationsOrAmbiguities: safeObjectArray<{
+                      item?: unknown;
+                      detail?: unknown;
+                      reference?: unknown;
+                    }>(
+                      analysis.bookProfile.structureMethodsAndResources
+                        .textualLimitationsOrAmbiguities
+                    )
+                      .map((item) => ({
+                        item: cleanPlain(item.item),
+                        detail: cleanPlain(item.detail),
+                        reference: cleanPlain(item.reference),
+                      }))
+                      .filter((item) => Boolean(item.item && item.detail)),
+                  },
+                }
+              : {}),
             ...(analysis.bookProfile.paginationDivergenceNote
               ? {
                   paginationDivergenceNote: cleanPlain(
                     analysis.bookProfile.paginationDivergenceNote
+                  ),
+                }
+              : {}),
+            ...(analysis.bookProfile.truncationOrIncompletenessAlert
+              ? {
+                  truncationOrIncompletenessAlert: cleanPlain(
+                    analysis.bookProfile.truncationOrIncompletenessAlert
                   ),
                 }
               : {}),
@@ -762,6 +936,13 @@ export function sanitizeNormativeAnalysis(
                     unifiedScopeLabel: cleanPlain(
                       analysis.bookProfile.structuralMeta.unifiedScopeLabel
                     ),
+                    ...(analysis.bookProfile.structuralMeta.truncationNote
+                      ? {
+                          truncationNote: cleanPlain(
+                            analysis.bookProfile.structuralMeta.truncationNote
+                          ),
+                        }
+                      : {}),
                   },
                 }
               : {}),
@@ -795,15 +976,19 @@ export function sanitizeNormativeAnalysis(
           }
         : undefined,
     determinationMap: Array.isArray(analysis?.determinationMap)
-      ? safeObjectArray<Record<string, unknown>>(analysis.determinationMap).map((item) => ({
-          provision: cleanPlain(item.provision),
-          determination: cleanPlain(item.determination),
-          classification: normalizeLegalClassification(String(item.classification ?? '')),
-          responsible: cleanPlain(item.responsible),
-          practicalImpact: cleanPlain(item.practicalImpact),
-          whatToDo: cleanPlain(item.whatToDo),
-          conditionsOrExceptions: cleanPlain(item.conditionsOrExceptions),
-        }))
+      ? safeObjectArray<Record<string, unknown>>(analysis.determinationMap).map((item) => {
+          const tensionShift = cleanPlain(item.tensionShift);
+          return {
+            provision: cleanPlain(item.provision),
+            determination: cleanPlain(item.determination),
+            ...(tensionShift ? { tensionShift } : {}),
+            classification: normalizeLegalClassification(String(item.classification ?? '')),
+            responsible: cleanPlain(item.responsible),
+            practicalImpact: cleanPlain(item.practicalImpact),
+            whatToDo: cleanPlain(item.whatToDo),
+            conditionsOrExceptions: cleanPlain(item.conditionsOrExceptions),
+          };
+        })
       : undefined,
     agentResponsibilities: Array.isArray(analysis?.agentResponsibilities)
       ? safeObjectArray<Record<string, unknown>>(analysis.agentResponsibilities).map((item) => ({

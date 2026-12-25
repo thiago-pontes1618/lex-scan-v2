@@ -21,6 +21,7 @@ import {
 } from './pdfI18n';
 import {
   cleanWrappedPdfLines,
+  protectAtomicTokensForPdfWrap,
   sanitizeNormativeAnalysis,
   sanitizePdfExportText,
 } from './textSanitizer';
@@ -311,6 +312,21 @@ export function buildAnalysisPdfDocument(
     doc.setTextColor(color[0], color[1], color[2]);
   };
 
+  const protectedPdfNames: string[] =
+    vm.genre === 'book_work'
+      ? Array.from(
+          new Set(
+            [
+              vm.bookProfile?.authorOrInstitution ?? '',
+              ...(vm.bookProfile?.mainCharactersOrActors ?? []).map((c) => c.name ?? ''),
+              ...(vm.agents ?? []).map((a) => a.agent ?? ''),
+            ]
+              .map((n) => sanitizePdfExportText(n).trim())
+              .filter((n) => n.length >= 3)
+          )
+        )
+      : [];
+
   const measureWrappedLines = (
     text: string,
     maxWidth: number,
@@ -320,10 +336,14 @@ export function buildAnalysisPdfDocument(
   ): string[] => {
     const clean = sanitizePdfExportText(text);
     if (!clean) return [];
+    const prepared =
+      vm.genre === 'book_work'
+        ? protectAtomicTokensForPdfWrap(clean, protectedPdfNames)
+        : clean;
     doc.setFont(font, bold ? 'bold' : 'normal');
     doc.setFontSize(fontSize);
     return cleanWrappedPdfLines(
-      doc.splitTextToSize(clean, Math.max(14, maxWidth)) as string[]
+      doc.splitTextToSize(prepared, Math.max(14, maxWidth)) as string[]
     );
   };
 
@@ -481,7 +501,12 @@ export function buildAnalysisPdfDocument(
       doc.setFont('helvetica', valueBold ? 'bold' : 'normal');
       doc.setFontSize(fontSize);
       const firstLineAvailable = maxWidth - labelWidth;
-      const words = cleanValue.split(/\s+/);
+      const inlinePrepared =
+        vm.genre === 'book_work'
+          ? protectAtomicTokensForPdfWrap(cleanValue, protectedPdfNames)
+          : cleanValue;
+      // Split ONLY on regular spaces so protected \u00A0 tokens (proper names & acronyms) stay intact
+      const words = inlinePrepared.split(/ +/);
       let firstLine = '';
       let wordIdx = 0;
 
@@ -498,7 +523,7 @@ export function buildAnalysisPdfDocument(
       }
 
       if (firstLine) {
-        const remainder = words.slice(wordIdx).join(' ');
+        const remainder = words.slice(wordIdx).join(' ').replace(/\u00A0/g, ' ');
         const remainingLines = remainder
           ? measureWrappedLines(remainder, maxWidth, fontSize, valueBold)
           : [];
@@ -509,7 +534,7 @@ export function buildAnalysisPdfDocument(
         doc.text(labelPrefix, marginX + indent, y);
 
         applyFontStyle('helvetica', valueBold, fontSize, valueColor);
-        doc.text(firstLine, marginX + indent + labelWidth, y);
+        doc.text(firstLine.replace(/\u00A0/g, ' '), marginX + indent + labelWidth, y);
         y += lh;
 
         for (const line of remainingLines) {
@@ -838,6 +863,48 @@ export function buildAnalysisPdfDocument(
 
   y += boxHeight + 6.5;
 
+  // Explicit completeness/truncation callout exclusively for Books/Works when the PDF appears truncated
+  if (
+    vm.genre === 'book_work' &&
+    vm.bookProfile?.truncationOrIncompletenessAlert
+  ) {
+    const alertEyebrow =
+      lang === 'en'
+        ? 'SOURCE INTEGRITY / TRUNCATION ALERT'
+        : lang === 'es'
+          ? 'ALERTA DE INTEGRIDAD / TRUNCAMIENTO DEL ARCHIVO'
+          : 'ALERTA DE INTEGRIDADE / TRUNCAMENTO DO ARQUIVO';
+    const alertPadX = 4.4;
+    const alertPadY = 3.0;
+    const alertInnerW = contentWidth - alertPadX * 2;
+    const alertLines = measureWrappedLines(
+      vm.bookProfile.truncationOrIncompletenessAlert,
+      alertInnerW,
+      8.5,
+      false
+    );
+    const alertLh = lineHeightFor(8.5);
+    const alertBoxH = alertPadY * 2 + 4.0 + alertLines.length * alertLh;
+
+    ensureSpace(alertBoxH + 3.5);
+    doc.setFillColor(254, 247, 232);
+    doc.setDrawColor(217, 155, 56);
+    doc.setLineWidth(0.32);
+    doc.roundedRect(marginX, y, contentWidth, alertBoxH, 1.8, 1.8, 'FD');
+
+    let alertY = y + alertPadY + 2.1;
+    applyFontStyle('helvetica', true, 7.4, COLOR_AMBER);
+    doc.text(sanitizePdfExportText(alertEyebrow), marginX + alertPadX, alertY);
+    alertY += 4.0;
+
+    applyFontStyle('helvetica', false, 8.5, COLOR_INK);
+    for (const line of alertLines) {
+      doc.text(line, marginX + alertPadX, alertY);
+      alertY += alertLh;
+    }
+    y += alertBoxH + 4.2;
+  }
+
   // =========================================================================
   // SECTION 1: Resumo Executivo Qualificado (Tese + Síntese + Dados Verificados)
   // =========================================================================
@@ -949,6 +1016,16 @@ export function buildAnalysisPdfDocument(
         valueBold: true,
         spaceAfter: 1.3,
       });
+
+      if (d.tensionShift && strings.itemTensionLabel) {
+        addLabeledField(strings.itemTensionLabel, d.tensionShift, {
+          fontSize: 8.95,
+          indent: INDENT_ITEM,
+          labelColor: COLOR_CORAL_INK,
+          valueColor: COLOR_INK,
+          spaceAfter: 1.2,
+        });
+      }
 
       if (d.practicalImpact) {
         addLabeledField(strings.itemImpactLabel, d.practicalImpact, {
