@@ -212,17 +212,18 @@ export function buildAnalysisPdfDocument(
   const INDENT_NESTED = 5.5;
   const BULLET_HANG = 3.6;
 
-  // Refined editorial palette
-  const COLOR_NAVY: RgbColor = [15, 41, 74];
-  const COLOR_COBALT: RgbColor = [29, 78, 216];
-  const COLOR_INK: RgbColor = [15, 23, 42];
-  const COLOR_BODY: RgbColor = [30, 41, 59];
-  const COLOR_MUTED: RgbColor = [71, 85, 105];
-  const COLOR_SUBTLE: RgbColor = [100, 116, 139];
-  const COLOR_AMBER: RgbColor = [180, 83, 9];
-  const COLOR_RED: RgbColor = [185, 28, 28];
+  // LexScan Editorial Brand Palette (Navy #14213D, Cream #F4EDE0, Coral #F25C54)
+  const COLOR_NAVY: RgbColor = [20, 33, 61];
+  const COLOR_COBALT: RgbColor = [242, 92, 84]; // Brand Coral accent (#F25C54)
+  const COLOR_CORAL_INK: RgbColor = [184, 50, 43]; // Accessible Coral text on Cream/White (#B8322B)
+  const COLOR_INK: RgbColor = [20, 33, 61];
+  const COLOR_BODY: RgbColor = [45, 59, 89];
+  const COLOR_MUTED: RgbColor = [79, 93, 120];
+  const COLOR_SUBTLE: RgbColor = [98, 111, 136];
+  const COLOR_AMBER: RgbColor = [168, 86, 12];
+  const COLOR_RED: RgbColor = [184, 50, 43];
 
-  // Clean white editorial top accent hairline
+  // Clean editorial top accent hairline (Navy + Coral brand bar)
   doc.setFillColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
   doc.rect(0, 0, pageWidth, 2.2, 'F');
   doc.setFillColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
@@ -254,7 +255,7 @@ export function buildAnalysisPdfDocument(
     { align: 'right' }
   );
 
-  doc.setDrawColor(226, 232, 240);
+  doc.setDrawColor(221, 211, 192);
   doc.setLineWidth(0.28);
   doc.line(marginX, 14.5, pageWidth - marginX, 14.5);
 
@@ -300,7 +301,7 @@ export function buildAnalysisPdfDocument(
   const addItemSeparator = (indent = INDENT_BASE) => {
     if (y <= continuationTopY + 2) return;
     if (y + 4 > bottomLimit) return;
-    doc.setDrawColor(226, 232, 240);
+    doc.setDrawColor(221, 211, 192);
     doc.setLineWidth(0.22);
     doc.line(marginX + indent, y, pageWidth - marginX, y);
     y += 3.2;
@@ -321,7 +322,7 @@ export function buildAnalysisPdfDocument(
       y += topSpacing;
     }
 
-    doc.setDrawColor(218, 226, 238);
+    doc.setDrawColor(221, 211, 192);
     doc.setLineWidth(0.35);
     doc.line(marginX, y, pageWidth - marginX, y);
     doc.setDrawColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
@@ -658,7 +659,7 @@ export function buildAnalysisPdfDocument(
       doc.rect(marginX, y, contentWidth, rowH, 'F');
 
       let colX = marginX;
-      applyFontStyle('helvetica', true, headerFontSize, [255, 255, 255]);
+      applyFontStyle('helvetica', true, headerFontSize, [244, 237, 224]);
       headerWrapped.forEach((lines, i) => {
         let ty = y + cellPadY + headerLh * 0.72;
         for (const line of lines) {
@@ -684,18 +685,18 @@ export function buildAnalysisPdfDocument(
       }
 
       if (rowIdx % 2 === 1) {
-        doc.setFillColor(248, 250, 252);
+        doc.setFillColor(250, 246, 238);
         doc.rect(marginX, y, contentWidth, rowH, 'F');
       }
 
-      doc.setDrawColor(218, 226, 238);
+      doc.setDrawColor(221, 211, 192);
       doc.setLineWidth(0.2);
       doc.rect(marginX, y, contentWidth, rowH, 'S');
 
       let colX = marginX;
       wrapped.forEach((lines, i) => {
         if (i > 0) {
-          doc.setDrawColor(226, 232, 240);
+          doc.setDrawColor(221, 211, 192);
           doc.setLineWidth(0.18);
           doc.line(colX, y, colX, y + rowH);
         }
@@ -760,8 +761,8 @@ export function buildAnalysisPdfDocument(
     principleLines.length * principleLh +
     boxPadBottom;
 
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(218, 226, 238);
+  doc.setFillColor(244, 237, 224);
+  doc.setDrawColor(221, 211, 192);
   doc.setLineWidth(0.32);
   doc.roundedRect(marginX, y, contentWidth, boxHeight, 2, 2, 'FD');
 
@@ -769,7 +770,7 @@ export function buildAnalysisPdfDocument(
   doc.rect(marginX, y + 1.5, 1.15, boxHeight - 3, 'F');
 
   let boxY = y + boxPadTop + 2.3;
-  applyFontStyle('helvetica', true, 7.6, COLOR_SUBTLE);
+  applyFontStyle('helvetica', true, 7.6, COLOR_CORAL_INK);
   doc.text(
     sanitizePdfExportText(`${strings.analyzedDocEyebrow} · ${strings.genreBadge.toUpperCase()}`),
     marginX + boxPadX,
@@ -813,13 +814,13 @@ export function buildAnalysisPdfDocument(
     const thesisBoxH = thesisPadY * 2 + 4.2 + thesisLines.length * thesisLh;
 
     ensureSpace(thesisBoxH + 3.5);
-    doc.setFillColor(241, 246, 255);
-    doc.setDrawColor(191, 211, 240);
-    doc.setLineWidth(0.3);
+    doc.setFillColor(250, 246, 238);
+    doc.setDrawColor(230, 138, 132);
+    doc.setLineWidth(0.32);
     doc.roundedRect(marginX, y, contentWidth, thesisBoxH, 1.8, 1.8, 'FD');
 
     let thesisY = y + thesisPadY + 2.2;
-    applyFontStyle('helvetica', true, 7.5, COLOR_COBALT);
+    applyFontStyle('helvetica', true, 7.5, COLOR_CORAL_INK);
     doc.text(
       sanitizePdfExportText(strings.coreThesisEyebrow),
       marginX + thesisPadX,
@@ -1412,12 +1413,12 @@ export function buildAnalysisPdfDocument(
         { align: 'right' }
       );
 
-      doc.setDrawColor(226, 232, 240);
+      doc.setDrawColor(221, 211, 192);
       doc.setLineWidth(0.25);
       doc.line(marginX, 13.4, pageWidth - marginX, 13.4);
     }
 
-    doc.setDrawColor(226, 232, 240);
+    doc.setDrawColor(221, 211, 192);
     doc.setLineWidth(0.25);
     doc.line(marginX, pageHeight - 14.5, pageWidth - marginX, pageHeight - 14.5);
 
@@ -1892,40 +1893,40 @@ interface BranchPalette {
 
 const MIND_MAP_PALETTES: BranchPalette[] = [
   {
-    accent: [29, 78, 216], // Cobalt
-    softFill: [239, 246, 255],
-    border: [191, 219, 254],
-    titleInk: [30, 58, 138],
+    accent: [20, 33, 61], // Brand Navy (#14213D)
+    softFill: [244, 237, 224], // Brand Cream (#F4EDE0)
+    border: [194, 184, 165],
+    titleInk: [20, 33, 61],
   },
   {
-    accent: [5, 150, 105], // Emerald
-    softFill: [236, 253, 245],
-    border: [167, 243, 208],
-    titleInk: [6, 95, 70],
+    accent: [184, 50, 43], // Accessible Brand Coral (#B8322B)
+    softFill: [253, 239, 237],
+    border: [236, 168, 163],
+    titleInk: [138, 32, 27],
   },
   {
-    accent: [180, 83, 9], // Warm Amber-Ochre (AA+ readable)
-    softFill: [255, 251, 235],
-    border: [253, 230, 138],
-    titleInk: [120, 53, 15],
+    accent: [45, 68, 114], // Deep Slate Navy
+    softFill: [244, 240, 232],
+    border: [205, 198, 184],
+    titleInk: [20, 33, 61],
   },
   {
-    accent: [109, 40, 217], // Deep Violet
-    softFill: [245, 243, 255],
-    border: [221, 214, 254],
-    titleInk: [76, 29, 149],
+    accent: [164, 88, 18], // Warm Ochre Brass
+    softFill: [252, 245, 230],
+    border: [232, 206, 158],
+    titleInk: [110, 56, 10],
   },
   {
-    accent: [190, 18, 60], // Crimson Rose
-    softFill: [255, 241, 242],
-    border: [254, 205, 211],
-    titleInk: [136, 19, 55],
+    accent: [24, 96, 88], // Deep Archival Teal
+    softFill: [240, 247, 244],
+    border: [182, 214, 204],
+    titleInk: [18, 68, 62],
   },
   {
-    accent: [15, 118, 110], // Deep Teal
-    softFill: [240, 253, 250],
-    border: [153, 246, 228],
-    titleInk: [17, 94, 89],
+    accent: [148, 44, 54], // Editorial Claret Coral
+    softFill: [252, 240, 240],
+    border: [232, 182, 186],
+    titleInk: [110, 28, 36],
   },
 ];
 

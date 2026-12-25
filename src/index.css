@@ -5,6 +5,110 @@
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-sans: "Public Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* LexScan Editorial Brand Palette */
+  --color-brand-navy: #14213d;
+  --color-brand-cream: #f4ede0;
+  --color-brand-coral: #f25c54;
+}
+
+:root {
+  /* Core Brand Primitives */
+  --brand-navy: #14213d;
+  --brand-cream: #f4ede0;
+  --brand-coral: #f25c54;
+
+  /* Light Mode Semantic Surfaces (Cream-led) */
+  --surface-canvas: #f4ede0;
+  --surface-header: rgba(244, 237, 224, 0.94);
+  --surface-card: #faf6ee;
+  --surface-elevated: #fffdf9;
+  --surface-subtle: #ece3d2;
+  --surface-tint-accent: rgba(242, 92, 84, 0.1);
+  --surface-tint-hover: rgba(20, 33, 61, 0.055);
+  --surface-banner: #14213d;
+  --surface-banner-control: #1d2f54;
+
+  /* Light Mode Semantic Typography (Navy-led, WCAG AA/AAA) */
+  --ink-primary: #14213d;
+  --ink-secondary: #2d3b59;
+  --ink-muted: #4f5d78;
+  --ink-on-banner: #f4ede0;
+  --ink-on-banner-muted: #d4cab7;
+
+  /* Light Mode Borders */
+  --border-subtle: #ddd3c0;
+  --border-strong: #c5b8a0;
+  --border-banner: rgba(242, 92, 84, 0.55);
+
+  /* Light Mode Coral Accents & CTAs */
+  --accent-primary: #f25c54;
+  --accent-hover: #fa6f67;
+  --accent-text: #b8322b;
+  --accent-text-hover: #962620;
+  --accent-on-solid: #14213d;
+  --accent-border: rgba(242, 92, 84, 0.48);
+  --accent-ring: #f25c54;
+  --accent-track: #e4d8c3;
+
+  /* Disabled & Semantic Feedback */
+  --control-disabled-bg: #e5dccb;
+  --control-disabled-ink: #6d768a;
+  --notice-warn-bg: #fbf1dc;
+  --notice-warn-border: #d8a956;
+  --notice-warn-ink: #5c3a06;
+  --notice-warn-accent: #9a5b08;
+  --notice-error-bg: #fdeceb;
+  --notice-error-border: #e68a84;
+  --notice-error-ink: #7d1e19;
+  --notice-error-accent: #b8322b;
+}
+
+html.dark {
+  /* Dark Mode Semantic Surfaces (Navy-led) */
+  --surface-canvas: #14213d;
+  --surface-header: rgba(20, 33, 61, 0.94);
+  --surface-card: #1b2b4e;
+  --surface-elevated: #22355e;
+  --surface-subtle: #0f1a31;
+  --surface-tint-accent: rgba(242, 92, 84, 0.14);
+  --surface-tint-hover: rgba(244, 237, 224, 0.065);
+  --surface-banner: #0f1a31;
+  --surface-banner-control: #1b2b4e;
+
+  /* Dark Mode Semantic Typography (Cream-led, WCAG AA/AAA) */
+  --ink-primary: #f4ede0;
+  --ink-secondary: #d8cebc;
+  --ink-muted: #b5ac9b;
+  --ink-on-banner: #f4ede0;
+  --ink-on-banner-muted: #c9bfa9;
+
+  /* Dark Mode Borders */
+  --border-subtle: rgba(244, 237, 224, 0.14);
+  --border-strong: rgba(244, 237, 224, 0.26);
+  --border-banner: rgba(242, 92, 84, 0.55);
+
+  /* Dark Mode Coral Accents & CTAs */
+  --accent-primary: #f25c54;
+  --accent-hover: #ff736b;
+  --accent-text: #ff7b73;
+  --accent-text-hover: #ff9a94;
+  --accent-on-solid: #14213d;
+  --accent-border: rgba(242, 92, 84, 0.56);
+  --accent-ring: #f25c54;
+  --accent-track: #0f1a31;
+
+  /* Disabled & Semantic Feedback */
+  --control-disabled-bg: #233355;
+  --control-disabled-ink: #8e97ab;
+  --notice-warn-bg: rgba(217, 155, 56, 0.14);
+  --notice-warn-border: rgba(240, 184, 86, 0.42);
+  --notice-warn-ink: #f8e3be;
+  --notice-warn-accent: #f3bc5a;
+  --notice-error-bg: rgba(242, 92, 84, 0.16);
+  --notice-error-border: rgba(242, 92, 84, 0.48);
+  --notice-error-ink: #ffd8d5;
+  --notice-error-accent: #ff7b73;
 }
 
 @layer base {
@@ -19,14 +123,9 @@
   }
 
   body {
-    background-color: #ffffff;
-    color: #0f172a;
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
     transition: background-color 180ms ease, color 180ms ease;
-  }
-
-  html.dark body {
-    background-color: #060911;
-    color: #e2e8f0;
   }
 
   h1, h2, h3, h4 {
@@ -40,16 +139,8 @@
   input:focus-visible,
   textarea:focus-visible,
   select:focus-visible {
-    outline: 2px solid #2563eb;
+    outline: 2px solid var(--accent-ring);
     outline-offset: 2px;
-  }
-
-  html.dark button:focus-visible,
-  html.dark a:focus-visible,
-  html.dark input:focus-visible,
-  html.dark textarea:focus-visible,
-  html.dark select:focus-visible {
-    outline-color: #38bdf8;
   }
 }
 
@@ -330,7 +421,7 @@
   }
   body {
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #14213d !important;
   }
   main {
     padding: 0 !important;

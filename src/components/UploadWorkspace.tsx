@@ -252,20 +252,20 @@ export function UploadWorkspace({
     <div className="mx-auto w-full max-w-4xl px-5 py-9 sm:px-8 lg:py-12">
       {/* Lean editorial title */}
       <header className="mb-8">
-        <h1 className="max-w-3xl font-display text-lg sm:text-xl md:text-[22px] font-semibold leading-snug tracking-tight text-slate-900 dark:text-white text-balance">
+        <h1 className="max-w-3xl font-display text-lg sm:text-xl md:text-[22px] font-semibold leading-snug tracking-tight text-[var(--ink-primary)] text-balance">
           Defina o modo de leitura, o idioma 100% convertido e os formatos desejados antes de iniciar o scan do seu PDF.
         </h1>
       </header>
 
       {/* Single cohesive workspace sheet */}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-xs divide-y divide-slate-200 dark:border-slate-800/90 dark:bg-[#0B101C] dark:shadow-none dark:divide-slate-800/80">
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-xs divide-y divide-[var(--border-subtle)] dark:shadow-none">
         {/* Block 1: 3 Scan Modes + 100% Converted Output Language Selector */}
         <section className="p-6 sm:p-8 space-y-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-200">
+            <h2 className="font-display text-sm font-semibold text-[var(--ink-primary)]">
               1. Modo de leitura e idioma de saída
             </h2>
-            <span className="text-xs text-slate-500 dark:text-slate-400">
+            <span className="text-xs text-[var(--ink-muted)]">
               Leitura fiel ao tema real do PDF
             </span>
           </div>
@@ -288,16 +288,16 @@ export function UploadWorkspace({
                   onClick={() => onSelectScanMode(mode.id)}
                   className={`lex-card-lift lex-card-enter ${staggerClass} group flex flex-col items-start gap-2 rounded-lg border p-4 text-left ${
                     isSelected
-                      ? 'border-blue-600 bg-blue-50/50 text-slate-950 shadow-xs dark:border-cyan-400 dark:bg-blue-950/45 dark:text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/25 hover:text-slate-950 dark:border-slate-800 dark:bg-[#070B14] dark:text-slate-300 dark:hover:border-blue-500/60 dark:hover:text-white'
+                      ? 'border-[var(--accent-primary)] bg-[var(--surface-tint-accent)] text-[var(--ink-primary)] shadow-xs'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--ink-secondary)] hover:border-[var(--accent-border)] hover:bg-[var(--surface-tint-hover)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
                   <div className="flex w-full items-center justify-between gap-2">
                     <div
                       className={`lex-interactive flex h-8 w-8 items-center justify-center rounded-md border ${
                         isSelected
-                          ? 'border-blue-600 bg-gradient-to-br from-blue-700 to-cyan-500 text-white shadow-xs dark:border-cyan-400/60 dark:from-blue-600 dark:to-cyan-400 dark:text-slate-950'
-                          : 'border-blue-200 bg-blue-50/80 text-blue-700 group-hover:border-blue-400 group-hover:text-blue-600 dark:border-blue-500/35 dark:bg-blue-950/60 dark:text-cyan-400 dark:group-hover:border-cyan-400/60 dark:group-hover:text-cyan-300'
+                          ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-on-solid)] shadow-xs'
+                          : 'border-[var(--border-strong)] bg-[var(--surface-subtle)] text-[var(--ink-primary)] group-hover:border-[var(--accent-border)] group-hover:text-[var(--accent-text)]'
                       }`}
                     >
                       <Icon className="h-4 w-4" />
@@ -306,19 +306,19 @@ export function UploadWorkspace({
                       aria-hidden="true"
                       className={`flex h-4 w-4 items-center justify-center rounded-full border transition-colors duration-200 ${
                         isSelected
-                          ? 'border-blue-600 bg-blue-600 dark:border-cyan-300 dark:bg-cyan-400'
-                          : 'border-blue-300 bg-transparent dark:border-blue-500/60'
+                          ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]'
+                          : 'border-[var(--border-strong)] bg-transparent'
                       }`}
                     >
                       {isSelected && (
-                        <span className="lex-check-pop h-1.5 w-1.5 rounded-full bg-white dark:bg-slate-950" />
+                        <span className="lex-check-pop h-1.5 w-1.5 rounded-full bg-[var(--accent-on-solid)]" />
                       )}
                     </span>
                   </div>
-                  <p className="font-display text-sm font-semibold leading-snug">
+                  <p className="font-display text-sm font-semibold leading-snug text-[var(--ink-primary)]">
                     {mode.label}
                   </p>
-                  <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                  <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
                     {mode.description}
                   </p>
                 </button>
@@ -327,19 +327,19 @@ export function UploadWorkspace({
           </div>
 
           {/* Language / Output Idiom Control (100% converted) */}
-          <div className="lex-interactive flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3.5 hover:border-blue-300 dark:border-slate-800 dark:bg-[#070B14] dark:hover:border-blue-500/50">
+          <div className="lex-interactive flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-4 py-3.5 hover:border-[var(--border-strong)]">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-blue-200 bg-blue-50/80 text-blue-700 dark:border-cyan-500/35 dark:bg-blue-950/60 dark:text-cyan-400">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-subtle)] text-[var(--accent-text)]">
                 <Globe aria-hidden="true" className="h-4 w-4" />
               </div>
               <div className="min-w-0">
                 <label
                   htmlFor="lexscan-output-language"
-                  className="block text-xs font-semibold text-slate-900 dark:text-slate-200"
+                  className="block text-xs font-semibold text-[var(--ink-primary)]"
                 >
                   Idioma de saída (100% convertido)
                 </label>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-[var(--ink-muted)]">
                   Converte integralmente texto, títulos, cabeçalhos dos PDFs e mensagem do WhatsApp
                 </p>
               </div>
@@ -352,7 +352,7 @@ export function UploadWorkspace({
                 onChange={(e) =>
                   onSelectOutputLanguage(e.target.value as OutputLanguage)
                 }
-                className="lex-interactive w-full appearance-none rounded-lg border border-blue-200 bg-white py-2 pl-3 pr-9 text-xs font-medium text-slate-900 hover:border-blue-500 focus:border-blue-600 dark:border-slate-700 dark:bg-[#0B101C] dark:text-slate-100 dark:hover:border-cyan-400/70 dark:focus:border-cyan-400 cursor-pointer"
+                className="lex-interactive w-full appearance-none rounded-lg border border-[var(--border-strong)] bg-[var(--surface-card)] py-2 pl-3 pr-9 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent-primary)] focus:border-[var(--accent-primary)] cursor-pointer"
               >
                 {OUTPUT_LANGUAGES.map((lang) => (
                   <option key={lang.id} value={lang.id}>
@@ -362,7 +362,7 @@ export function UploadWorkspace({
               </select>
               <ChevronDown
                 aria-hidden="true"
-                className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-600 dark:text-cyan-400"
+                className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--accent-text)]"
               />
             </div>
           </div>
@@ -372,16 +372,16 @@ export function UploadWorkspace({
         <section className="p-6 sm:p-8 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-200">
+              <h2 className="font-display text-sm font-semibold text-[var(--ink-primary)]">
                 2. Formatos desejados antes de gerar
               </h2>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
                 Escolha quais entregáveis deseja preparar para esta análise
               </p>
             </div>
 
             <div className="flex items-center gap-3 text-xs tabular-nums">
-              <span className="font-mono text-blue-700 dark:text-cyan-400/90">
+              <span className="font-mono text-[var(--accent-text)]">
                 {selectedFormats.length} de {DELIVERABLE_FORMATS.length} selecionados
               </span>
               {!allFormatsSelected && (
@@ -391,7 +391,7 @@ export function UploadWorkspace({
                     setMinFormatNotice(false);
                     onSelectAllFormats();
                   }}
-                  className="lex-interactive lex-swap-enter font-semibold text-blue-700 hover:text-blue-800 dark:text-cyan-400 dark:hover:text-cyan-300 underline-offset-4 hover:underline whitespace-nowrap"
+                  className="lex-interactive lex-swap-enter font-semibold text-[var(--accent-text)] hover:text-[var(--accent-text-hover)] underline-offset-4 hover:underline whitespace-nowrap"
                 >
                   Selecionar todos
                 </button>
@@ -417,25 +417,25 @@ export function UploadWorkspace({
                   onClick={() => handleFormatCardClick(fmt.id)}
                   className={`lex-card-lift lex-card-enter ${staggerClass} group flex items-start justify-between gap-3 rounded-lg border px-3.5 py-3 text-left ${
                     isSelected
-                      ? 'border-blue-600/85 bg-blue-50/45 text-slate-950 dark:border-cyan-400/75 dark:bg-blue-950/45 dark:text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/20 hover:text-slate-950 dark:border-slate-800 dark:bg-[#070B14] dark:text-slate-300 dark:hover:border-blue-500/60 dark:hover:text-white'
+                      ? 'border-[var(--accent-primary)] bg-[var(--surface-tint-accent)] text-[var(--ink-primary)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--surface-elevated)] text-[var(--ink-secondary)] hover:border-[var(--accent-border)] hover:bg-[var(--surface-tint-hover)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
                     <div
                       className={`lex-interactive mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${
                         isSelected
-                          ? 'border-blue-600 bg-gradient-to-br from-blue-700 to-cyan-500 text-white dark:border-cyan-400/50 dark:from-blue-600 dark:to-cyan-400 dark:text-slate-950'
-                          : 'border-blue-200 bg-blue-50/80 text-blue-700 group-hover:border-blue-400 group-hover:text-blue-600 dark:border-blue-500/35 dark:bg-blue-950/60 dark:text-cyan-400 dark:group-hover:border-cyan-400/60 dark:group-hover:text-cyan-300'
+                          ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-on-solid)]'
+                          : 'border-[var(--border-strong)] bg-[var(--surface-subtle)] text-[var(--ink-primary)] group-hover:border-[var(--accent-border)] group-hover:text-[var(--accent-text)]'
                       }`}
                     >
                       <Icon className="h-3.5 w-3.5" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold leading-snug truncate">
+                      <p className="text-xs font-semibold leading-snug text-[var(--ink-primary)] truncate">
                         {fmt.label}
                       </p>
-                      <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400 truncate">
+                      <p className="mt-0.5 text-[11px] leading-snug text-[var(--ink-muted)] truncate">
                         {fmt.detail}
                       </p>
                     </div>
@@ -445,8 +445,8 @@ export function UploadWorkspace({
                     aria-hidden="true"
                     className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors duration-180 ${
                       isSelected
-                        ? 'border-blue-600 bg-blue-600 text-white dark:border-cyan-400 dark:bg-cyan-400 dark:text-slate-950'
-                        : 'border-blue-300 bg-white dark:border-blue-500/60 dark:bg-transparent'
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-on-solid)]'
+                        : 'border-[var(--border-strong)] bg-transparent'
                     }`}
                   >
                     {isSelected && (
@@ -461,7 +461,7 @@ export function UploadWorkspace({
           {minFormatNotice && (
             <p
               role="status"
-              className="lex-swap-enter text-xs text-amber-700 dark:text-amber-300"
+              className="lex-swap-enter text-xs text-[var(--notice-warn-accent)]"
             >
               Mantenha pelo menos 1 formato selecionado para gerar os entregáveis.
             </p>
@@ -471,10 +471,10 @@ export function UploadWorkspace({
         {/* Block 3: Hybrid PDF Upload (Drag-and-drop + Device File Picker) */}
         <section className="p-6 sm:p-8 space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-200">
+            <h2 className="font-display text-sm font-semibold text-[var(--ink-primary)]">
               3. Documento PDF
             </h2>
-            <span className="font-mono text-xs tabular-nums text-slate-500">
+            <span className="font-mono text-xs tabular-nums text-[var(--ink-muted)]">
               PDF até {MAX_PDF_SIZE_LABEL} · Leitura integral
             </span>
           </div>
@@ -496,11 +496,11 @@ export function UploadWorkspace({
                 onDrop={handleDrop}
                 className={`lex-interactive rounded-lg border border-dashed px-6 py-9 text-center ${
                   isDragging
-                    ? 'border-blue-600 bg-blue-50/70 scale-[1.005] dark:border-cyan-400 dark:bg-blue-950/40'
-                    : 'border-blue-300/80 bg-white hover:border-blue-500 dark:border-blue-500/40 dark:bg-[#070B14] dark:hover:border-cyan-400/70'
+                    ? 'border-[var(--accent-primary)] bg-[var(--surface-tint-accent)] scale-[1.005]'
+                    : 'border-[var(--border-strong)] bg-[var(--surface-elevated)] hover:border-[var(--accent-primary)]'
                 }`}
               >
-                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-blue-200 bg-blue-50 text-blue-700 dark:border-cyan-500/35 dark:bg-blue-950/70 dark:text-cyan-400">
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-[var(--accent-border)] bg-[var(--surface-tint-accent)] text-[var(--accent-text)]">
                   <FileUp
                     aria-hidden="true"
                     className={`h-5 w-5 transition-transform duration-200 ${
@@ -508,12 +508,12 @@ export function UploadWorkspace({
                     }`}
                   />
                 </div>
-                <p className="mt-3.5 text-sm font-medium text-slate-900 dark:text-slate-100">
+                <p className="mt-3.5 text-sm font-medium text-[var(--ink-primary)]">
                   {isDragging
                     ? 'Solte o arquivo PDF aqui'
                     : 'Arraste e solte o PDF aqui ou escolha nos arquivos do dispositivo'}
                 </p>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                <p className="mt-1 text-xs text-[var(--ink-muted)]">
                   Normativas, artigos, livros, manuais, editais ou qualquer documento em PDF (até {MAX_PDF_SIZE_LABEL})
                 </p>
 
@@ -521,17 +521,17 @@ export function UploadWorkspace({
                   <button
                     type="button"
                     onClick={openFilePicker}
-                    className="lex-interactive inline-flex items-center gap-2 rounded-lg border border-blue-300 bg-white px-4 py-2 text-sm font-semibold text-blue-800 hover:border-blue-600 hover:bg-blue-50/60 hover:text-blue-900 dark:border-blue-500/50 dark:bg-slate-900 dark:text-cyan-300 dark:hover:border-cyan-400 dark:hover:text-white whitespace-nowrap"
+                    className="lex-interactive inline-flex items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-card)] px-4 py-2 text-sm font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--surface-tint-accent)] whitespace-nowrap"
                   >
                     <span>Escolher arquivo do dispositivo</span>
                   </button>
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center justify-center text-xs text-blue-700 dark:text-cyan-400">
+                <div className="mt-4 flex flex-wrap items-center justify-center text-xs text-[var(--accent-text)]">
                   <button
                     type="button"
                     onClick={handleLoadSamplePdf}
-                    className="lex-interactive hover:text-blue-900 dark:hover:text-cyan-300 underline-offset-4 hover:underline whitespace-nowrap"
+                    className="lex-interactive hover:text-[var(--accent-text-hover)] underline-offset-4 hover:underline whitespace-nowrap"
                   >
                     Carregar PDF de exemplo
                   </button>
@@ -544,21 +544,21 @@ export function UploadWorkspace({
                 onDrop={handleDrop}
                 className={`lex-interactive rounded-lg border px-4 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 ${
                   isDragging
-                    ? 'border-dashed border-blue-600 bg-blue-50/70 dark:border-cyan-400 dark:bg-blue-950/40'
-                    : 'border-blue-200 bg-white dark:border-blue-500/40 dark:bg-[#070B14]'
+                    ? 'border-dashed border-[var(--accent-primary)] bg-[var(--surface-tint-accent)]'
+                    : 'border-[var(--border-strong)] bg-[var(--surface-elevated)]'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-700 dark:border-cyan-500/40 dark:bg-blue-950/70 dark:text-cyan-400">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[var(--accent-border)] bg-[var(--surface-tint-accent)] text-[var(--accent-text)]">
                     <FileText className="h-5 w-5" />
                   </div>
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                    <p className="truncate text-sm font-semibold text-[var(--ink-primary)]">
                       {isDragging
                         ? 'Solte o novo PDF para substituir este arquivo'
                         : selectedFile.name}
                     </p>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    <p className="mt-0.5 text-xs text-[var(--ink-muted)] tabular-nums">
                       PDF · {formatFileSize(selectedFile.size)}
                     </p>
                   </div>
@@ -568,7 +568,7 @@ export function UploadWorkspace({
                   <button
                     type="button"
                     onClick={openFilePicker}
-                    className="lex-interactive rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-800 hover:border-blue-500 hover:bg-blue-50/50 dark:border-blue-500/40 dark:bg-slate-900 dark:text-cyan-300 dark:hover:border-cyan-400 dark:hover:text-white whitespace-nowrap"
+                    className="lex-interactive rounded-lg border border-[var(--border-strong)] bg-[var(--surface-card)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--surface-tint-accent)] whitespace-nowrap"
                   >
                     Trocar arquivo
                   </button>
@@ -576,7 +576,7 @@ export function UploadWorkspace({
                     type="button"
                     onClick={handleRemoveFile}
                     aria-label="Remover arquivo PDF"
-                    className="lex-interactive inline-flex h-8 w-8 items-center justify-center rounded-lg text-blue-600 hover:bg-blue-50 hover:text-blue-900 dark:text-cyan-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                    className="lex-interactive inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--accent-text)] hover:bg-[var(--surface-tint-accent)] hover:text-[var(--ink-primary)]"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -591,11 +591,11 @@ export function UploadWorkspace({
               type="button"
               aria-expanded={showContextField}
               onClick={() => setShowContextField((prev) => !prev)}
-              className="lex-interactive inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-900 dark:text-cyan-400 dark:hover:text-cyan-300"
+              className="lex-interactive inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-text)] hover:text-[var(--accent-text-hover)]"
             >
               <ChevronDown
                 aria-hidden="true"
-                className={`h-3.5 w-3.5 text-blue-600 dark:text-cyan-400 transition-transform duration-200 ${
+                className={`h-3.5 w-3.5 text-[var(--accent-text)] transition-transform duration-200 ${
                   showContextField ? 'rotate-180' : ''
                 }`}
               />
@@ -612,11 +612,11 @@ export function UploadWorkspace({
                   <div className="flex items-center justify-between">
                     <label
                       htmlFor="additional-context"
-                      className="text-xs text-slate-600 dark:text-slate-400"
+                      className="text-xs text-[var(--ink-secondary)]"
                     >
                       Ponto específico ou tema para priorizar na análise
                     </label>
-                    <span className="font-mono text-[11px] tabular-nums text-slate-500">
+                    <span className="font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
                       {additionalContext.length}/1000
                     </span>
                   </div>
@@ -628,7 +628,7 @@ export function UploadWorkspace({
                     value={additionalContext}
                     onChange={(e) => onChangeContext(e.target.value)}
                     placeholder={activeModeMeta.placeholderFocus}
-                    className="lex-interactive w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 dark:border-slate-800 dark:bg-[#070B14] dark:text-slate-100 dark:placeholder:text-slate-600 dark:focus:border-cyan-400 resize-y"
+                    className="lex-interactive w-full rounded-lg border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3.5 py-2.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-primary)] resize-y"
                   />
                 </div>
               </div>
@@ -655,38 +655,24 @@ export function UploadWorkspace({
                 role="alert"
                 className={`lex-swap-enter rounded-lg border px-4 py-3.5 text-xs leading-relaxed ${
                   isTemporaryNotice
-                    ? 'border-amber-300/90 bg-amber-50/90 text-amber-950 dark:border-amber-500/35 dark:bg-amber-950/30 dark:text-amber-100'
-                    : 'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-500/40 dark:bg-rose-950/35 dark:text-rose-100'
+                    ? 'border-[var(--notice-warn-border)] bg-[var(--notice-warn-bg)] text-[var(--notice-warn-ink)]'
+                    : 'border-[var(--notice-error-border)] bg-[var(--notice-error-bg)] text-[var(--notice-error-ink)]'
                 }`}
               >
                 <div className="flex items-start gap-3">
                   {isTemporaryNotice ? (
-                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--notice-warn-accent)]" />
                   ) : (
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--notice-error-accent)]" />
                   )}
                   <div className="min-w-0 flex-1 space-y-2">
                     <div className="space-y-1">
-                      <p
-                        className={`font-semibold ${
-                          isTemporaryNotice
-                            ? 'text-amber-950 dark:text-amber-200'
-                            : 'text-rose-950 dark:text-rose-200'
-                        }`}
-                      >
+                      <p className="font-semibold">
                         {isTemporaryNotice
                           ? displayError.stageLabel
                           : `Falha na etapa: ${displayError.stageLabel}`}
                       </p>
-                      <p
-                        className={
-                          isTemporaryNotice
-                            ? 'text-amber-900/95 dark:text-amber-100/90'
-                            : 'text-rose-800 dark:text-rose-100/95'
-                        }
-                      >
-                        {displayError.message}
-                      </p>
+                      <p className="opacity-95">{displayError.message}</p>
                     </div>
 
                     {canRetryDirectly && (
@@ -701,7 +687,7 @@ export function UploadWorkspace({
                                 onClearErrors();
                                 onSubmitFastMode();
                               }}
-                              className="lex-interactive inline-flex items-center gap-1.5 rounded-md border border-amber-500/80 bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 dark:border-amber-400/60 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400 transition-colors"
+                              className="lex-interactive inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-on-solid)] hover:bg-[var(--accent-hover)] transition-colors"
                             >
                               <Zap className="h-3.5 w-3.5 shrink-0" />
                               <span>Tentar em modo rápido</span>
@@ -711,11 +697,7 @@ export function UploadWorkspace({
                         <button
                           type="button"
                           onClick={handleStartAnalysis}
-                          className={`lex-interactive inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                            isTemporaryNotice
-                              ? 'border-amber-400/80 bg-white text-amber-950 hover:bg-amber-100/80 dark:border-amber-500/45 dark:bg-amber-950/60 dark:text-amber-100 dark:hover:bg-amber-900/60'
-                              : 'border-rose-300 bg-white text-rose-900 hover:bg-rose-100/80 dark:border-rose-500/45 dark:bg-rose-950/60 dark:text-rose-100 dark:hover:bg-rose-900/60'
-                          }`}
+                          className="lex-interactive inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface-card)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--surface-tint-accent)] transition-colors"
                         >
                           <RotateCw className="h-3.5 w-3.5 shrink-0" />
                           <span>Tentar novamente</span>
@@ -729,7 +711,7 @@ export function UploadWorkspace({
                               onClick={() => {
                                 onUseEssentialFormats();
                               }}
-                              className="lex-interactive inline-flex items-center gap-1.5 rounded-md border border-amber-300/90 bg-white/80 px-2.5 py-1.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100/70 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/50 transition-colors"
+                              className="lex-interactive inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent-primary)] transition-colors"
                             >
                               <span>Usar formatos essenciais (3)</span>
                             </button>
@@ -739,7 +721,7 @@ export function UploadWorkspace({
                           <button
                             type="button"
                             onClick={() => setShowContextField(true)}
-                            className="lex-interactive inline-flex items-center gap-1.5 rounded-md border border-amber-300/90 bg-white/80 px-2.5 py-1.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100/70 dark:border-amber-500/35 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/50 transition-colors"
+                            className="lex-interactive inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent-primary)] transition-colors"
                           >
                             <span>Definir foco por tema</span>
                           </button>
@@ -747,7 +729,7 @@ export function UploadWorkspace({
 
                         {displayError.suggestedWaitSeconds &&
                           displayError.errorCategory !== 'timeout' && (
-                            <span className="text-[11px] text-amber-800/85 dark:text-amber-200/75">
+                            <span className="text-[11px] opacity-85">
                               Sugestão: aguarde cerca de {displayError.suggestedWaitSeconds}s antes de reenviar.
                             </span>
                           )}
@@ -756,22 +738,10 @@ export function UploadWorkspace({
 
                     {displayError.technicalDetail && (
                       <details className="group pt-0.5">
-                        <summary
-                          className={`cursor-pointer select-none text-[11px] font-medium underline-offset-2 hover:underline ${
-                            isTemporaryNotice
-                              ? 'text-amber-800/90 dark:text-amber-300/85'
-                              : 'text-rose-700/90 dark:text-rose-300/85'
-                          }`}
-                        >
+                        <summary className="cursor-pointer select-none text-[11px] font-medium underline-offset-2 hover:underline opacity-90">
                           Detalhes técnicos
                         </summary>
-                        <p
-                          className={`mt-1.5 rounded border px-2.5 py-2 font-mono text-[11px] leading-relaxed break-words ${
-                            isTemporaryNotice
-                              ? 'border-amber-200/90 bg-white/75 text-amber-900 dark:border-amber-500/25 dark:bg-slate-950/50 dark:text-amber-200/90'
-                              : 'border-rose-200/90 bg-white/75 text-rose-800 dark:border-rose-500/25 dark:bg-slate-950/50 dark:text-rose-200/90'
-                          }`}
-                        >
+                        <p className="mt-1.5 rounded border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-2.5 py-2 font-mono text-[11px] leading-relaxed text-[var(--ink-secondary)] break-words">
                           {displayError.technicalDetail}
                         </p>
                       </details>
@@ -783,23 +753,23 @@ export function UploadWorkspace({
           })()}
 
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--ink-secondary)] tabular-nums">
               <span>
                 Modo:{' '}
-                <strong className="font-semibold text-slate-900 dark:text-slate-100">
+                <strong className="font-semibold text-[var(--ink-primary)]">
                   {activeModeMeta.shortLabel}
                 </strong>
               </span>
-              <span aria-hidden="true" className="text-blue-400 dark:text-cyan-500">·</span>
+              <span aria-hidden="true" className="text-[var(--accent-text)]">·</span>
               <span>
                 Idioma:{' '}
-                <strong className="font-semibold text-slate-900 dark:text-slate-100">
+                <strong className="font-semibold text-[var(--ink-primary)]">
                   {activeLanguageMeta.shortLabel}
                 </strong>
               </span>
-              <span aria-hidden="true" className="text-blue-400 dark:text-cyan-500">·</span>
+              <span aria-hidden="true" className="text-[var(--accent-text)]">·</span>
               <span>
-                <strong className="font-semibold text-slate-900 dark:text-slate-100">
+                <strong className="font-semibold text-[var(--ink-primary)]">
                   {selectedFormats.length}
                 </strong>{' '}
                 {selectedFormats.length === 1 ? 'formato' : 'formatos'}
@@ -810,7 +780,7 @@ export function UploadWorkspace({
               type="button"
               onClick={handleStartAnalysis}
               disabled={!selectedFile || isLoading || selectedFormats.length === 0}
-              className="lex-interactive group inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-700 via-blue-600 to-cyan-600 px-6 py-2.5 text-sm font-semibold text-white hover:from-blue-800 hover:via-blue-700 hover:to-cyan-500 disabled:cursor-not-allowed disabled:from-slate-200 disabled:via-slate-200 disabled:to-slate-200 disabled:text-slate-400 dark:from-blue-600 dark:via-sky-500 dark:to-cyan-400 dark:text-slate-950 dark:hover:from-blue-500 dark:hover:via-sky-400 dark:hover:to-cyan-300 dark:disabled:from-slate-800 dark:disabled:via-slate-800 dark:disabled:to-slate-800 dark:disabled:text-slate-500 whitespace-nowrap shadow-xs"
+              className="lex-interactive group inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] px-6 py-2.5 text-sm font-semibold text-[var(--accent-on-solid)] hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:bg-[var(--control-disabled-bg)] disabled:text-[var(--control-disabled-ink)] whitespace-nowrap shadow-xs"
             >
               <span>{isLoading ? 'Processando PDF...' : 'Iniciar scan'}</span>
               <ArrowRight className="h-4 w-4 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 group-disabled:translate-x-0" />
@@ -820,9 +790,9 @@ export function UploadWorkspace({
       </div>
 
       {/* Quiet, unboxed deliverables summary strip */}
-      <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-6 border-t border-slate-200 pt-6 text-xs leading-relaxed text-slate-600 dark:border-slate-800/80 dark:text-slate-400">
+      <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-6 border-t border-[var(--border-subtle)] pt-6 text-xs leading-relaxed text-[var(--ink-secondary)]">
         <div>
-          <p className="font-medium text-slate-900 dark:text-slate-200">
+          <p className="font-medium text-[var(--ink-primary)]">
             Idioma 100% convertido
           </p>
           <p className="mt-1">
@@ -830,7 +800,7 @@ export function UploadWorkspace({
           </p>
         </div>
         <div>
-          <p className="font-medium text-slate-900 dark:text-slate-200">
+          <p className="font-medium text-[var(--ink-primary)]">
             Fidelidade temática sem invenções
           </p>
           <p className="mt-1">
@@ -838,7 +808,7 @@ export function UploadWorkspace({
           </p>
         </div>
         <div>
-          <p className="font-medium text-slate-900 dark:text-slate-200">
+          <p className="font-medium text-[var(--ink-primary)]">
             Sessão salva em cache local
           </p>
           <p className="mt-1">

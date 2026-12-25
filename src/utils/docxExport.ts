@@ -51,19 +51,20 @@ import {
 } from './summaryEditorial';
 
 const FONT_FAMILY = 'Calibri';
-const COLOR_NAVY = '0F294A';
-const COLOR_COBALT = '1D4ED8';
-const COLOR_INK = '0F172A';
-const COLOR_BODY = '1E293B';
-const COLOR_MUTED = '475569';
-const COLOR_SUBTLE = '64748B';
-const COLOR_BORDER = 'CBD5E1';
-const COLOR_SOFT_BG = 'F8FAFC';
-const COLOR_THESIS_BG = 'EFF6FF';
-const COLOR_THESIS_BORDER = 'BFDBFE';
-const COLOR_WARN_BG = 'FFFBEB';
-const COLOR_WARN_BORDER = 'FDE68A';
-const COLOR_WARN_INK = '92400E';
+const COLOR_NAVY = '14213D'; // Brand Navy
+const COLOR_COBALT = 'B8322B'; // Accessible Coral accent text & rules (5.1:1 on Cream)
+const COLOR_CORAL = 'F25C54'; // Brand Coral hairline accent
+const COLOR_INK = '14213D';
+const COLOR_BODY = '2D3B59';
+const COLOR_MUTED = '4F5D78';
+const COLOR_SUBTLE = '626F88';
+const COLOR_BORDER = 'DDD3C0'; // Warm Cream border
+const COLOR_SOFT_BG = 'FAF6EE'; // Warm Editorial Cream row stripe
+const COLOR_THESIS_BG = 'F4EDE0'; // Brand Cream callout fill
+const COLOR_THESIS_BORDER = 'F25C54'; // Brand Coral callout border
+const COLOR_WARN_BG = 'FDECEB';
+const COLOR_WARN_BORDER = 'E68A84';
+const COLOR_WARN_INK = '9A2B24';
 
 // A4 usable width in twips with 20mm (1134 twips) margins on each side: 11906 - 2268 = 9638
 const PAGE_MARGIN_TWIPS = 1134;
@@ -82,7 +83,7 @@ function makeSectionHeading(num: string, title: string): Paragraph {
       bottom: {
         style: BorderStyle.SINGLE,
         size: 8,
-        color: COLOR_COBALT,
+        color: COLOR_CORAL,
         space: 4,
       },
     },
@@ -315,7 +316,7 @@ function makeStyledTable(
           margins: { top: 100, bottom: 100, left: 120, right: 120 },
           borders: {
             top: tableBorder,
-            bottom: { style: BorderStyle.SINGLE, size: 6, color: COLOR_COBALT },
+            bottom: { style: BorderStyle.SINGLE, size: 6, color: COLOR_CORAL },
             left: tableBorder,
             right: tableBorder,
           },
@@ -327,7 +328,7 @@ function makeStyledTable(
                   text: cleanText(header) || '—',
                   bold: true,
                   size: 18,
-                  color: 'FFFFFF',
+                  color: 'F4EDE0',
                   font: FONT_FAMILY,
                 }),
               ],
@@ -397,7 +398,7 @@ function buildQualifiedSummaryDocxDocument(
     new Paragraph({
       spacing: { before: 0, after: 60 },
       border: {
-        top: { style: BorderStyle.SINGLE, size: 18, color: COLOR_COBALT, space: 10 },
+        top: { style: BorderStyle.SINGLE, size: 18, color: COLOR_CORAL, space: 10 },
       },
       children: [
         new TextRun({
@@ -950,7 +951,7 @@ export function buildAnalysisDocxDocument(
     new Paragraph({
       spacing: { before: 0, after: 60 },
       border: {
-        top: { style: BorderStyle.SINGLE, size: 18, color: COLOR_COBALT, space: 10 },
+        top: { style: BorderStyle.SINGLE, size: 18, color: COLOR_CORAL, space: 10 },
       },
       children: [
         new TextRun({

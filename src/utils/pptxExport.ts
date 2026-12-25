@@ -47,8 +47,8 @@ const SLIDE_H = 5.625; // 16:9 widescreen height in inches
 const MARGIN_X = 0.55;
 const CONTENT_W = SLIDE_W - MARGIN_X * 2; // 8.9 in
 
-const COLOR_CRIMSON: RgbColor = [185, 28, 28];
-const COLOR_AMBER: RgbColor = [180, 83, 9];
+const COLOR_CRIMSON: RgbColor = [184, 50, 43];
+const COLOR_AMBER: RgbColor = [164, 88, 18];
 
 function clean(text?: string | null): string {
   return sanitizePdfExportText(text ?? '');

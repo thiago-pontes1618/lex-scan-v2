@@ -54,27 +54,27 @@ import {
   cleanCompleteProse,
 } from './summaryEditorial';
 
-const COLOR_DARK_BG: RgbColor = [6, 9, 17];
-const COLOR_NAVY: RgbColor = [15, 41, 74];
-const COLOR_INK: RgbColor = [15, 23, 42];
-const COLOR_BODY: RgbColor = [30, 41, 59];
-const COLOR_MUTED: RgbColor = [71, 85, 105];
-const COLOR_SUBTLE: RgbColor = [100, 116, 139];
-const COLOR_BORDER: RgbColor = [226, 232, 240];
-const COLOR_CANVAS: RgbColor = [248, 250, 252];
-const COLOR_COBALT: RgbColor = [29, 78, 216];
-const COLOR_SKY: RgbColor = [14, 165, 233];
-const COLOR_EMERALD: RgbColor = [4, 120, 87];
-const COLOR_AMBER: RgbColor = [180, 83, 9];
-const COLOR_CRIMSON: RgbColor = [185, 28, 28];
+const COLOR_DARK_BG: RgbColor = [20, 33, 61]; // Brand Navy (#14213D)
+const COLOR_NAVY: RgbColor = [20, 33, 61]; // Brand Navy (#14213D)
+const COLOR_INK: RgbColor = [20, 33, 61]; // Brand Navy Ink (#14213D)
+const COLOR_BODY: RgbColor = [45, 59, 89]; // Deep Navy Body (#2D3B59)
+const COLOR_MUTED: RgbColor = [79, 93, 120]; // Muted Navy (#4F5D78)
+const COLOR_SUBTLE: RgbColor = [98, 111, 136];
+const COLOR_BORDER: RgbColor = [221, 211, 192]; // Warm Cream Hairline (#DDD3C0)
+const COLOR_CANVAS: RgbColor = [244, 237, 224]; // Brand Cream (#F4EDE0)
+const COLOR_COBALT: RgbColor = [242, 92, 84]; // Brand Coral Accent (#F25C54)
+const COLOR_SKY: RgbColor = [184, 50, 43]; // Accessible Editorial Coral (#B8322B)
+const COLOR_EMERALD: RgbColor = [24, 96, 88]; // Archival Deep Teal
+const COLOR_AMBER: RgbColor = [164, 88, 18]; // Warm Ochre
+const COLOR_CRIMSON: RgbColor = [184, 50, 43]; // Deep Coral Alert
 
 const ACCENT_PALETTE: RgbColor[] = [
-  [29, 78, 216], // Cobalt
-  [4, 120, 87], // Emerald
-  [180, 83, 9], // Amber
-  [14, 116, 144], // Cyan
-  [109, 40, 217], // Violet
-  [185, 28, 28], // Crimson
+  [20, 33, 61], // Brand Navy (#14213D)
+  [242, 92, 84], // Brand Coral (#F25C54)
+  [45, 68, 114], // Slate Navy
+  [184, 50, 43], // Deep Coral
+  [164, 88, 18], // Warm Ochre
+  [24, 96, 88], // Archival Teal
 ];
 
 function getSafeFileBase(fileName: string): string {
@@ -145,11 +145,7 @@ function drawCorporateBanner(
   includeBrand = true
 ): void {
   const activeLogo = includeBrand ? logoDataUrl : null;
-  if (includeBrand) {
-    doc.setFillColor(0, 0, 0);
-  } else {
-    doc.setFillColor(15, 23, 42);
-  }
+  doc.setFillColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
   doc.rect(0, 0, pageWidth, bannerHeight, 'F');
 
   doc.setFillColor(COLOR_COBALT[0], COLOR_COBALT[1], COLOR_COBALT[2]);
@@ -164,7 +160,7 @@ function drawCorporateBanner(
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12.2);
-  doc.setTextColor(255, 255, 255);
+  doc.setTextColor(244, 237, 224);
   doc.text(
     sanitizePdfExportText(
       includeBrand ? `${EXPORT_BRAND_MARK} · ${titleSuffix}` : titleSuffix
@@ -175,7 +171,7 @@ function drawCorporateBanner(
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.2);
-  doc.setTextColor(203, 213, 225);
+  doc.setTextColor(220, 211, 195);
   doc.text(
     truncateToWidth(
       doc,

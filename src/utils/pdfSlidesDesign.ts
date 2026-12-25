@@ -62,206 +62,84 @@ export interface SlideThemeSpec {
   alertHeading: RgbColor;
 }
 
+const LEXSCAN_BRAND_BASE = {
+  dominant: [20, 33, 61] as RgbColor, // Brand Navy (#14213D)
+  support: [34, 53, 94] as RgbColor, // Elevated Navy (#22355E)
+  accentOnDark: [242, 92, 84] as RgbColor, // Brand Coral (#F25C54 — 4.89:1 on Navy)
+  accentOnLight: [184, 50, 43] as RgbColor, // Accessible Editorial Coral (#B8322B — 5.1:1 on Cream)
+  supportOnLight: [20, 33, 61] as RgbColor, // Brand Navy on Cream (13.7:1)
+  coverDecorStroke: [52, 74, 118] as RgbColor,
+  coverDecorSoftFill: [29, 46, 84] as RgbColor,
+  coverTitle: [244, 237, 224] as RgbColor, // Brand Cream (#F4EDE0 — 13.7:1 on Navy)
+  coverSubtitle: [220, 211, 195] as RgbColor, // Soft Cream (11.1:1 on Navy)
+  coverMuted: [181, 172, 155] as RgbColor, // Muted Warm Sand (7.4:1 on Navy)
+  slideBg: [250, 246, 238] as RgbColor, // Warm Editorial Cream Paper (#FAF6EE)
+  surface: [244, 237, 224] as RgbColor, // Brand Cream Surface (#F4EDE0)
+  border: [221, 211, 192] as RgbColor, // Warm Cream Hairline (#DDD3C0)
+  ink: [20, 33, 61] as RgbColor, // Brand Navy Ink (#14213D)
+  body: [45, 59, 89] as RgbColor, // Deep Navy Body (#2D3B59)
+  muted: [79, 93, 120] as RgbColor, // Muted Navy Metadata (#4F5D78)
+  alertSurface: [253, 236, 235] as RgbColor, // Soft Coral Tint (#FDECEB)
+  alertBorder: [230, 138, 132] as RgbColor, // Coral Hairline (#E68A84)
+  alertHeading: [168, 42, 36] as RgbColor, // Deep Coral Heading (#A82A24)
+};
+
 const SLIDE_THEMES: Record<SlideThemeKey, SlideThemeSpec> = {
   legal_institutional: {
     key: 'legal_institutional',
     headingFont: 'times',
     bodyFont: 'helvetica',
     motif: 'architectural',
-    dominant: [15, 29, 56], // Deep Midnight Navy
-    support: [34, 62, 108], // Institutional Slate Blue
-    accentOnDark: [232, 186, 98], // Burnished Gold (high contrast on navy)
-    accentOnLight: [142, 92, 14], // Deep Ochre Gold (WCAG AA on warm ivory)
-    supportOnLight: [25, 56, 108],
-    coverDecorStroke: [46, 72, 118],
-    coverDecorSoftFill: [22, 41, 76],
-    coverTitle: [255, 255, 255],
-    coverSubtitle: [216, 226, 240],
-    coverMuted: [165, 182, 206],
-    slideBg: [251, 250, 247], // Archival Warm Ivory
-    surface: [243, 241, 236],
-    border: [219, 214, 204],
-    ink: [17, 24, 39],
-    body: [42, 51, 66],
-    muted: [88, 96, 110],
-    alertSurface: [253, 247, 236],
-    alertBorder: [230, 204, 156],
-    alertHeading: [138, 72, 12],
+    ...LEXSCAN_BRAND_BASE,
   },
   science_tech: {
     key: 'science_tech',
     headingFont: 'helvetica',
     bodyFont: 'helvetica',
     motif: 'grid-precision',
-    dominant: [11, 20, 38], // Obsidian Deep Indigo
-    support: [28, 74, 178], // Precision Cobalt
-    accentOnDark: [103, 224, 246], // Luminous Technical Cyan
-    accentOnLight: [11, 106, 132], // Deep Teal-Cyan
-    supportOnLight: [24, 68, 168],
-    coverDecorStroke: [35, 58, 98],
-    coverDecorSoftFill: [18, 32, 58],
-    coverTitle: [255, 255, 255],
-    coverSubtitle: [208, 222, 242],
-    coverMuted: [152, 174, 202],
-    slideBg: [255, 255, 255], // Crisp Gallery White
-    surface: [245, 248, 252],
-    border: [221, 229, 240],
-    ink: [13, 22, 38],
-    body: [38, 50, 68],
-    muted: [84, 98, 118],
-    alertSurface: [254, 248, 238],
-    alertBorder: [238, 210, 162],
-    alertHeading: [152, 74, 14],
+    ...LEXSCAN_BRAND_BASE,
   },
   health_bio: {
     key: 'health_bio',
     headingFont: 'helvetica',
     bodyFont: 'helvetica',
     motif: 'orbital',
-    dominant: [13, 52, 54], // Deep Clinical Teal
-    support: [22, 92, 92], // Calm Botanical Teal
-    accentOnDark: [122, 224, 202], // Soft Seafoam Mint
-    accentOnLight: [13, 108, 96], // Deep Emerald-Teal
-    supportOnLight: [18, 84, 86],
-    coverDecorStroke: [36, 94, 96],
-    coverDecorSoftFill: [20, 68, 70],
-    coverTitle: [255, 255, 255],
-    coverSubtitle: [209, 234, 230],
-    coverMuted: [154, 194, 190],
-    slideBg: [249, 252, 251], // Cool Clinical Alabaster
-    surface: [239, 246, 244],
-    border: [212, 228, 224],
-    ink: [16, 36, 38],
-    body: [39, 60, 62],
-    muted: [82, 104, 106],
-    alertSurface: [253, 247, 238],
-    alertBorder: [232, 206, 164],
-    alertHeading: [146, 74, 16],
+    ...LEXSCAN_BRAND_BASE,
   },
   finance_business: {
     key: 'finance_business',
     headingFont: 'times',
     bodyFont: 'helvetica',
     motif: 'monolith',
-    dominant: [18, 36, 32], // Executive Pine Charcoal
-    support: [26, 78, 64], // Heritage Forest Green
-    accentOnDark: [230, 186, 102], // Refined Warm Brass
-    accentOnLight: [136, 92, 18], // Deep Bronze-Brass
-    supportOnLight: [22, 78, 62],
-    coverDecorStroke: [44, 78, 68],
-    coverDecorSoftFill: [25, 50, 44],
-    coverTitle: [255, 255, 255],
-    coverSubtitle: [214, 230, 224],
-    coverMuted: [160, 186, 178],
-    slideBg: [250, 250, 247], // Crisp Warm Paper
-    surface: [241, 242, 237],
-    border: [216, 220, 212],
-    ink: [19, 30, 27],
-    body: [44, 56, 52],
-    muted: [88, 100, 96],
-    alertSurface: [253, 246, 236],
-    alertBorder: [228, 200, 156],
-    alertHeading: [142, 72, 14],
+    ...LEXSCAN_BRAND_BASE,
   },
   education_pedagogy: {
     key: 'education_pedagogy',
     headingFont: 'helvetica',
     bodyFont: 'helvetica',
     motif: 'editorial-lines',
-    dominant: [20, 39, 78], // Academic Royal Sapphire
-    support: [37, 86, 172], // Scholars Cobalt
-    accentOnDark: [246, 190, 92], // Warm Scholar Amber
-    accentOnLight: [152, 86, 10], // Deep Warm Amber
-    supportOnLight: [28, 72, 154],
-    coverDecorStroke: [52, 84, 142],
-    coverDecorSoftFill: [28, 52, 100],
-    coverTitle: [255, 255, 255],
-    coverSubtitle: [216, 228, 246],
-    coverMuted: [162, 184, 214],
-    slideBg: [252, 252, 250], // Clean Academic Paper
-    surface: [243, 246, 251],
-    border: [218, 226, 238],
-    ink: [17, 27, 48],
-    body: [41, 52, 72],
-    muted: [86, 98, 118],
-    alertSurface: [254, 248, 236],
-    alertBorder: [234, 206, 154],
-    alertHeading: [148, 74, 12],
+    ...LEXSCAN_BRAND_BASE,
   },
   sustainability_env: {
     key: 'sustainability_env',
     headingFont: 'times',
     bodyFont: 'helvetica',
     motif: 'botanical-curves',
-    dominant: [20, 48, 34], // Deep Botanical Pine
-    support: [38, 92, 62], // Forest Moss
-    accentOnDark: [236, 178, 106], // Warm Sunlit Clay
-    accentOnLight: [144, 76, 22], // Deep Terracotta
-    supportOnLight: [30, 84, 54],
-    coverDecorStroke: [50, 92, 68],
-    coverDecorSoftFill: [28, 64, 46],
-    coverTitle: [255, 255, 255],
-    coverSubtitle: [214, 232, 220],
-    coverMuted: [160, 190, 172],
-    slideBg: [250, 249, 245], // Archival Natural Paper
-    surface: [241, 242, 235],
-    border: [215, 220, 208],
-    ink: [20, 34, 26],
-    body: [46, 60, 52],
-    muted: [90, 102, 94],
-    alertSurface: [253, 246, 236],
-    alertBorder: [228, 198, 158],
-    alertHeading: [142, 68, 18],
+    ...LEXSCAN_BRAND_BASE,
   },
   humanities_books: {
     key: 'humanities_books',
     headingFont: 'times',
     bodyFont: 'helvetica',
     motif: 'editorial-lines',
-    dominant: [44, 22, 32], // Editorial Claret Espresso
-    support: [92, 42, 60], // Deep Plum Burgundy
-    accentOnDark: [236, 194, 118], // Antique Book-Plate Gold
-    accentOnLight: [138, 86, 18], // Deep Burnished Bronze
-    supportOnLight: [104, 38, 60],
-    coverDecorStroke: [86, 52, 66],
-    coverDecorSoftFill: [58, 30, 42],
-    coverTitle: [255, 255, 255],
-    coverSubtitle: [234, 220, 224],
-    coverMuted: [188, 166, 174],
-    slideBg: [251, 248, 244], // Museum Alabaster Paper
-    surface: [244, 239, 233],
-    border: [222, 213, 204],
-    ink: [32, 22, 26],
-    body: [58, 46, 50],
-    muted: [104, 92, 96],
-    alertSurface: [253, 246, 238],
-    alertBorder: [230, 200, 166],
-    alertHeading: [140, 66, 20],
+    ...LEXSCAN_BRAND_BASE,
   },
   editorial_classic: {
     key: 'editorial_classic',
     headingFont: 'helvetica',
     bodyFont: 'helvetica',
     motif: 'architectural',
-    dominant: [20, 28, 44], // Deep Editorial Slate
-    support: [48, 72, 110], // Steel Blue
-    accentOnDark: [238, 152, 108], // Warm Terracotta Coral
-    accentOnLight: [154, 62, 28], // Deep Rust Terracotta
-    supportOnLight: [36, 66, 108],
-    coverDecorStroke: [54, 70, 98],
-    coverDecorSoftFill: [30, 42, 64],
-    coverTitle: [255, 255, 255],
-    coverSubtitle: [216, 224, 238],
-    coverMuted: [162, 174, 194],
-    slideBg: [254, 254, 253], // Crisp Gallery White
-    surface: [245, 246, 248],
-    border: [222, 226, 233],
-    ink: [18, 24, 36],
-    body: [44, 52, 66],
-    muted: [88, 96, 112],
-    alertSurface: [253, 247, 238],
-    alertBorder: [232, 206, 166],
-    alertHeading: [148, 70, 18],
+    ...LEXSCAN_BRAND_BASE,
   },
 };
 
@@ -294,8 +172,8 @@ export function ensureReadableTextColor(
     return candidate;
   }
   const bgLum = relativeLuminance(background);
-  // Pick pure white on dark surfaces or deep ink on light surfaces for maximum legibility
-  const primaryFallback: RgbColor = bgLum < 0.35 ? [255, 255, 255] : [17, 24, 39];
+  // Pick Cream on dark surfaces or Brand Navy on light surfaces for maximum legibility
+  const primaryFallback: RgbColor = bgLum < 0.35 ? [244, 237, 224] : [20, 33, 61];
   if (contrastRatio(primaryFallback, background) >= minRatio) {
     return primaryFallback;
   }
