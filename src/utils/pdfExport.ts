@@ -30,7 +30,10 @@ import {
   DEFAULT_EXPORT_OPTIONS,
   EXPORT_BRAND_FOOTER,
   EXPORT_BRAND_MARK,
+  EXPORT_MIME_TYPES,
+  triggerBlobDownload,
   type DocumentExportOptions,
+  type ExportDeliveryResult,
 } from './exportTypes';
 import {
   buildCleanRunningHeaderTitle,
@@ -46,20 +49,55 @@ import {
 
 export type RgbColor = [number, number, number];
 
+const imageDataUrlCache = new Map<string, string | null>();
+const imageDataUrlInflight = new Map<string, Promise<string | null>>();
+
 export async function loadImageAsDataUrl(url: string): Promise<string | null> {
-  try {
-    const response = await fetch(url);
-    if (!response.ok) return null;
-    const blob = await response.blob();
-    return await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(String(reader.result));
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    return null;
+  if (imageDataUrlCache.has(url)) {
+    return imageDataUrlCache.get(url) ?? null;
   }
+  const existingPromise = imageDataUrlInflight.get(url);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const loadPromise = (async (): Promise<string | null> => {
+    const controller =
+      typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId =
+      controller && typeof window !== 'undefined'
+        ? window.setTimeout(() => controller.abort(), 2500)
+        : null;
+
+    try {
+      const response = await fetch(url, {
+        signal: controller?.signal,
+      });
+      if (!response.ok) {
+        imageDataUrlCache.set(url, null);
+        return null;
+      }
+      const blob = await response.blob();
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result));
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+      imageDataUrlCache.set(url, dataUrl);
+      return dataUrl;
+    } catch {
+      return null;
+    } finally {
+      if (timeoutId !== null && typeof window !== 'undefined') {
+        window.clearTimeout(timeoutId);
+      }
+      imageDataUrlInflight.delete(url);
+    }
+  })();
+
+  imageDataUrlInflight.set(url, loadPromise);
+  return loadPromise;
 }
 
 export function resolveScanMode(record: SavedAnalysisRecord): ScanMode {
@@ -2660,7 +2698,7 @@ export function buildMindMapPdfDocument(
 export async function exportAnalysisToPdf(
   record: SavedAnalysisRecord,
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
-): Promise<void> {
+): Promise<ExportDeliveryResult> {
   const logoDataUrl = options.includeBrand
     ? await loadImageAsDataUrl(FEJEX_LOGO_URL)
     : null;
@@ -2671,13 +2709,14 @@ export async function exportAnalysisToPdf(
     'pdf',
     options.includeBrand
   );
-  doc.save(fileName);
+  const pdfBlob = doc.output('blob');
+  return triggerBlobDownload(pdfBlob, fileName, EXPORT_MIME_TYPES.pdf);
 }
 
 export async function exportMindMapToPdf(
   record: SavedAnalysisRecord,
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
-): Promise<void> {
+): Promise<ExportDeliveryResult> {
   const logoDataUrl = options.includeBrand
     ? await loadImageAsDataUrl(FEJEX_LOGO_URL)
     : null;
@@ -2688,5 +2727,6 @@ export async function exportMindMapToPdf(
     'pdf',
     options.includeBrand
   );
-  doc.save(fileName);
+  const pdfBlob = doc.output('blob');
+  return triggerBlobDownload(pdfBlob, fileName, EXPORT_MIME_TYPES.pdf);
 }

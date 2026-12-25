@@ -45,7 +45,10 @@ import {
   EXPORT_BRAND_FOOTER,
   EXPORT_BRAND_MARK,
   EXPORT_BRAND_URL,
+  EXPORT_MIME_TYPES,
+  triggerBlobDownload,
   type DocumentExportOptions,
+  type ExportDeliveryResult,
 } from './exportTypes';
 import {
   SUMMARY_BRAND_SIGNATURE,
@@ -5254,7 +5257,7 @@ export function buildSlidesPdfDocument(
 export async function exportDashboardToPdf(
   record: SavedAnalysisRecord,
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
-): Promise<void> {
+): Promise<ExportDeliveryResult> {
   const logoDataUrl = options.includeBrand
     ? await loadImageAsDataUrl(FEJEX_LOGO_URL)
     : null;
@@ -5265,13 +5268,14 @@ export async function exportDashboardToPdf(
     'pdf',
     options.includeBrand
   );
-  doc.save(fileName);
+  const pdfBlob = doc.output('blob');
+  return triggerBlobDownload(pdfBlob, fileName, EXPORT_MIME_TYPES.pdf);
 }
 
 export async function exportInfographicToPdf(
   record: SavedAnalysisRecord,
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
-): Promise<void> {
+): Promise<ExportDeliveryResult> {
   const logoDataUrl = options.includeBrand
     ? await loadImageAsDataUrl(FEJEX_LOGO_URL)
     : null;
@@ -5282,13 +5286,14 @@ export async function exportInfographicToPdf(
     'pdf',
     options.includeBrand
   );
-  doc.save(fileName);
+  const pdfBlob = doc.output('blob');
+  return triggerBlobDownload(pdfBlob, fileName, EXPORT_MIME_TYPES.pdf);
 }
 
 export async function exportSlidesToPdf(
   record: SavedAnalysisRecord,
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
-): Promise<void> {
+): Promise<ExportDeliveryResult> {
   const doc = buildSlidesPdfDocument(record, null, options);
   const fileName = buildCleanExportFilename(
     record,
@@ -5296,5 +5301,6 @@ export async function exportSlidesToPdf(
     'pdf',
     options.includeBrand
   );
-  doc.save(fileName);
+  const pdfBlob = doc.output('blob');
+  return triggerBlobDownload(pdfBlob, fileName, EXPORT_MIME_TYPES.pdf);
 }

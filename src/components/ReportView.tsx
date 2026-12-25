@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -16,12 +16,15 @@ import {
   Plus,
   Presentation,
   RotateCcw,
+  Share2,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {
   APP_PRODUCT_NAME,
   DEFAULT_SELECTED_FORMATS,
   FEJEX_BRAND_NAME,
+  FEJEX_LOGO_URL,
   OUTPUT_LANGUAGES,
   type DeliverableFormat,
   type PdfExportFormat,
@@ -41,6 +44,7 @@ import {
   deriveMindMapData,
   exportAnalysisToPdf,
   exportMindMapToPdf,
+  loadImageAsDataUrl,
 } from '../utils/pdfExport';
 import {
   exportDashboardToPdf,
@@ -51,6 +55,8 @@ import { exportDeliverableToDocx } from '../utils/docxExport';
 import { exportDeliverableToPptx } from '../utils/pptxExport';
 import {
   EXPORT_BRAND_FOOTER,
+  shareExportFile,
+  type ExportDeliveryResult,
   type ExportFileType,
 } from '../utils/exportTypes';
 import { FejexLogo } from './FejexLogo';
@@ -130,10 +136,39 @@ export function ReportView({
   const [includeBrand, setIncludeBrand] = useState(true);
   const [exportingKey, setExportingKey] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [readyDownload, setReadyDownload] = useState<ExportDeliveryResult | null>(null);
+  const [isSharingFile, setIsSharingFile] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [copiedWhatsapp, setCopiedWhatsapp] = useState(false);
   const [isEditingWhatsapp, setIsEditingWhatsapp] = useState(false);
   const [whatsappDraft, setWhatsappDraft] = useState(analysis.whatsappMessage);
   const [showExtraFormats, setShowExtraFormats] = useState(false);
+  const readyDownloadRef = useRef<ExportDeliveryResult | null>(null);
+
+  const replaceReadyDownload = (next: ExportDeliveryResult | null) => {
+    const prev = readyDownloadRef.current;
+    if (prev && prev !== next) {
+      prev.revoke();
+    }
+    readyDownloadRef.current = next;
+    setReadyDownload(next);
+    setShareFeedback(null);
+  };
+
+  // Pre-warm brand logo into memory cache so iOS Safari PDF clicks stay within user gesture
+  useEffect(() => {
+    if (includeBrand) {
+      void loadImageAsDataUrl(FEJEX_LOGO_URL);
+    }
+  }, [includeBrand]);
+
+  // Clean up any active Blob URL only when leaving the report view or unmounting
+  useEffect(() => {
+    return () => {
+      readyDownloadRef.current?.revoke();
+      readyDownloadRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     setWhatsappDraft(analysis.whatsappMessage);
@@ -141,6 +176,7 @@ export function ReportView({
     setCopiedWhatsapp(false);
     setShowExtraFormats(false);
     setExportError(null);
+    replaceReadyDownload(null);
   }, [record.id, analysis.whatsappMessage]);
 
   const sanitizedWhatsappDraft = useMemo(
@@ -168,33 +204,39 @@ export function ReportView({
     const key = `${deliverable}:${fileType}`;
     setExportingKey(key);
     setExportError(null);
+    setShareFeedback(null);
     const options = { includeBrand };
 
     try {
+      let result: ExportDeliveryResult;
       if (fileType === 'docx') {
-        await exportDeliverableToDocx(normalizedRecord, deliverable, options);
-        return;
+        result = await exportDeliverableToDocx(normalizedRecord, deliverable, options);
+      } else if (fileType === 'pptx') {
+        result = await exportDeliverableToPptx(normalizedRecord, deliverable, options);
+      } else {
+        switch (deliverable) {
+          case 'summary':
+            result = await exportAnalysisToPdf(normalizedRecord, options);
+            break;
+          case 'mindmap':
+            result = await exportMindMapToPdf(normalizedRecord, options);
+            break;
+          case 'dashboard':
+            result = await exportDashboardToPdf(normalizedRecord, options);
+            break;
+          case 'infographic':
+            result = await exportInfographicToPdf(normalizedRecord, options);
+            break;
+          case 'slides':
+            result = await exportSlidesToPdf(normalizedRecord, options);
+            break;
+        }
       }
-      if (fileType === 'pptx') {
-        await exportDeliverableToPptx(normalizedRecord, deliverable, options);
-        return;
-      }
-      switch (deliverable) {
-        case 'summary':
-          await exportAnalysisToPdf(normalizedRecord, options);
-          break;
-        case 'mindmap':
-          await exportMindMapToPdf(normalizedRecord, options);
-          break;
-        case 'dashboard':
-          await exportDashboardToPdf(normalizedRecord, options);
-          break;
-        case 'infographic':
-          await exportInfographicToPdf(normalizedRecord, options);
-          break;
-        case 'slides':
-          await exportSlidesToPdf(normalizedRecord, options);
-          break;
+
+      if (result.deliveryMode === 'fallback' || result.isIosWebKit) {
+        replaceReadyDownload(result);
+      } else {
+        replaceReadyDownload(null);
       }
     } catch (err) {
       console.error('[Lex Scan][export] Falha ao gerar arquivo:', {
@@ -202,11 +244,42 @@ export function ReportView({
         fileType,
         err,
       });
+      const errName = err instanceof Error ? err.name : '';
+      const isWebKitRestriction =
+        errName === 'NotAllowedError' || errName === 'SecurityError';
       setExportError(
-        'Não foi possível gerar o arquivo selecionado. Tente novamente em instantes.'
+        isWebKitRestriction
+          ? 'O Safari/WebKit bloqueou o download automático deste arquivo. Tente novamente e utilize a opção "Salvar / Compartilhar" ou "Abrir / Baixar arquivo".'
+          : 'Não foi possível gerar o arquivo selecionado. Tente novamente em instantes.'
       );
     } finally {
       setExportingKey(null);
+    }
+  };
+
+  const handleNativeShareReadyFile = async () => {
+    if (!readyDownload || isSharingFile) return;
+    setIsSharingFile(true);
+    setShareFeedback(null);
+    try {
+      const outcome = await shareExportFile(
+        readyDownload.blob,
+        readyDownload.fileName,
+        readyDownload.mimeType
+      );
+      if (outcome === 'shared') {
+        setShareFeedback('Arquivo enviado ao menu de compartilhamento do dispositivo.');
+      } else if (outcome === 'blocked' || outcome === 'unsupported') {
+        setShareFeedback(
+          'O Safari não permitiu abrir o menu de compartilhamento agora. Toque em "Abrir / Baixar arquivo" ao lado.'
+        );
+      }
+    } catch {
+      setShareFeedback(
+        'Não foi possível abrir o compartilhamento. Toque em "Abrir / Baixar arquivo" ao lado.'
+      );
+    } finally {
+      setIsSharingFile(false);
     }
   };
 
@@ -688,6 +761,68 @@ export function ReportView({
           >
             <AlertCircle className="h-4 w-4 shrink-0 text-[var(--notice-error-accent)]" />
             <span>{exportError}</span>
+          </div>
+        )}
+
+        {readyDownload && (
+          <div
+            role="status"
+            className="lex-swap-enter rounded-xl border border-[var(--accent-border)] bg-[var(--surface-card)] px-4 py-3.5 shadow-xs space-y-2.5"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs font-semibold text-[var(--ink-primary)] truncate">
+                  Arquivo pronto: {readyDownload.fileName}
+                </p>
+                <p className="text-[11px] leading-relaxed text-[var(--ink-secondary)]">
+                  {shareFeedback ||
+                    readyDownload.noticeMessage ||
+                    'Se o download automático não iniciou no iPhone/Safari, use uma das opções abaixo para salvar ou abrir o arquivo.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => replaceReadyDownload(null)}
+                aria-label="Fechar aviso de download"
+                className="lex-interactive inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--surface-tint-hover)] hover:text-[var(--ink-primary)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {readyDownload.canNativeShare && (
+                <button
+                  type="button"
+                  onClick={() => void handleNativeShareReadyFile()}
+                  disabled={isSharingFile}
+                  className="lex-interactive inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-on-solid)] hover:bg-[var(--accent-hover)] disabled:opacity-60 whitespace-nowrap"
+                >
+                  {isSharingFile ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                      <span>Abrindo opções...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>Salvar / Compartilhar</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+              <a
+                href={readyDownload.objectUrl}
+                download={readyDownload.fileName}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="lex-interactive inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--surface-tint-accent)] whitespace-nowrap"
+              >
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[var(--accent-text)]" />
+                <span>Abrir / Baixar arquivo</span>
+              </a>
+            </div>
           </div>
         )}
 

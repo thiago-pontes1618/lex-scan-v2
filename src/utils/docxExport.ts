@@ -40,8 +40,10 @@ import {
   DEFAULT_EXPORT_OPTIONS,
   EXPORT_BRAND_FOOTER,
   EXPORT_BRAND_MARK,
+  EXPORT_MIME_TYPES,
   triggerBlobDownload,
   type DocumentExportOptions,
+  type ExportDeliveryResult,
 } from './exportTypes';
 import {
   buildCleanRunningHeaderTitle,
@@ -1502,7 +1504,7 @@ export async function exportDeliverableToDocx(
   record: SavedAnalysisRecord,
   deliverable: PdfExportFormat = 'summary',
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
-): Promise<void> {
+): Promise<ExportDeliveryResult> {
   const doc = buildAnalysisDocxDocument(record, deliverable, options);
   const blob = await Packer.toBlob(doc);
   const fileName = buildCleanExportFilename(
@@ -1511,5 +1513,5 @@ export async function exportDeliverableToDocx(
     'docx',
     options.includeBrand
   );
-  triggerBlobDownload(blob, fileName);
+  return triggerBlobDownload(blob, fileName, EXPORT_MIME_TYPES.docx);
 }

@@ -32,9 +32,11 @@ import {
   EXPORT_BRAND_FOOTER,
   EXPORT_BRAND_MARK,
   EXPORT_BRAND_URL,
+  EXPORT_MIME_TYPES,
   rgbToHex,
   triggerBlobDownload,
   type DocumentExportOptions,
+  type ExportDeliveryResult,
 } from './exportTypes';
 import {
   buildCleanRunningHeaderTitle,
@@ -1447,14 +1449,14 @@ export async function exportDeliverableToPptx(
   record: SavedAnalysisRecord,
   deliverable: PdfExportFormat = 'slides',
   options: DocumentExportOptions = DEFAULT_EXPORT_OPTIONS
-): Promise<void> {
+): Promise<ExportDeliveryResult> {
   const pptx = buildAnalysisPptxPresentation(record, deliverable, options);
   const rawOutput = await pptx.write({ outputType: 'blob' });
   const blob =
     rawOutput instanceof Blob
       ? rawOutput
       : new Blob([rawOutput as BlobPart], {
-          type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          type: EXPORT_MIME_TYPES.pptx,
         });
   const fileName = buildCleanExportFilename(
     record,
@@ -1462,5 +1464,5 @@ export async function exportDeliverableToPptx(
     'pptx',
     options.includeBrand
   );
-  triggerBlobDownload(blob, fileName);
+  return triggerBlobDownload(blob, fileName, EXPORT_MIME_TYPES.pptx);
 }
