@@ -75,7 +75,6 @@ interface DeliverableCardMeta {
   subtitle: string;
   description: string;
   icon: typeof FileDown;
-  isPrimary?: boolean;
   iconClasses: string;
 }
 
@@ -339,9 +338,8 @@ export function ReportView({
       description:
         'Síntese qualificada e estruturada com hierarquia editorial limpa, tabelas organizadas e referências rastreáveis.',
       icon: FileDown,
-      isPrimary: true,
       iconClasses:
-        'border-[var(--accent-border)] bg-[var(--surface-tint-accent)] text-[var(--accent-text)]',
+        'border-[var(--border-strong)] bg-[var(--surface-subtle)] text-[var(--ink-primary)]',
     },
     {
       id: 'mindmap',
@@ -447,8 +445,7 @@ export function ReportView({
 
   const renderDeliverableCard = (
     item: DeliverableCardMeta,
-    index: number,
-    isFirstSelected: boolean
+    index: number
   ) => {
     const Icon = item.icon;
     const isAnyExporting = exportingKey !== null;
@@ -456,7 +453,6 @@ export function ReportView({
     const isDocxLoading = exportingKey === `${item.id}:docx`;
     const isPptxLoading = exportingKey === `${item.id}:pptx`;
     const staggerClass = `lex-stagger-${Math.min(6, index + 1)}`;
-    const usePrimaryStyle = item.isPrimary || isFirstSelected;
 
     return (
       <div
@@ -487,13 +483,16 @@ export function ReportView({
         <div className="space-y-2 pt-1">
           <button
             type="button"
-            onClick={() => void handleExportDeliverable(item.id, 'pdf')}
+            onClick={(e) => {
+              if (e.detail > 0) e.currentTarget.blur();
+              void handleExportDeliverable(item.id, 'pdf');
+            }}
             disabled={isAnyExporting}
-            className={
-              usePrimaryStyle
-                ? 'lex-interactive inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] px-4 py-2.5 text-xs font-semibold text-[var(--accent-on-solid)] hover:bg-[var(--accent-hover)] disabled:opacity-60 whitespace-nowrap'
-                : 'lex-interactive inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-4 py-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--surface-tint-accent)] disabled:opacity-60 whitespace-nowrap'
-            }
+            className={`lex-interactive inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-xs font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)] disabled:cursor-not-allowed disabled:opacity-60 ${
+              isPdfLoading
+                ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-on-solid)]'
+                : 'border-[var(--border-strong)] bg-[var(--surface-elevated)] text-[var(--ink-primary)] enabled:hover:border-[var(--accent-primary)] enabled:hover:bg-[var(--accent-primary)] enabled:hover:text-[var(--accent-on-solid)] enabled:active:border-[var(--accent-hover)] enabled:active:bg-[var(--accent-hover)] enabled:active:text-[var(--accent-on-solid)]'
+            }`}
           >
             {isPdfLoading ? (
               <>
@@ -511,9 +510,16 @@ export function ReportView({
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => void handleExportDeliverable(item.id, 'docx')}
+              onClick={(e) => {
+                if (e.detail > 0) e.currentTarget.blur();
+                void handleExportDeliverable(item.id, 'docx');
+              }}
               disabled={isAnyExporting}
-              className="lex-interactive inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2.5 py-2 text-[11px] font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--surface-tint-accent)] disabled:opacity-60 whitespace-nowrap"
+              className={`lex-interactive inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-semibold text-[var(--ink-primary)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)] disabled:cursor-not-allowed disabled:opacity-60 ${
+                isDocxLoading
+                  ? 'border-[var(--accent-primary)] bg-[var(--surface-tint-accent)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--surface-subtle)] enabled:hover:border-[var(--accent-primary)] enabled:hover:bg-[var(--surface-tint-accent)] enabled:active:border-[var(--accent-hover)] enabled:active:bg-[var(--surface-tint-accent)]'
+              }`}
             >
               {isDocxLoading ? (
                 <>
@@ -530,9 +536,16 @@ export function ReportView({
 
             <button
               type="button"
-              onClick={() => void handleExportDeliverable(item.id, 'pptx')}
+              onClick={(e) => {
+                if (e.detail > 0) e.currentTarget.blur();
+                void handleExportDeliverable(item.id, 'pptx');
+              }}
               disabled={isAnyExporting}
-              className="lex-interactive inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2.5 py-2 text-[11px] font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--surface-tint-accent)] disabled:opacity-60 whitespace-nowrap"
+              className={`lex-interactive inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-semibold text-[var(--ink-primary)] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ring)] disabled:cursor-not-allowed disabled:opacity-60 ${
+                isPptxLoading
+                  ? 'border-[var(--accent-primary)] bg-[var(--surface-tint-accent)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--surface-subtle)] enabled:hover:border-[var(--accent-primary)] enabled:hover:bg-[var(--surface-tint-accent)] enabled:active:border-[var(--accent-hover)] enabled:active:bg-[var(--surface-tint-accent)]'
+              }`}
             >
               {isPptxLoading ? (
                 <>
@@ -872,12 +885,12 @@ export function ReportView({
         {selectedDeliverables.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {selectedDeliverables.map((item, idx) =>
-              renderDeliverableCard(item, idx, idx === 0)
+              renderDeliverableCard(item, idx)
             )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {renderDeliverableCard(allDeliverables[0], 0, true)}
+            {renderDeliverableCard(allDeliverables[0], 0)}
           </div>
         )}
       </section>
@@ -917,7 +930,7 @@ export function ReportView({
                 {unselectedDeliverables.length > 0 && (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {unselectedDeliverables.map((item, idx) =>
-                      renderDeliverableCard(item, idx, false)
+                      renderDeliverableCard(item, idx)
                     )}
                   </div>
                 )}
