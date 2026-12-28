@@ -243,6 +243,8 @@ function buildBookStructuralPreScan(
   const seenChapterKeys = new Set<string>();
   let maxPartNumber = 0;
   let maxChapterNumber = 0;
+  let tocMaxPartNumber = 0;
+  let tocMaxChapterNumber = 0;
 
   const offsetCounts = new Map<number, number>();
   let samplePair: { edPage: number; pdfPage: number; offset: number } | null = null;
@@ -301,6 +303,20 @@ function buildBookStructuralPreScan(
       chapterLineCountOnPage >= 4;
 
     if (isTocLikePage) {
+      // Read-only TOC inspection ONLY to detect if the attached PDF stops earlier than the full edition
+      for (const line of lines) {
+        if (line.length > 130) continue;
+        const tocPart = line.match(PART_LINE_RE);
+        if (tocPart?.[1]) {
+          const n = parseHeadingNum(tocPart[1]);
+          if (n) tocMaxPartNumber = Math.max(tocMaxPartNumber, n);
+        }
+        const tocChap = line.match(CHAPTER_LINE_RE);
+        if (tocChap?.[1]) {
+          const n = parseHeadingNum(tocChap[1]);
+          if (n) tocMaxChapterNumber = Math.max(tocMaxChapterNumber, n);
+        }
+      }
       continue;
     }
 
@@ -377,12 +393,30 @@ function buildBookStructuralPreScan(
       : `A paginação interna da obra apresenta deslocamento de ${dominantOffset > 0 ? `+${dominantOffset}` : dominantOffset} páginas em relação à numeração do PDF.`
     : undefined;
 
-  // 4. Detect end-of-file truncation or incompleteness on the final non-empty page
+  // 4. Detect end-of-file truncation, TOC-vs-body cut, or mid-scene/mid-chapter cut on the final non-empty page
   const lastNonEmpty = cleanedPages[cleanedPages.length - 1];
   let appearsTruncatedAtEnd = wasCharCapped;
   let truncationReason: string | undefined = wasCharCapped
     ? `O texto extraído ultrapassou o teto de ${MAX_EXTRACTED_CHARS.toLocaleString('pt-BR')} caracteres (${totalPdfPages} páginas), exigindo recorte intermediário automático; trechos centrais podem não ter sido lidos integralmente.`
     : undefined;
+
+  const lastDetectedChapter = detectedChapters[detectedChapters.length - 1];
+  const lastAnchorLabel = lastDetectedChapter
+    ? `${lastDetectedChapter.label} (p. ${lastNonEmpty?.pdfPage ?? totalPdfPages} do PDF)`
+    : `p. ${lastNonEmpty?.pdfPage ?? totalPdfPages} do PDF`;
+
+  // 4a. TOC indicates more chapters/parts than physically exist in the body of the attached PDF
+  const tocExceedsBodyChapters =
+    maxChapterNumber > 0 && tocMaxChapterNumber > maxChapterNumber;
+  const tocExceedsBodyParts =
+    maxPartNumber > 0 && tocMaxPartNumber > maxPartNumber;
+  if (tocExceedsBodyChapters || tocExceedsBodyParts) {
+    appearsTruncatedAtEnd = true;
+    const tocCutNote = `O PDF anexado abrange efetivamente até ${lastAnchorLabel}${maxPartNumber > 0 ? ` (até a Parte ${maxPartNumber})` : ''}, encerrando-se antes dos capítulos/partes posteriores listados no sumário; a análise limita-se estritamente ao recorte real do arquivo.`;
+    truncationReason = truncationReason
+      ? `${truncationReason} ${tocCutNote}`
+      : tocCutNote;
+  }
 
   if (lastNonEmpty) {
     const tailLines = lastNonEmpty.text
@@ -397,18 +431,35 @@ function buildBookStructuralPreScan(
         lastTwoLines
       );
     const endsWithTerminalPunct = /[.!?…»"”’)\]]\s*$/.test(finalLine);
+    const hasUnclosedQuote =
+      (finalLine.includes('“') && !finalLine.includes('”')) ||
+      (finalLine.includes('«') && !finalLine.includes('»'));
+    const endsMidDialogueOrDash =
+      /(?:[,;:\-–—]|\.\.\.)\s*$/.test(finalLine) ||
+      (/^[—–-]\s+/.test(finalLine) &&
+        !isShortClosingColophon &&
+        !/fim|ep[íi]logo/i.test(lastTwoLines));
     const endsWithAbruptCut =
       finalLine.length >= 24 &&
       !isShortClosingColophon &&
-      (!endsWithTerminalPunct || /[,;:\-–—]\s*$/.test(finalLine));
+      (!endsWithTerminalPunct || hasUnclosedQuote || endsMidDialogueOrDash);
+    const startsChapterAtVeryEnd =
+      Boolean(lastDetectedChapter) &&
+      lastDetectedChapter.pdfPage >= lastNonEmpty.pdfPage &&
+      !isShortClosingColophon &&
+      !/ep[íi]logo|posf[áa]cio|agradecimentos/i.test(lastDetectedChapter.label);
 
-    if (endsWithAbruptCut) {
+    if (endsWithAbruptCut || startsChapterAtVeryEnd) {
       appearsTruncatedAtEnd = true;
       const tailSnippet = finalLine.slice(-72).replace(/\s+/g, ' ').trim();
-      const endCutNote = `O arquivo PDF termina abruptamente sem encerramento frasal na p. ${lastNonEmpty.pdfPage} do PDF (trecho final: "...${tailSnippet}"), indicando possível truncamento ou incompletude do exemplar no final.`;
-      truncationReason = truncationReason
-        ? `${truncationReason} Além disso, ${endCutNote}`
-        : endCutNote;
+      const endCutNote = endsWithAbruptCut
+        ? `O arquivo PDF termina abruptamente no meio de uma cena/capítulo em ${lastAnchorLabel} (trecho final: "...${tailSnippet}"), indicando recorte ou incompletude do exemplar anexado.`
+        : `O arquivo PDF encerra-se logo após o início de ${lastAnchorLabel}, sem desenvolvimento completo do capítulo final; a síntese registra apenas o conteúdo efetivamente presente no arquivo.`;
+      if (!truncationReason || !truncationReason.includes(tailSnippet.slice(0, 24))) {
+        truncationReason = truncationReason
+          ? `${truncationReason} ${endCutNote}`
+          : endCutNote;
+      }
     }
   }
 

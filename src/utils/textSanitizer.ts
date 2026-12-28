@@ -125,7 +125,12 @@ function normalizeVisualHomoglyphsAndOcrNoise(raw: string): string {
     .replace(/([A-Za-zÀ-ÿ0-9)])\s+\.\s*(\d{1,4})\b/g, '$1, p. $2')
     // 7. Repair stray spaced periods like " . " inside prose
     .replace(/\s+\.\s+(?=[A-ZÀ-Ýa-zà-ÿ])/g, '. ')
-    // 8. Normalize brand URL capitalization (always lowercase "l"), institutional spacing, and strip residual "FJx"
+    // 8. Repair Romanian breve OCR misreads for Portuguese tilde ("Roterdă" -> "Roterdã", "năo" -> "não")
+    .replace(/\u0103/g, 'ã')
+    .replace(/\u0102/g, 'Ã')
+    .replace(/[\u014F\u0151]/g, 'õ')
+    .replace(/[\u014E\u0150]/g, 'Õ')
+    // 9. Normalize brand URL capitalization (always lowercase "l"), institutional spacing, and strip residual "FJx"
     .replace(/\b(?:https?:\/\/)?(?:www\.)?[IlL1|]sc-fejex\.com\.br\b/gi, 'lsc-fejex.com.br')
     .replace(
       /\bFeJEx\s*[·.,;|–—-]\s*Lex\s*Scan\s*[·.,;|–—-]\s*lsc-fejex\.com\.br\b/gi,
@@ -136,8 +141,25 @@ function normalizeVisualHomoglyphsAndOcrNoise(raw: string): string {
     .replace(/\(\s*FJx\s*\)/gi, '')
     .replace(/(?:^|\s)[·|–—-]\s*\bFJx\b/gi, '')
     .replace(/\bFJx\b(?:\s*[·|–—-]\s*)?/gi, '')
-    // 9. Strip ASCII control chars (except \n and \t), repair broken Portuguese truncations & duplicated adjacent words
+    // 10. Strip ASCII control chars (except \n and \t), repair fused OCR numerals, verb/orthography residue & duplicated words
     .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+    .replace(
+      /\b(vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|duzentos|trezentos|quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos)mil\b/gi,
+      (match, prefix: string) =>
+        match === match.toUpperCase() ? `${prefix.toUpperCase()} MIL` : `${prefix} mil`
+    )
+    .replace(
+      /\b(transmite)(\s+de\s+(?:c[ée]tic[oa]|ing[êe]nu[oa]|reservad[oa]|passiv[oa]|retra[íi]d[oa]|cautelos[oa]|obediente|submiss[oa]|distante|hesitante|pragm[áa]tic[oa]|racional|isolad[oa]|[a-zà-ÿ]{3,20}\s+(?:para|a|ao|à)\b))/gi,
+      (match, verb: string, rest: string) => {
+        const replacement =
+          verb === verb.toUpperCase()
+            ? 'TRANSITA'
+            : verb[0] === verb[0].toUpperCase()
+              ? 'Transita'
+              : 'transita';
+        return `${replacement}${rest}`;
+      }
+    )
     .replace(/\bper\s+diante\b/gi, (m) => (m[0] === 'P' ? 'Por diante' : 'por diante'))
     .replace(/\b(segunda|ter[çc]a|quarta|quinta|sexta)-fe\b(?!ira)/gi, (m, day: string) =>
       m[0] === m[0].toUpperCase() ? `${day}-Feira` : `${day}-feira`
@@ -180,6 +202,37 @@ function normalizeVisualHomoglyphsAndOcrNoise(raw: string): string {
       return base;
     })
     .replace(/\b([A-Za-zÀ-ÿ]{4,})\s+\1\b/gi, '$1');
+}
+
+/**
+ * Final brand & editorial review post-processor for Books/Works deliverables
+ * (PDF post-assembly streams, WhatsApp, DOCX, PPTX, and Markdown).
+ * Guarantees canonical "FeJEx · Lex Scan | lsc-fejex.com.br" branding and eliminates
+ * OCR/typographic residues ("Isc-fejex.com.br", "FeJEx. Lex Scan", "cinquentamil",
+ * "Roterdă", "Transmite de cético", "ΕΙΧΟ", "☐", "FJx").
+ */
+export function applyFinalBookBrandAndReviewPostProcessor(
+  raw: string,
+  options?: { preserveLineBreaks?: boolean }
+): string {
+  if (!raw) return raw;
+  const normalized = normalizeVisualHomoglyphsAndOcrNoise(raw)
+    // Extra safety sweep for any brand variation left after layout/footer assembly
+    .replace(/\b[IlL1|]sc-fejex\.com\.br\b/gi, 'lsc-fejex.com.br')
+    .replace(
+      /\bFeJEx\s*[·.,;|–—-]\s*Lex\s*Scan\s*(?:[·.,;|–—-]\s*)?lsc-fejex\.com\.br\b/gi,
+      'FeJEx · Lex Scan | lsc-fejex.com.br'
+    )
+    .replace(/\bFeJEx\s*[.,;–—-]\s*Lex\s*Scan\b/gi, 'FeJEx · Lex Scan');
+
+  if (options?.preserveLineBreaks) {
+    return normalized
+      .replace(/\r\n/g, '\n')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim();
+  }
+  return normalized.replace(/[ \t]{2,}/g, ' ').trim();
 }
 
 /**
