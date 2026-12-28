@@ -77,7 +77,8 @@ const RESIDUAL_LATEX_RE =
 const BROKEN_REF_LINEBREAK_RE =
   /\b(?:cap\.?|cap[ií]tulo|parte|se[çc][ãa]o|p\.|pp\.)\s*\n+\s*[IVXLCDM0-9]+|\b[A-Z]\s*\n\s*[A-Z]\b/i;
 
-const PORTUGUESE_TYPO_RE = /\b(?:guardia|guardias|guardiao|guardioes)\b/i;
+const PORTUGUESE_TYPO_RE =
+  /\b(?:guardia|guardias|guardiao|guardioes|diretrice(?:s)?|coordenatrice(?:s)?|curatrice(?:s)?|autrice(?:s)?|narratrice(?:s)?|investigatrice(?:s)?|pesquisatrice(?:s)?|gestrice(?:s)?|editrice(?:s)?|redatrice(?:s)?|administratrice(?:s)?|mediatrice(?:s)?|colaboratrice(?:s)?|protetrice(?:s)?|mentrice(?:s)?|protagoniste(?:s)?)\b/i;
 
 const VERIFIABLE_REF_SIGNAL_RE =
   /\b(?:cap\.?|cap[ií]tulo|chapter|ch\.?|parte|part|p\.|pp\.|p[aá]g\.?|p[aá]gina|page|se[çc][ãa]o|section|pr[óo]logo|ep[íi]logo|pref[áa]cio|introdu[çc][ãa]o|posf[áa]cio)\b/i;
@@ -510,18 +511,27 @@ export function ensureSubstantiveBookSection5(
     });
   }
 
-  const nextLimits = [...cleanLimits];
-  if (nextLimits.length === 0 && bp.paginationDivergenceNote) {
-    nextLimits.push({
-      item: isPt
-        ? 'Divergência de paginação (Obra vs. PDF)'
-        : isEs
-          ? 'Divergencia de paginación (Obra vs. PDF)'
-          : 'Pagination divergence (Edition vs. PDF)',
-      detail: bp.paginationDivergenceNote,
-      reference: meta?.pdfPageRange || (isPt ? 'Conferência Obra vs. PDF' : 'Edition vs. PDF'),
-    });
-  }
+  // Keep PDF integrity/truncation and pagination notes strictly in Block 1 (do NOT repeat in Section 5)
+  const nextLimits = cleanLimits.filter((lim) => {
+    const combined = `${lim.item} ${lim.detail}`.toLowerCase();
+    if (
+      bp.truncationOrIncompletenessAlert &&
+      (combined.includes(bp.truncationOrIncompletenessAlert.toLowerCase().slice(0, 30)) ||
+        /(?:truncament|incompletude\s+do\s+exemplar|termina\s+abruptamente|corte\s+final\s+do\s+pdf)/i.test(
+          combined
+        ))
+    ) {
+      return false;
+    }
+    if (
+      bp.paginationDivergenceNote &&
+      (combined.includes(bp.paginationDivergenceNote.toLowerCase().slice(0, 30)) ||
+        /diverg[eê]ncia\s+de\s+pagina[çc][aã]o|pagina[çc][aã]o\s+interna.*pdf/i.test(combined))
+    ) {
+      return false;
+    }
+    return true;
+  });
 
   if (
     !fallbackArch &&
@@ -951,17 +961,22 @@ export function auditBookPackageGate(
     });
   }
 
-  // Structural contradiction check against canonical pre-scan
+  // Structural contradiction & ceiling check against canonical pre-scan
   const maxChapter = preScan?.maxChapterNumber ?? bp?.structuralMeta?.maxReferencedChapter ?? 0;
   if (maxChapter > 0) {
     const summaryJoined = `${analysis.identification?.qualifiedSummary ?? ''} ${bp?.narrativeOrArgumentativeArc ?? ''}`;
     const chapClaim = summaryJoined.match(/\b(\d{1,3})\s+cap[ií]tulos\b/i);
-    if (chapClaim && Number(chapClaim[1]) > 0 && Number(chapClaim[1]) < maxChapter) {
+    if (
+      chapClaim &&
+      Number(chapClaim[1]) > 0 &&
+      (Number(chapClaim[1]) < maxChapter ||
+        (preScan?.maxChapterNumber && Number(chapClaim[1]) > preScan.maxChapterNumber))
+    ) {
       issues.push({
         code: 'STRUCTURAL_CONTRADICTION',
         severity: 'error',
         field: 'identification.qualifiedSummary',
-        detail: `Contagem declarada (${chapClaim[1]} capítulos) contradiz o Cap. ${maxChapter} real.`,
+        detail: `Contagem declarada (${chapClaim[1]} capítulos) contradiz o teto real detectado (Cap. ${maxChapter}).`,
       });
     }
   }

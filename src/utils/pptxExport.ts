@@ -1069,26 +1069,39 @@ export function buildAnalysisPptxPresentation(
     margin: 0,
   });
 
-  const ds = analysis.deadlinesAndSystems;
+  const ds =
+    editorial.genre === 'book_work'
+      ? editorial.deadlinesAndSystems ?? analysis.deadlinesAndSystems
+      : analysis.deadlinesAndSystems;
+  const isBookSlides = editorial.genre === 'book_work';
   const timelineRuns: PptxGenJS.TextProps[] = [];
   if (ds?.effectiveStart) {
     timelineRuns.push(
       { text: `${clean(locale.slide6TimelinePrefix)}: `, options: { bold: true, color: safeHex(theme.supportOnLight, theme.surface, 4.5), fontSize: 9.5 } },
-      { text: `${clampSentence(ds.effectiveStart, 110)}\n`, options: { color: safeHex(theme.body, theme.surface, 4.5), fontSize: 9.5, paraSpaceAfter: 7 } }
+      { text: `${clampSentence(ds.effectiveStart, isBookSlides ? 160 : 110)}\n`, options: { color: safeHex(theme.body, theme.surface, 4.5), fontSize: 9.5, paraSpaceAfter: 7 } }
     );
   }
   (ds?.expressDeadlines ?? []).slice(0, 3).forEach((d) => {
     timelineRuns.push(
-      { text: `${clean(locale.slide6DeadlinePrefix)} · ${clampSentence(d.deadline, 34)}: `, options: { bold: true, color: safeHex(theme.ink, theme.surface, 4.5), fontSize: 9.5 } },
-      { text: `${clampSentence(d.item, 100)}\n`, options: { color: safeHex(theme.body, theme.surface, 4.5), fontSize: 9.5, paraSpaceAfter: 7 } }
+      { text: `${clean(locale.slide6DeadlinePrefix)} · ${clampSentence(d.deadline, isBookSlides ? 60 : 34)}: `, options: { bold: true, color: safeHex(theme.ink, theme.surface, 4.5), fontSize: 9.5 } },
+      { text: `${clampSentence(d.item, isBookSlides ? 150 : 100)}\n`, options: { color: safeHex(theme.body, theme.surface, 4.5), fontSize: 9.5, paraSpaceAfter: 7 } }
     );
   });
   (ds?.systemsAndPlatforms ?? []).slice(0, 2).forEach((s) => {
     timelineRuns.push(
-      { text: `${clean(locale.slide6InstrumentPrefix)} · ${clampSentence(s.name, 30)}: `, options: { bold: true, color: safeHex(theme.ink, theme.surface, 4.5), fontSize: 9.5 } },
-      { text: `${clampSentence(s.usage, 100)}\n`, options: { color: safeHex(theme.body, theme.surface, 4.5), fontSize: 9.5, paraSpaceAfter: 7 } }
+      { text: `${clean(locale.slide6InstrumentPrefix)} · ${clampSentence(s.name, isBookSlides ? 56 : 30)}: `, options: { bold: true, color: safeHex(theme.ink, theme.surface, 4.5), fontSize: 9.5 } },
+      { text: `${clampSentence(s.usage, isBookSlides ? 160 : 100)}\n`, options: { color: safeHex(theme.body, theme.surface, 4.5), fontSize: 9.5, paraSpaceAfter: 7 } }
     );
   });
+  if (isBookSlides && (ds?.requiredRecords?.length ?? 0) > 0) {
+    (ds?.requiredRecords ?? []).slice(0, 2).forEach((r) => {
+      const desc = r.responsible ? `${r.document} — ${r.responsible}` : r.document;
+      timelineRuns.push(
+        { text: `${clean(locale.slide6InstrumentPrefix)}: `, options: { bold: true, color: safeHex(theme.ink, theme.surface, 4.5), fontSize: 9.5 } },
+        { text: `${clampSentence(desc, 165)}\n`, options: { color: safeHex(theme.body, theme.surface, 4.5), fontSize: 9.5, paraSpaceAfter: 7 } }
+      );
+    });
+  }
   if (timelineRuns.length === 0) {
     timelineRuns.push({
       text: clean(locale.noDeadlinesOrSystemsNote),
@@ -1341,29 +1354,37 @@ export function buildAnalysisPptxPresentation(
   });
 
   if (includeBrand) {
-    s7.addText(EXPORT_BRAND_MARK, {
-      x: rightBookendX + 0.26,
-      y: 4.24,
-      w: rightBookendW - 0.52,
-      h: 0.24,
-      fontSize: 9.5,
-      fontFace: fonts.body,
-      bold: true,
-      color: coverTitleHex,
-      margin: 0,
-    });
-    s7.addText(`${EXPORT_BRAND_URL} · ${clampSentence(locale.slide7ClosingTagline, 74)}`, {
-      x: rightBookendX + 0.26,
-      y: 4.48,
-      w: rightBookendW - 0.52,
-      h: 0.38,
-      fontSize: 8,
-      fontFace: fonts.body,
-      color: coverMutedHex,
-      valign: 'top',
-      margin: 0,
-      fit: 'shrink',
-    });
+    s7.addText(
+      editorial.genre === 'book_work' ? EXPORT_BRAND_FOOTER : EXPORT_BRAND_MARK,
+      {
+        x: rightBookendX + 0.26,
+        y: 4.24,
+        w: rightBookendW - 0.52,
+        h: 0.24,
+        fontSize: editorial.genre === 'book_work' ? 8.6 : 9.5,
+        fontFace: fonts.body,
+        bold: true,
+        color: coverTitleHex,
+        margin: 0,
+      }
+    );
+    s7.addText(
+      editorial.genre === 'book_work'
+        ? clampSentence(locale.slide7ClosingTagline, 105)
+        : `${EXPORT_BRAND_URL} · ${clampSentence(locale.slide7ClosingTagline, 74)}`,
+      {
+        x: rightBookendX + 0.26,
+        y: 4.48,
+        w: rightBookendW - 0.52,
+        h: 0.38,
+        fontSize: 8,
+        fontFace: fonts.body,
+        color: coverMutedHex,
+        valign: 'top',
+        margin: 0,
+        fit: 'shrink',
+      }
+    );
   } else {
     s7.addText(clampSentence(locale.slide7ClosingTagline, 110), {
       x: rightBookendX + 0.26,

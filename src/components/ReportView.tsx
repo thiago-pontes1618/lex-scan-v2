@@ -646,10 +646,10 @@ export function ReportView({
             <FejexLogo className="h-8 w-12" />
             <div className="min-w-0">
               <p className="font-display text-sm font-semibold tracking-tight text-[var(--ink-on-banner)]">
-                {APP_PRODUCT_NAME}
+                {scanMode === 'Scan de Livros / Obras' ? EXPORT_BRAND_FOOTER : APP_PRODUCT_NAME}
               </p>
               <p className="text-xs text-[var(--ink-on-banner-muted)] truncate">
-                {FEJEX_BRAND_NAME}
+                {scanMode === 'Scan de Livros / Obras' ? scanMode : FEJEX_BRAND_NAME}
               </p>
             </div>
           </div>

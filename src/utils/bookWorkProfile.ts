@@ -740,7 +740,150 @@ export function repairPortugueseBookOrthography(input: string): string {
     }
   );
 
+  // Repair foreign-interference feminine role/title forms in pt-BR (e.g. Diretrice -> Diretora)
+  out = out
+    .replace(
+      /\b(diret|coordenat|curat|aut|narrat|investigat|pesquisat|gest|edit|redat|administrat|mediat|colaborat|protet|ment)rice(s)?\b/gi,
+      (match, stem: string, plural?: string) => {
+        const lower = stem.toLowerCase();
+        const mappedStem: Record<string, string> = {
+          diret: 'diretor',
+          coordenat: 'coordenador',
+          curat: 'curador',
+          aut: 'autor',
+          narrat: 'narrador',
+          investigat: 'investigador',
+          pesquisat: 'pesquisador',
+          gest: 'gestor',
+          edit: 'editor',
+          redat: 'redator',
+          administrat: 'administrador',
+          mediat: 'mediador',
+          colaborat: 'colaborador',
+          protet: 'protetor',
+          ment: 'mentor',
+        };
+        const base = `${mappedStem[lower] ?? lower}a${plural ? 's' : ''}`;
+        if (match === match.toUpperCase()) return base.toUpperCase();
+        if (match[0] === match[0].toUpperCase()) {
+          return base.charAt(0).toUpperCase() + base.slice(1);
+        }
+        return base;
+      }
+    )
+    .replace(/\bprotagoniste(s)?\b/gi, (match, plural?: string) => {
+      const base = `protagonista${plural ? 's' : ''}`;
+      if (match === match.toUpperCase()) return base.toUpperCase();
+      if (match[0] === match[0].toUpperCase()) {
+        return base.charAt(0).toUpperCase() + base.slice(1);
+      }
+      return base;
+    });
+
   return out;
+}
+
+/**
+ * Repairs abrupt mid-word / dangling proper-name cuts in Books/Works artifacts,
+ * resources, and descriptive clauses (e.g. "utilizado por He" -> "utilizado por Heitor Valença").
+ * If a trailing stub unambiguously matches a canonical character/entity name from the work,
+ * completes it cleanly; otherwise trims back cleanly before the broken trailing preposition
+ * so no phrase ever terminates mid-word.
+ */
+export function repairDanglingBookSentenceCut(
+  input: string,
+  canonicalNames: string[] = []
+): string {
+  const text = String(input ?? '').trim();
+  if (!text || text.length < 10) return text;
+
+  // 1. Detect dangling proper-name stub after connector (e.g., "utilizado por He", "usado por Ma")
+  const danglingNameMatch = text.match(
+    /^(.*?\b(?:por|de|da|do|com|para|entre|sobre|segundo|pelo|pela)\s+)([A-ZÀ-Ý][a-zà-ÿ]{1,4})$/
+  );
+  if (danglingNameMatch) {
+    const prefix = danglingNameMatch[1];
+    const stub = danglingNameMatch[2];
+    const stubNorm = stub
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+
+    // Ignore valid short standalone proper words/acronyms/titles
+    const validShortTokens = new Set([
+      'ana', 'eva', 'leo', 'lua', 'mar', 'sol', 'sul', 'rio', 'sao', 'dom', 'pai', 'mae',
+      'avo', 'tia', 'tio', 'rei', 'deus', 'luz', 'azul', 'vida', 'arte', 'obra', 'pdf',
+      'onu', 'usp', 'ufmg', 'mec', 'eua', 'sp', 'rj', 'mg', 'ba', 'pr', 'rs', 'ce', 'pe',
+      'iv', 'vi', 'ix', 'xi', 'xii', 'xiii', 'xiv', 'xv', 'xvi', 'xix', 'xx', 'xxi',
+    ]);
+
+    if (!validShortTokens.has(stubNorm)) {
+      const normalizedCandidates = canonicalNames
+        .map((n) => n.trim())
+        .filter((n) => n.length > stub.length);
+
+      const matchedNames = Array.from(
+        new Set(
+          normalizedCandidates.filter((name) => {
+            const firstToken = name.split(/\s+/)[0] ?? '';
+            const firstNorm = firstToken
+              .toLowerCase()
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '');
+            return firstNorm.startsWith(stubNorm) && firstNorm.length > stubNorm.length;
+          })
+        )
+      );
+
+      if (matchedNames.length === 1) {
+        return `${prefix}${matchedNames[0]}`.trim();
+      }
+      // If multiple canonical variants share the same root (e.g. "Heitor" & "Heitor Valença"), pick the fullest one
+      if (matchedNames.length > 1) {
+        const sorted = [...matchedNames].sort((a, b) => b.length - a.length);
+        const longestNorm = sorted[0]
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        if (
+          sorted.every((n) =>
+            longestNorm.includes(
+              n
+                .toLowerCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+            )
+          )
+        ) {
+          return `${prefix}${sorted[0]}`.trim();
+        }
+      }
+
+      // Unrecoverable dangling proper-name stub: trim back cleanly before the trailing preposition/participle
+      const trimmedBack = prefix
+        .replace(
+          /\s*(?:,?\s*(?:utilizad[oa]s?|usad[oa]s?|empregad[oa]s?|operad[oa]s?|criad[oa]s?|elaborad[oa]s?|constru[íi]d[oa]s?|escrit[oa]s?|analisad[oa]s?|conduzid[oa]s?|portad[oa]s?|mantid[oa]s?))?\s*\b(?:por|de|da|do|com|para|entre|sobre|segundo|pelo|pela)\s*$/i,
+          ''
+        )
+        .replace(/[,;:\-–—(]+$/, '')
+        .trim();
+      if (trimmedBack.length >= 16) {
+        return trimmedBack;
+      }
+    }
+  }
+
+  // 2. Detect trailing dangling connector / preposition / article left hanging at end of string
+  const trailingHangingConnector =
+    /\s+\b(?:por|de|da|do|das|dos|com|para|entre|sobre|segundo|pelo|pela|pelos|pelas|em|no|na|nos|nas|ao|aos|à|às|e|ou|que|um|uma)\s*$/i;
+  if (trailingHangingConnector.test(text)) {
+    const cleaned = text.replace(trailingHangingConnector, '').replace(/[,;:\-–—(]+$/, '').trim();
+    if (cleaned.length >= 12) {
+      return cleaned;
+    }
+  }
+
+  return text;
 }
 
 /**
@@ -1266,40 +1409,78 @@ function reconcileBookStructuralMetadata(
 ): ReconciliationResult {
   const allText = collectAllBookStrings(analysis).join('\n');
 
-  // 1a. Discover highest part number cited anywhere in the analysis (or verified by PDF pre-scan)
-  let maxReferencedPart = bookPreScan?.maxPartNumber ?? 0;
+  // 1. Establish HARD REAL PDF CEILINGS from server pre-scan (or previously server-reconciled structuralMeta)
+  // so headers, dashboard, slides, and short summaries NEVER inflate past chapters/pages actually present in the PDF.
+  const prevMeta = analysis.bookProfile?.structuralMeta;
+  const prevPdfRangeMaxMatch = prevMeta?.pdfPageRange?.match(/(\d{1,4})\s*\(PDF\)/i);
+  const realPartCeiling =
+    (bookPreScan?.maxPartNumber && bookPreScan.maxPartNumber > 0
+      ? bookPreScan.maxPartNumber
+      : 0) ||
+    (prevMeta?.isTruncatedOrIncomplete && prevMeta?.maxReferencedPart && prevMeta.maxReferencedPart > 0
+      ? prevMeta.maxReferencedPart
+      : 0);
+  const realChapterCeiling =
+    (bookPreScan?.maxChapterNumber && bookPreScan.maxChapterNumber > 0
+      ? bookPreScan.maxChapterNumber
+      : 0) ||
+    (prevMeta?.isTruncatedOrIncomplete && prevMeta?.maxReferencedChapter && prevMeta.maxReferencedChapter > 0
+      ? prevMeta.maxReferencedChapter
+      : 0);
+  const realPdfPageCeiling =
+    (bookPreScan?.totalPdfPages && bookPreScan.totalPdfPages > 0
+      ? bookPreScan.totalPdfPages
+      : 0) ||
+    (prevPdfRangeMaxMatch ? Number(prevPdfRangeMaxMatch[1]) : 0);
+
+  // 1a. Discover highest part number cited anywhere in the analysis, strictly bounded by realPartCeiling
+  let maxReferencedPart = realPartCeiling;
   const distinctPartLabels = new Set<number>();
   PART_NUMBER_REF_REGEX.lastIndex = 0;
   let partMatch: RegExpExecArray | null;
   while ((partMatch = PART_NUMBER_REF_REGEX.exec(allText)) !== null) {
     const parsedPart = parseCardinalOrRomanToken(partMatch[1]);
     if (parsedPart && parsedPart > 0 && parsedPart <= 20) {
+      if (realPartCeiling > 0 && parsedPart > realPartCeiling) continue;
       maxReferencedPart = Math.max(maxReferencedPart, parsedPart);
       distinctPartLabels.add(parsedPart);
     }
   }
   PART_NUMBER_REF_REGEX.lastIndex = 0;
   if (distinctPartLabels.size > maxReferencedPart) {
-    maxReferencedPart = distinctPartLabels.size;
+    maxReferencedPart =
+      realPartCeiling > 0
+        ? Math.min(distinctPartLabels.size, realPartCeiling)
+        : distinctPartLabels.size;
+  }
+  if (realPartCeiling > 0 && maxReferencedPart > realPartCeiling) {
+    maxReferencedPart = realPartCeiling;
   }
 
-  // 1b. Discover highest chapter number actually cited anywhere in the analysis (or verified by PDF pre-scan)
-  let maxReferencedChapter = bookPreScan?.maxChapterNumber ?? 0;
+  // 1b. Discover highest chapter number cited anywhere in the analysis, strictly bounded by realChapterCeiling
+  let maxReferencedChapter = realChapterCeiling;
   CHAPTER_NUMBER_REF_REGEX.lastIndex = 0;
   let chMatch: RegExpExecArray | null;
   while ((chMatch = CHAPTER_NUMBER_REF_REGEX.exec(allText)) !== null) {
     const n1 = Number(chMatch[1]);
     const n2 = chMatch[2] ? Number(chMatch[2]) : 0;
     if (Number.isFinite(n1) && n1 > 0 && n1 <= 300) {
-      maxReferencedChapter = Math.max(maxReferencedChapter, n1);
+      if (realChapterCeiling === 0 || n1 <= realChapterCeiling) {
+        maxReferencedChapter = Math.max(maxReferencedChapter, n1);
+      }
     }
     if (Number.isFinite(n2) && n2 > 0 && n2 <= 300) {
-      maxReferencedChapter = Math.max(maxReferencedChapter, n2);
+      if (realChapterCeiling === 0 || n2 <= realChapterCeiling) {
+        maxReferencedChapter = Math.max(maxReferencedChapter, n2);
+      }
     }
   }
   CHAPTER_NUMBER_REF_REGEX.lastIndex = 0;
+  if (realChapterCeiling > 0 && maxReferencedChapter > realChapterCeiling) {
+    maxReferencedChapter = realChapterCeiling;
+  }
 
-  // 2. Discover genuine edition vs. PDF pagination offsets AND derive min/max page ranges
+  // 2. Discover genuine edition vs. PDF pagination offsets AND derive min/max page ranges (clamped to realPdfPageCeiling)
   let observedPairExample = '';
   let observedOffset: number | null = null;
   let minEditionPage = Number.POSITIVE_INFINITY;
@@ -1312,15 +1493,23 @@ function reconcileBookStructuralMetadata(
   while ((pairMatch = EDITION_VS_PDF_PAIR_REGEX.exec(allText)) !== null) {
     const edPage = Number(pairMatch[1]);
     const pdfPage = Number(pairMatch[2]);
-    if (Number.isFinite(edPage) && edPage > 0 && edPage <= 4000) {
+    const validPdf =
+      Number.isFinite(pdfPage) &&
+      pdfPage > 0 &&
+      pdfPage <= (realPdfPageCeiling > 0 ? realPdfPageCeiling : 4000);
+    const validEd =
+      Number.isFinite(edPage) &&
+      edPage > 0 &&
+      edPage <= (realPdfPageCeiling > 0 ? realPdfPageCeiling + 60 : 4000);
+    if (validEd) {
       minEditionPage = Math.min(minEditionPage, edPage);
       maxEditionPage = Math.max(maxEditionPage, edPage);
     }
-    if (Number.isFinite(pdfPage) && pdfPage > 0 && pdfPage <= 4000) {
+    if (validPdf) {
       minPdfPage = Math.min(minPdfPage, pdfPage);
       maxPdfPage = Math.max(maxPdfPage, pdfPage);
     }
-    if (Number.isFinite(edPage) && Number.isFinite(pdfPage) && edPage !== pdfPage) {
+    if (validEd && validPdf && edPage !== pdfPage) {
       if (!observedPairExample) {
         observedPairExample = `p. ${edPage} da edição / p. ${pdfPage} do PDF`;
         observedOffset = pdfPage - edPage;
@@ -1329,7 +1518,7 @@ function reconcileBookStructuralMetadata(
   }
   EDITION_VS_PDF_PAIR_REGEX.lastIndex = 0;
 
-  // Also scan standalone page references ("p. 13", "pp. 13-193") when edition range was not fully populated
+  // Also scan standalone page references ("p. 13", "pp. 13-193") bounded by realPdfPageCeiling
   STANDALONE_PAGE_NUMBER_REGEX.lastIndex = 0;
   let pgMatch: RegExpExecArray | null;
   while ((pgMatch = STANDALONE_PAGE_NUMBER_REGEX.exec(allText)) !== null) {
@@ -1343,9 +1532,11 @@ function reconcileBookStructuralMetadata(
     for (const p of [p1, p2]) {
       if (!Number.isFinite(p) || p <= 0 || p > 4000) continue;
       if (isExplicitPdf) {
+        if (realPdfPageCeiling > 0 && p > realPdfPageCeiling) continue;
         minPdfPage = Math.min(minPdfPage, p);
         maxPdfPage = Math.max(maxPdfPage, p);
       } else {
+        if (realPdfPageCeiling > 0 && p > realPdfPageCeiling + 60) continue;
         minEditionPage = Math.min(minEditionPage, p);
         maxEditionPage = Math.max(maxEditionPage, p);
       }
@@ -1362,12 +1553,12 @@ function reconcileBookStructuralMetadata(
       : undefined);
   const pdfPageRange =
     bookPreScan?.pdfPageRange ||
-    (Number.isFinite(minPdfPage) && maxPdfPage > 0
-      ? minPdfPage === maxPdfPage
-        ? `p. ${minPdfPage} (PDF)`
-        : `p. ${minPdfPage}–${maxPdfPage} (PDF)`
-      : bookPreScan?.totalPdfPages && bookPreScan.totalPdfPages > 0
-        ? `p. 1–${bookPreScan.totalPdfPages} (PDF)`
+    (realPdfPageCeiling > 0
+      ? `p. 1–${realPdfPageCeiling} (PDF)`
+      : Number.isFinite(minPdfPage) && maxPdfPage > 0
+        ? minPdfPage === maxPdfPage
+          ? `p. ${minPdfPage} (PDF)`
+          : `p. ${minPdfPage}–${maxPdfPage} (PDF)`
         : undefined);
 
   const hasExplicitDivergence = Boolean(
@@ -1422,22 +1613,25 @@ function reconcileBookStructuralMetadata(
     if (!raw) return raw;
     let out = raw;
 
-    // Eliminate contradictory part-count claims (numeric OR written-out, e.g. "duas partes" when Parte III is cited)
+    // Eliminate contradictory part-count claims AND prohibit inflating past realPartCeiling
     if (maxReferencedPart > 0) {
       CLAIMED_PART_TOTAL_REGEX.lastIndex = 0;
       out = out.replace(
         CLAIMED_PART_TOTAL_REGEX,
         (full, countToken: string) => {
           const claimed = parseCardinalOrRomanToken(countToken);
-          if (claimed && claimed > 0 && claimed !== maxReferencedPart && claimed < maxReferencedPart) {
+          const exceedsCeiling = realPartCeiling > 0 && claimed && claimed > realPartCeiling;
+          const contradictsLower =
+            claimed && claimed > 0 && claimed < maxReferencedPart && !realPartCeiling;
+          if (exceedsCeiling || (claimed && claimed > 0 && claimed !== maxReferencedPart && (exceedsCeiling || contradictsLower))) {
             hadPartContradiction = true;
             if (lang === 'en') {
-              return `${maxReferencedPart} parts referenced`;
+              return `${maxReferencedPart} parts verified`;
             }
             if (lang === 'es') {
-              return `${maxReferencedPart} partes referenciadas`;
+              return `${maxReferencedPart} partes verificadas`;
             }
-            return `${maxReferencedPart} partes referenciadas`;
+            return `${maxReferencedPart} partes verificadas`;
           }
           return full;
         }
@@ -1445,14 +1639,21 @@ function reconcileBookStructuralMetadata(
       CLAIMED_PART_TOTAL_REGEX.lastIndex = 0;
     }
 
-    // Eliminate contradictory chapter count claims (numeric OR written-out, e.g. "vinte e seis capítulos" / "21 capítulos" when Cap. 28 is cited)
+    // Eliminate contradictory chapter count claims AND clamp inflated chapters exceeding realChapterCeiling
     if (maxReferencedChapter > 0) {
       CLAIMED_CHAPTER_TOTAL_REGEX.lastIndex = 0;
       out = out.replace(
         CLAIMED_CHAPTER_TOTAL_REGEX,
         (full, countToken: string, word: string) => {
           const claimed = parseCardinalOrRomanToken(countToken);
-          if (claimed && claimed > 0 && claimed < maxReferencedChapter) {
+          if (!claimed || claimed <= 0) return full;
+          if (realChapterCeiling > 0 && claimed > realChapterCeiling) {
+            hadChapterContradiction = true;
+            if (lang === 'en') return `chapters verified up to Ch. ${realChapterCeiling}`;
+            if (lang === 'es') return `capítulos verificados hasta el Cap. ${realChapterCeiling}`;
+            return `${word.toLowerCase().startsWith('cap') ? 'capítulos' : word} verificados até o Cap. ${realChapterCeiling}`;
+          }
+          if (claimed < maxReferencedChapter) {
             hadChapterContradiction = true;
             if (lang === 'en') {
               return `chapters cited up to Ch. ${maxReferencedChapter}`;
@@ -1466,6 +1667,70 @@ function reconcileBookStructuralMetadata(
         }
       );
       CLAIMED_CHAPTER_TOTAL_REGEX.lastIndex = 0;
+
+      // Clamp explicit out-of-bounds chapter ranges/citations (e.g. "Caps. 1–26" -> "Caps. 1–16" when realChapterCeiling is 16)
+      if (realChapterCeiling > 0) {
+        out = out.replace(
+          /\b(cap[íi]tulos?|caps?\.?|chapters?|chs?\.?)\s+(\d{1,3})\s*(?:[-–—]|a|to|hasta)\s*(\d{1,3})\b/gi,
+          (full, prefix: string, startStr: string, endStr: string) => {
+            const s = Number(startStr);
+            const e = Number(endStr);
+            if (Number.isFinite(e) && e > realChapterCeiling) {
+              hadChapterContradiction = true;
+              const safeStart = Math.min(s, realChapterCeiling);
+              return safeStart === realChapterCeiling
+                ? `${prefix} ${realChapterCeiling}`
+                : `${prefix} ${safeStart}–${realChapterCeiling}`;
+            }
+            return full;
+          }
+        );
+        out = out.replace(
+          /\b(at[ée]\s+o\s+|up\s+to\s+|hasta\s+el\s+)(cap\.?|cap[íi]tulo|ch\.?|chapter)\s+(\d{1,3})\b/gi,
+          (full, lead: string, prefix: string, numStr: string) => {
+            const n = Number(numStr);
+            if (Number.isFinite(n) && n > realChapterCeiling) {
+              hadChapterContradiction = true;
+              return `${lead}${prefix} ${realChapterCeiling}`;
+            }
+            return full;
+          }
+        );
+      }
+    }
+
+    // Clamp explicit PDF page ranges exceeding realPdfPageCeiling (e.g. "p. 1–260 (PDF)" -> "p. 1–193 (PDF)")
+    if (realPdfPageCeiling > 0) {
+      out = out.replace(
+        /\b(pp?\.?\s*)(\d{1,4})\s*[-–—]\s*(\d{1,4})(\s*(?:\(PDF\)|do\s+PDF|in\s+PDF|en\s+PDF))/gi,
+        (full, pLabel: string, startStr: string, endStr: string, suffix: string) => {
+          const e = Number(endStr);
+          if (Number.isFinite(e) && e > realPdfPageCeiling) {
+            return `${pLabel}${Math.min(Number(startStr), realPdfPageCeiling)}–${realPdfPageCeiling}${suffix}`;
+          }
+          return full;
+        }
+      );
+      out = out.replace(
+        /\b(pp?\.?\s*)(\d{1,4})(\s*(?:\(PDF\)|do\s+PDF|in\s+PDF|en\s+PDF))/gi,
+        (full, pLabel: string, numStr: string, suffix: string) => {
+          const n = Number(numStr);
+          if (Number.isFinite(n) && n > realPdfPageCeiling) {
+            return `${pLabel}${realPdfPageCeiling}${suffix}`;
+          }
+          return full;
+        }
+      );
+      out = out.replace(
+        /\b(\d{1,4})(\s+(?:p[áa]ginas?(?:\s+(?:f[íi]sicas|anexadas|totais))?\s*(?:do\s+PDF|no\s+PDF|en\s+el\s+PDF|del\s+PDF|\(PDF\))|PDF\s+pages|pages\s+(?:in\s+(?:the\s+)?PDF|\(PDF\))))\b/gi,
+        (full, numStr: string, suffix: string) => {
+          const n = Number(numStr);
+          if (Number.isFinite(n) && n > realPdfPageCeiling) {
+            return `${realPdfPageCeiling}${suffix}`;
+          }
+          return full;
+        }
+      );
     }
 
     // Eliminate contradictory "coincidência integral" claims when pagination actually diverges
@@ -1597,36 +1862,76 @@ function reconcileBookStructuralMetadata(
       }
     : undefined;
 
+  const canonicalEntityNames = (analysis.bookProfile?.mainCharactersOrActors ?? [])
+    .map((c) => reconcileText(c.name))
+    .filter((n) => n.length >= 3);
+
+  const isDuplicateIntegrityNote = (text: string): boolean => {
+    const t = text.trim();
+    if (!t) return false;
+    if (
+      canonicalTruncationAlert &&
+      (BOOK_TRUNCATION_OR_GAP_REGEX.test(t) ||
+        t.toLowerCase().includes(canonicalTruncationAlert.toLowerCase().slice(0, 32)))
+    ) {
+      return true;
+    }
+    if (
+      canonicalPaginationNote &&
+      (PAGINATION_DIVERGENCE_REGEX.test(t) ||
+        t.toLowerCase().includes(canonicalPaginationNote.toLowerCase().slice(0, 32)))
+    ) {
+      return true;
+    }
+    return false;
+  };
+
   const rawSmr = analysis.bookProfile?.structureMethodsAndResources;
   const reconciledSmr: BookStructureMethodsResources | undefined = rawSmr
     ? {
         ...(rawSmr.temporalArchitecture
-          ? { temporalArchitecture: reconcileText(rawSmr.temporalArchitecture) }
+          ? {
+              temporalArchitecture: repairDanglingBookSentenceCut(
+                reconcileText(rawSmr.temporalArchitecture),
+                canonicalEntityNames
+              ),
+            }
           : {}),
         narrativeOrConceptualDevices: (rawSmr.narrativeOrConceptualDevices ?? []).map(
           (d) => ({
-            name: reconcileText(d.name),
-            usage: reconcileText(d.usage),
+            name: repairDanglingBookSentenceCut(reconcileText(d.name), canonicalEntityNames),
+            usage: repairDanglingBookSentenceCut(reconcileText(d.usage), canonicalEntityNames),
             reference: reconcileText(d.reference),
           })
         ),
         temporalMilestones: (rawSmr.temporalMilestones ?? []).map((m) => ({
-          item: reconcileText(m.item),
-          milestone: reconcileText(m.milestone),
+          item: repairDanglingBookSentenceCut(reconcileText(m.item), canonicalEntityNames),
+          milestone: repairDanglingBookSentenceCut(
+            reconcileText(m.milestone),
+            canonicalEntityNames
+          ),
           reference: reconcileText(m.reference),
         })),
         keyArtifacts: (rawSmr.keyArtifacts ?? []).map((a) => ({
-          artifact: reconcileText(a.artifact),
-          roleOrOwner: a.roleOrOwner ? reconcileText(a.roleOrOwner) : '',
+          artifact: repairDanglingBookSentenceCut(
+            reconcileText(a.artifact),
+            canonicalEntityNames
+          ),
+          roleOrOwner: a.roleOrOwner
+            ? repairDanglingBookSentenceCut(reconcileText(a.roleOrOwner), canonicalEntityNames)
+            : '',
           reference: reconcileText(a.reference),
         })),
+        // Keep PDF truncation/pagination integrity notes strictly in Block 1 (do NOT repeat in Section 5)
         textualLimitationsOrAmbiguities: (
           rawSmr.textualLimitationsOrAmbiguities ?? []
-        ).map((l) => ({
-          item: reconcileText(l.item),
-          detail: reconcileText(l.detail),
-          reference: reconcileText(l.reference),
-        })),
+        )
+          .map((l) => ({
+            item: repairDanglingBookSentenceCut(reconcileText(l.item), canonicalEntityNames),
+            detail: repairDanglingBookSentenceCut(reconcileText(l.detail), canonicalEntityNames),
+            reference: reconcileText(l.reference),
+          }))
+          .filter((l) => !isDuplicateIntegrityNote(`${l.item} ${l.detail}`)),
       }
     : undefined;
 
@@ -1909,11 +2214,19 @@ function deduplicateBookEntities(analysis: NormativeAnalysis): NormativeAnalysis
       }
     }
 
+    const normalizePartKey = (raw: string): string =>
+      raw
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+
     const partMap = new Map<string, BookPartChapterItem>();
     for (const part of nextProfile.partsAndChapters ?? []) {
       const key =
-        normalizeBookEntityKey(`${part.partOrChapter} ${part.titleOrFocus}`) ||
-        normalizeBookEntityKey(part.partOrChapter);
+        normalizePartKey(`${part.partOrChapter} ${part.titleOrFocus}`) ||
+        normalizePartKey(part.partOrChapter);
       if (!key) continue;
       const existing = partMap.get(key);
       if (!existing) {
@@ -2679,21 +2992,35 @@ export function buildBookEditorialEnrichment(
       legalBasis: formatBookTraceableRef(ref, undefined, lang),
     });
   };
+  const isRepeatedBlock1Integrity = (text: string): boolean => {
+    if (!text) return false;
+    if (
+      bp.truncationOrIncompletenessAlert &&
+      (BOOK_TRUNCATION_OR_GAP_REGEX.test(text) ||
+        text
+          .toLowerCase()
+          .includes(bp.truncationOrIncompletenessAlert.toLowerCase().slice(0, 32)))
+    ) {
+      return true;
+    }
+    if (
+      bp.paginationDivergenceNote &&
+      (PAGINATION_DIVERGENCE_REGEX.test(text) ||
+        text
+          .toLowerCase()
+          .includes(bp.paginationDivergenceNote.toLowerCase().slice(0, 32)))
+    ) {
+      return true;
+    }
+    return false;
+  };
   for (const lim of smr?.textualLimitationsOrAmbiguities ?? []) {
+    if (isRepeatedBlock1Integrity(`${lim.item} ${lim.detail}`)) continue;
     pushLimitation(lim.item, lim.detail, lim.reference);
   }
   for (const cd of rawDs?.conditionalDeadlines ?? []) {
+    if (isRepeatedBlock1Integrity(`${cd.item} ${cd.conditionOrRegulation}`)) continue;
     pushLimitation(cd.item, cd.conditionOrRegulation, cd.legalBasis);
-  }
-  if (
-    conditionalDeadlines.length === 0 &&
-    bp.truncationOrIncompletenessAlert
-  ) {
-    pushLimitation(
-      fallbacks.labels.truncationGapTopic,
-      bp.truncationOrIncompletenessAlert,
-      bp.structuralMeta?.pdfPageRange || fallbacks.labels.truncationAlert
-    );
   }
 
   const hasBookSection5 =
@@ -2713,34 +3040,9 @@ export function buildBookEditorialEnrichment(
       }
     : null;
 
-  const paginationGapItem: AttentionPoint | undefined = bp.paginationDivergenceNote
-    ? {
-        topic: fallbacks.labels.paginationGapTopic,
-        detail: bp.paginationDivergenceNote,
-        isOmissionOrGap: true,
-        documentReference:
-          lang === 'en'
-            ? 'Edition vs. PDF pagination check'
-            : lang === 'es'
-              ? 'Cotejo de paginación Obra vs. PDF'
-              : 'Conferência de paginação Obra vs. PDF',
-      }
-    : undefined;
-
-  const truncationGapItem: AttentionPoint | undefined = bp.truncationOrIncompletenessAlert
-    ? {
-        topic: fallbacks.labels.truncationGapTopic,
-        detail: bp.truncationOrIncompletenessAlert,
-        isOmissionOrGap: true,
-        documentReference:
-          bp.structuralMeta?.pdfPageRange ||
-          (lang === 'en'
-            ? 'End-of-PDF integrity check'
-            : lang === 'es'
-              ? 'Verificación de integridad final del PDF'
-              : 'Verificação de integridade final do PDF'),
-      }
-    : undefined;
+  // Keep PDF integrity/truncation and pagination notes strictly in Block 1 (do NOT duplicate into Section 6)
+  const paginationGapItem: AttentionPoint | undefined = undefined;
+  const truncationGapItem: AttentionPoint | undefined = undefined;
 
   return {
     bookProfile: bp,
@@ -2863,47 +3165,31 @@ export function refineBookWorkAnalysis(
       }
     : undefined;
 
-  // Ensure unified pagination divergence & truncation alerts are also reflected in attentionAndGaps
-  const existingGaps = deduped.practicalGuidance?.attentionAndGaps ?? [];
-  const hasPaginationGap = existingGaps.some((g) =>
-    PAGINATION_DIVERGENCE_REGEX.test(`${g.topic} ${g.detail}`)
-  );
-  const hasTruncationGap = existingGaps.some((g) =>
-    BOOK_TRUNCATION_OR_GAP_REGEX.test(`${g.topic} ${g.detail}`)
-  );
-  const fallbacks = getBookLocaleFallbacks(lang);
-  const prependedGaps: AttentionPoint[] = [];
+  // Keep PDF truncation/pagination integrity notes strictly in Block 1 (filter out duplicates from Section 6 attentionAndGaps)
+  const existingGaps = (deduped.practicalGuidance?.attentionAndGaps ?? []).filter((g) => {
+    const combined = `${g.topic ?? ''} ${g.detail ?? ''}`;
+    if (
+      deduped.bookProfile?.truncationOrIncompletenessAlert &&
+      (BOOK_TRUNCATION_OR_GAP_REGEX.test(combined) ||
+        combined
+          .toLowerCase()
+          .includes(deduped.bookProfile.truncationOrIncompletenessAlert.toLowerCase().slice(0, 32)))
+    ) {
+      return false;
+    }
+    if (
+      deduped.bookProfile?.paginationDivergenceNote &&
+      (PAGINATION_DIVERGENCE_REGEX.test(combined) ||
+        combined
+          .toLowerCase()
+          .includes(deduped.bookProfile.paginationDivergenceNote.toLowerCase().slice(0, 32)))
+    ) {
+      return false;
+    }
+    return true;
+  });
 
-  if (deduped.bookProfile?.truncationOrIncompletenessAlert && !hasTruncationGap) {
-    prependedGaps.push({
-      topic: fallbacks.labels.truncationGapTopic,
-      detail: deduped.bookProfile.truncationOrIncompletenessAlert,
-      isOmissionOrGap: true,
-      documentReference:
-        deduped.bookProfile.structuralMeta?.pdfPageRange ||
-        (lang === 'en'
-          ? 'End-of-PDF integrity'
-          : lang === 'es'
-            ? 'Integridad final del PDF'
-            : 'Integridade final do PDF'),
-    });
-  }
-
-  if (deduped.bookProfile?.paginationDivergenceNote && !hasPaginationGap) {
-    prependedGaps.push({
-      topic: fallbacks.labels.paginationGapTopic,
-      detail: deduped.bookProfile.paginationDivergenceNote,
-      isOmissionOrGap: true,
-      documentReference:
-        lang === 'en'
-          ? 'Edition vs. PDF pagination'
-          : lang === 'es'
-            ? 'Paginación Obra vs. PDF'
-            : 'Paginação Obra vs. PDF',
-    });
-  }
-
-  const nextGaps = [...prependedGaps, ...existingGaps];
+  const nextGaps = existingGaps;
 
   const finalBookAnalysis: NormativeAnalysis = {
     ...deduped,

@@ -1770,16 +1770,27 @@ export function buildEditorialSummaryViewModel(
     const responsibleClean = isBoilerplateOrEmpty(responsibleRaw) ? '' : responsibleRaw;
 
     if (genre === 'book_work') {
-      const partKey = normalizeBookEntityKey(responsibleClean || '');
-      const titleKey = normalizeBookEntityKey(det.split(':')[0] || det.slice(0, 64));
-      const detEntityKey = normalizeBookEntityKey(
+      const normPartStr = (s: string) =>
+        s
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim();
+      const partKey = normPartStr(responsibleClean || '');
+      const titleKey = normPartStr(det.split(':')[0] || det.slice(0, 64));
+      const detEntityKey = normPartStr(
         `${responsibleClean} ${det.split(':')[0] || det.slice(0, 64)}`
       );
 
       let matchedExistingIdx: number | undefined;
       if (detEntityKey && seenBookDetIdx.has(detEntityKey)) {
         matchedExistingIdx = seenBookDetIdx.get(detEntityKey);
-      } else if (partKey && seenBookDetIdx.has(`part::${partKey}`)) {
+      } else if (
+        partKey &&
+        !/\b(?:parte|part)\s+[ivxlcdm0-9]+\b$/i.test(partKey) &&
+        seenBookDetIdx.has(`part::${partKey}`)
+      ) {
         matchedExistingIdx = seenBookDetIdx.get(`part::${partKey}`);
       } else if (titleKey && titleKey.length >= 6 && seenBookDetIdx.has(`title::${titleKey}`)) {
         matchedExistingIdx = seenBookDetIdx.get(`title::${titleKey}`);
@@ -2095,9 +2106,21 @@ export function buildEditorialSummaryViewModel(
 
   const attentionAndGaps: AttentionPoint[] = [];
   const seenGapCorpus = [...seenRisks];
+  const bookTruncAlert =
+    genre === 'book_work'
+      ? (bookEnrichment?.bookProfile?.truncationOrIncompletenessAlert ?? '')
+      : '';
+  const bookPagNote =
+    genre === 'book_work'
+      ? (bookEnrichment?.bookProfile?.paginationDivergenceNote ?? '')
+      : '';
   const rawAttentionGaps: AttentionPoint[] = [
-    ...(bookEnrichment?.truncationGapItem ? [bookEnrichment.truncationGapItem] : []),
-    ...(bookEnrichment?.paginationGapItem ? [bookEnrichment.paginationGapItem] : []),
+    ...(genre !== 'book_work' && bookEnrichment?.truncationGapItem
+      ? [bookEnrichment.truncationGapItem]
+      : []),
+    ...(genre !== 'book_work' && bookEnrichment?.paginationGapItem
+      ? [bookEnrichment.paginationGapItem]
+      : []),
     ...(analysis.practicalGuidance?.attentionAndGaps ?? []),
   ];
   for (const gap of rawAttentionGaps) {
@@ -2105,6 +2128,27 @@ export function buildEditorialSummaryViewModel(
     const detail = cleanCompleteProse(gap.detail);
     if (!topic && !detail) continue;
     if (isBoilerplateOrEmpty(detail)) continue;
+    if (genre === 'book_work') {
+      const combinedLower = `${topic} ${detail}`.toLowerCase();
+      if (
+        bookTruncAlert &&
+        (combinedLower.includes(bookTruncAlert.toLowerCase().slice(0, 30)) ||
+          /(?:truncament|incompletude\s+do\s+exemplar|termina\s+abruptamente|corte\s+final\s+do\s+pdf)/i.test(
+            combinedLower
+          ))
+      ) {
+        continue;
+      }
+      if (
+        bookPagNote &&
+        (combinedLower.includes(bookPagNote.toLowerCase().slice(0, 30)) ||
+          /diverg[eê]ncia\s+de\s+pagina[çc][aã]o|pagina[çc][aã]o\s+interna.*pdf/i.test(
+            combinedLower
+          ))
+      ) {
+        continue;
+      }
+    }
     if (isRedundantAgainst(`${topic} ${detail}`, seenGapCorpus, 0.78)) continue;
     seenGapCorpus.push(`${topic} ${detail}`);
     attentionAndGaps.push({

@@ -290,17 +290,25 @@ function buildBookStructuralPreScan(
       }
     }
 
-    // 2. Scan lines for real Part and Chapter headings (ignoring Table of Contents dot-leaders)
+    // 2. Scan lines for real Part and Chapter headings (ignoring Table of Contents pages completely)
+    const chapterLineCountOnPage = lines.reduce(
+      (acc, l) => (l.length <= 110 && CHAPTER_LINE_RE.test(l) ? acc + 1 : acc),
+      0
+    );
     const isTocLikePage =
-      pdfPage <= Math.min(12, Math.ceil(totalPdfPages * 0.12)) &&
-      /^(?:sum[áa]rio|[íi]ndice|contents|table of contents)\b/im.test(text);
+      (pdfPage <= Math.min(14, Math.ceil(totalPdfPages * 0.14)) &&
+        /^(?:sum[áa]rio|[íi]ndice|contents|table of contents)\b/im.test(text)) ||
+      chapterLineCountOnPage >= 4;
+
+    if (isTocLikePage) {
+      continue;
+    }
 
     for (let idx = 0; idx < lines.length; idx++) {
       const line = lines[idx];
       if (line.length > 110) continue;
       // Skip Table of Contents lines ending in dot leaders + page numbers
       if (/\.{3,}\s*\d{1,4}$/.test(line)) continue;
-      if (isTocLikePage && /\s+\d{1,4}$/.test(line)) continue;
 
       const partMatch = line.match(PART_LINE_RE);
       if (partMatch) {
@@ -444,13 +452,16 @@ function buildBookStructuralPreScan(
       `- Capítulos reais detectados no corpo (${detectedChapters.length}${maxChapterNumber > 0 ? `, numeração vai até o Cap. ${maxChapterNumber}` : ''}): ${chapSample}${detectedChapters.length > 18 ? ` ... (total ${detectedChapters.length} cabeçalhos até p. ${detectedChapters[detectedChapters.length - 1].pdfPage} PDF)` : ''}.`
     );
   }
+  briefLines.push(
+    `- TETO ESTRUTURAL INVIOLÁVEL DO PDF ANEXADO: nunca exceda ${totalPdfPages} páginas do PDF${maxChapterNumber > 0 ? ` nem o Cap. ${maxChapterNumber}` : ''}${maxPartNumber > 0 ? ` nem a Parte ${maxPartNumber}` : ''} no cabeçalho, dashboard, slides ou resumo curto; PROIBIDO inflar para capítulos/páginas inexistentes no arquivo.`
+  );
   if (appearsTruncatedAtEnd && truncationReason) {
     briefLines.push(
-      `- STATUS DE TRUNCAMENTO FINAL (NOTA OBJETIVA DE INTEGRIDADE): ${truncationReason} Registre este corte APENAS como nota objetiva de integridade em "bookProfile.truncationOrIncompletenessAlert" sem rebaixar a profundidade da análise do conteúdo presente e sem inventar desfecho ausente.`
+      `- STATUS DE TRUNCAMENTO FINAL (NOTA OBJETIVA DE INTEGRIDADE): ${truncationReason} Registre este corte APENAS como nota objetiva de integridade em "bookProfile.truncationOrIncompletenessAlert" (Bloco 1), SEM repetir o bloco inteiro nas Seções 5 e 6, sem rebaixar a síntese e sem inventar desfecho ausente.`
     );
   } else {
     briefLines.push(
-      '- Integridade do final do PDF: nenhuma interrupção abrupta evidente detectada na página final; caso identifique corte textual real na leitura, registre apenas como nota objetiva de integridade em "bookProfile.truncationOrIncompletenessAlert".'
+      '- Integridade do final do PDF: nenhuma interrupção abrupta evidente detectada na página final; caso identifique corte textual real na leitura, registre apenas como nota objetiva de integridade em "bookProfile.truncationOrIncompletenessAlert" (Bloco 1), sem repetir nas Seções 5 e 6.'
     );
   }
 

@@ -142,6 +142,43 @@ function normalizeVisualHomoglyphsAndOcrNoise(raw: string): string {
     .replace(/\b(segunda|ter[çc]a|quarta|quinta|sexta)-fe\b(?!ira)/gi, (m, day: string) =>
       m[0] === m[0].toUpperCase() ? `${day}-Feira` : `${day}-feira`
     )
+    .replace(
+      /\b(diret|coordenat|curat|aut|narrat|investigat|pesquisat|gest|edit|redat|administrat|mediat|colaborat|protet|ment)rice(s)?\b/gi,
+      (match, stem: string, plural?: string) => {
+        const lower = stem.toLowerCase();
+        const mappedStem: Record<string, string> = {
+          diret: 'diretor',
+          coordenat: 'coordenador',
+          curat: 'curador',
+          aut: 'autor',
+          narrat: 'narrador',
+          investigat: 'investigador',
+          pesquisat: 'pesquisador',
+          gest: 'gestor',
+          edit: 'editor',
+          redat: 'redator',
+          administrat: 'administrador',
+          mediat: 'mediador',
+          colaborat: 'colaborador',
+          protet: 'protetor',
+          ment: 'mentor',
+        };
+        const base = `${mappedStem[lower] ?? lower}a${plural ? 's' : ''}`;
+        if (match === match.toUpperCase()) return base.toUpperCase();
+        if (match[0] === match[0].toUpperCase()) {
+          return base.charAt(0).toUpperCase() + base.slice(1);
+        }
+        return base;
+      }
+    )
+    .replace(/\bprotagoniste(s)?\b/gi, (match, plural?: string) => {
+      const base = `protagonista${plural ? 's' : ''}`;
+      if (match === match.toUpperCase()) return base.toUpperCase();
+      if (match[0] === match[0].toUpperCase()) {
+        return base.charAt(0).toUpperCase() + base.slice(1);
+      }
+      return base;
+    })
     .replace(/\b([A-Za-zÀ-ÿ]{4,})\s+\1\b/gi, '$1');
 }
 

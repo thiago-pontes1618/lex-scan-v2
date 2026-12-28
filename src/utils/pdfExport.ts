@@ -180,7 +180,7 @@ export function clampSentence(text: string, maxChars: number): string {
     }
   }
 
-  // Fallback: natural clause boundary (; / — / ,) or whole word without trailing connectors
+  // Fallback: natural clause boundary (; / — / ,) or whole word (NEVER cut mid-word if any space exists)
   const sliced = clean.slice(0, maxChars);
   const clauseIdx = Math.max(
     sliced.lastIndexOf('; '),
@@ -192,12 +192,12 @@ export function clampSentence(text: string, maxChars: number): string {
       ? sliced.slice(0, clauseIdx)
       : (() => {
           const lastSpace = sliced.lastIndexOf(' ');
-          return lastSpace > maxChars * 0.55 ? sliced.slice(0, lastSpace) : sliced;
+          return lastSpace > 0 ? sliced.slice(0, lastSpace) : sliced;
         })();
 
   const trailingConnectors =
-    /\s+(?:de|da|do|das|dos|e|em|no|na|nos|nas|a|o|as|os|para|por|com|sem|que|ou|ao|of|the|and|for|to|in|with|or|y|del|la|el)$/i;
-  for (let i = 0; i < 3; i++) {
+    /\s+(?:de|da|do|das|dos|e|em|no|na|nos|nas|a|o|as|os|para|por|com|sem|que|ou|ao|pelo|pela|entre|sobre|of|the|and|for|to|in|with|or|y|del|la|el)$/i;
+  for (let i = 0; i < 4; i++) {
     cut = cut.replace(/[,;:\-–—(]+$/, '').trim();
     if (!trailingConnectors.test(cut)) break;
     cut = cut.replace(trailingConnectors, '').trim();
@@ -321,25 +321,48 @@ function buildBookWorkSixPagePdfDocument(
     includeSecondaryConditions: boolean;
   }
 
+  // Leverage the FULL up-to-6-page editorial budget comfortably without artificially cutting
+  // cast (Elenco), artifacts, parts, or ending (Desfecho / Bloco 7). Only tighten typography
+  // & vertical rhythm progressively when needed to stay <= 6 pages.
   const presets: DensityPreset[] = [
+    {
+      marginX: 16,
+      contTopY: 20,
+      bottomMargin: 19,
+      headingFs: 11.2,
+      subFs: 9.7,
+      bodyFs: 9.5,
+      metaFs: 8.5,
+      lhFactor: 0.48,
+      secGap: 4.5,
+      itemGap: 2.8,
+      fieldGap: 1.55,
+      maxParts: 14,
+      maxActors: 16,
+      maxDilemmas: 10,
+      maxRelated: 8,
+      maxChecklist: 8,
+      maxSummaryParas: 10,
+      includeSecondaryConditions: true,
+    },
     {
       marginX: 15,
       contTopY: 19,
-      bottomMargin: 18.5,
+      bottomMargin: 18.2,
       headingFs: 10.6,
-      subFs: 9.1,
-      bodyFs: 8.8,
+      subFs: 9.2,
+      bodyFs: 8.95,
       metaFs: 8.1,
-      lhFactor: 0.445,
-      secGap: 3.2,
+      lhFactor: 0.455,
+      secGap: 3.5,
       itemGap: 2.2,
-      fieldGap: 1.15,
-      maxParts: 7,
-      maxActors: 8,
-      maxDilemmas: 5,
-      maxRelated: 5,
-      maxChecklist: 5,
-      maxSummaryParas: 5,
+      fieldGap: 1.25,
+      maxParts: 14,
+      maxActors: 16,
+      maxDilemmas: 10,
+      maxRelated: 8,
+      maxChecklist: 8,
+      maxSummaryParas: 10,
       includeSecondaryConditions: true,
     },
     {
@@ -347,59 +370,59 @@ function buildBookWorkSixPagePdfDocument(
       contTopY: 17.5,
       bottomMargin: 17,
       headingFs: 10.0,
-      subFs: 8.6,
-      bodyFs: 8.2,
-      metaFs: 7.6,
-      lhFactor: 0.425,
-      secGap: 2.4,
-      itemGap: 1.6,
-      fieldGap: 0.85,
-      maxParts: 6,
-      maxActors: 7,
-      maxDilemmas: 4,
-      maxRelated: 4,
-      maxChecklist: 4,
-      maxSummaryParas: 4,
+      subFs: 8.7,
+      bodyFs: 8.35,
+      metaFs: 7.7,
+      lhFactor: 0.43,
+      secGap: 2.6,
+      itemGap: 1.7,
+      fieldGap: 0.95,
+      maxParts: 14,
+      maxActors: 16,
+      maxDilemmas: 8,
+      maxRelated: 6,
+      maxChecklist: 7,
+      maxSummaryParas: 8,
       includeSecondaryConditions: true,
     },
     {
-      marginX: 12,
+      marginX: 12.2,
       contTopY: 16.5,
       bottomMargin: 16,
       headingFs: 9.4,
-      subFs: 8.1,
-      bodyFs: 7.65,
-      metaFs: 7.2,
+      subFs: 8.2,
+      bodyFs: 7.8,
+      metaFs: 7.25,
       lhFactor: 0.41,
-      secGap: 1.8,
-      itemGap: 1.2,
-      fieldGap: 0.65,
-      maxParts: 5,
-      maxActors: 6,
-      maxDilemmas: 3,
-      maxRelated: 3,
-      maxChecklist: 3,
-      maxSummaryParas: 3,
-      includeSecondaryConditions: false,
+      secGap: 1.9,
+      itemGap: 1.25,
+      fieldGap: 0.7,
+      maxParts: 12,
+      maxActors: 14,
+      maxDilemmas: 7,
+      maxRelated: 5,
+      maxChecklist: 6,
+      maxSummaryParas: 7,
+      includeSecondaryConditions: true,
     },
     {
-      marginX: 11,
+      marginX: 11.2,
       contTopY: 15.5,
       bottomMargin: 15.2,
       headingFs: 8.9,
-      subFs: 7.7,
-      bodyFs: 7.15,
-      metaFs: 6.8,
+      subFs: 7.75,
+      bodyFs: 7.25,
+      metaFs: 6.85,
       lhFactor: 0.395,
       secGap: 1.4,
       itemGap: 0.9,
       fieldGap: 0.5,
-      maxParts: 4,
-      maxActors: 5,
-      maxDilemmas: 3,
-      maxRelated: 2,
-      maxChecklist: 3,
-      maxSummaryParas: 2,
+      maxParts: 10,
+      maxActors: 12,
+      maxDilemmas: 6,
+      maxRelated: 4,
+      maxChecklist: 5,
+      maxSummaryParas: 6,
       includeSecondaryConditions: false,
     },
   ];
@@ -440,11 +463,11 @@ function buildBookWorkSixPagePdfDocument(
     doc.setFillColor(COLOR_CORAL[0], COLOR_CORAL[1], COLOR_CORAL[2]);
     doc.rect(marginX, 0, 38, 2.2, 'F');
 
-    applyFont(true, 8.1, COLOR_NAVY);
+    applyFont(true, 7.9, COLOR_NAVY);
     doc.text(
       sanitizePdfExportText(
         includeBrand
-          ? `${SUMMARY_BRAND_HEADER} · ${isPt ? 'Resumo Executivo Qualificado — Livros / Obras' : isEs ? 'Resumen Ejecutivo Calificado — Libros / Obras' : 'Qualified Executive Summary — Books / Works'}`
+          ? `${SUMMARY_BRAND_SIGNATURE} · ${isPt ? 'Livros / Obras' : isEs ? 'Libros / Obras' : 'Books / Works'}`
           : isPt
             ? 'Resumo Executivo Qualificado — Livros / Obras'
             : isEs
@@ -589,7 +612,7 @@ function buildBookWorkSixPagePdfDocument(
           doc.splitTextToSize(preparedV, firstLineMaxW) as string[]
         );
         const firstLine = firstSplit[0] ?? '';
-        const rem = cleanV.slice(firstLine.length).trim();
+        const rem = firstSplit.length > 1 ? firstSplit.slice(1).join(' ').trim() : '';
         const restLines = rem ? wrap(rem, maxW, fs, Boolean(opts?.valueBold)) : [];
 
         ensureSpace(lineH * Math.min(2, 1 + restLines.length));
@@ -929,26 +952,26 @@ function buildBookWorkSixPagePdfDocument(
       }
       if (ds.systemsAndPlatforms.length > 0) {
         addSubHeading(strings.sec5InstrumentsHeading);
-        ds.systemsAndPlatforms.slice(0, 4).forEach((s) => {
+        ds.systemsAndPlatforms.slice(0, 6).forEach((s) => {
           addBullet(`${s.name}: ${s.usage} (${s.legalBasis})`);
         });
       }
       if (ds.expressDeadlines.length > 0) {
         addSubHeading(strings.sec5DeadlinesHeading);
-        ds.expressDeadlines.slice(0, 4).forEach((d) => {
+        ds.expressDeadlines.slice(0, 6).forEach((d) => {
           addBullet(`${d.item} — ${d.deadline} (${d.legalBasis})`);
         });
       }
       if (ds.requiredRecords.length > 0) {
         addSubHeading(strings.sec5EvidenceHeading);
-        ds.requiredRecords.slice(0, 4).forEach((r) => {
+        ds.requiredRecords.slice(0, 6).forEach((r) => {
           const owner = r.responsible ? ` — ${r.responsible}` : '';
           addBullet(`${r.document}${owner} (${r.legalBasis})`);
         });
       }
       if (ds.conditionalDeadlines.length > 0) {
         addSubHeading(strings.sec5ConditionalHeading);
-        ds.conditionalDeadlines.slice(0, 3).forEach((d) => {
+        ds.conditionalDeadlines.slice(0, 4).forEach((d) => {
           addBullet(`${d.item} — ${d.conditionOrRegulation} (${d.legalBasis})`);
         });
       }
@@ -1081,9 +1104,9 @@ function buildBookWorkSixPagePdfDocument(
     for (let page = 1; page <= totalPages; page++) {
       doc.setPage(page);
       if (page > 1) {
-        applyFont(true, 7.6, COLOR_NAVY);
+        applyFont(true, 7.5, COLOR_NAVY);
         doc.text(
-          sanitizePdfExportText(includeBrand ? SUMMARY_BRAND_HEADER : strings.summaryTitle),
+          sanitizePdfExportText(includeBrand ? SUMMARY_BRAND_SIGNATURE : strings.summaryTitle),
           marginX,
           9.8
         );

@@ -817,20 +817,38 @@ function buildQualifiedSummaryDocxDocument(
   }
 
   // Running Header (clean natural boundary — zero "..." truncation)
+  const headerRuns: TextRun[] = [];
+  if (includeBrand && vm.genre === 'book_work') {
+    headerRuns.push(
+      new TextRun({
+        text: SUMMARY_BRAND_SIGNATURE,
+        size: 16,
+        bold: true,
+        color: COLOR_NAVY,
+        font: FONT_FAMILY,
+      }),
+      new TextRun({ text: '\t', size: 16, font: FONT_FAMILY })
+    );
+  }
+  headerRuns.push(
+    new TextRun({
+      text: vm.runningHeaderTitle,
+      size: 16,
+      color: COLOR_SUBTLE,
+      font: FONT_FAMILY,
+    })
+  );
   const headerParagraph = new Paragraph({
-    alignment: AlignmentType.RIGHT,
+    alignment: includeBrand && vm.genre === 'book_work' ? AlignmentType.LEFT : AlignmentType.RIGHT,
+    tabStops:
+      includeBrand && vm.genre === 'book_work'
+        ? [{ type: TabStopType.RIGHT, position: RIGHT_TAB_POS }]
+        : undefined,
     spacing: { before: 0, after: 80 },
     border: {
       bottom: { style: BorderStyle.SINGLE, size: 4, color: COLOR_BORDER, space: 4 },
     },
-    children: [
-      new TextRun({
-        text: vm.runningHeaderTitle,
-        size: 16,
-        color: COLOR_SUBTLE,
-        font: FONT_FAMILY,
-      }),
-    ],
+    children: headerRuns,
   });
 
   // Running Footer: exact "FeJEx · Lex Scan | lsc-fejex.com.br" (lowercase "l") when enabled
@@ -870,7 +888,11 @@ function buildQualifiedSummaryDocxDocument(
   return new Document({
     title: vm.documentTitle,
     subject: strings.summaryTitle,
-    creator: includeBrand ? SUMMARY_BRAND_HEADER : '',
+    creator: includeBrand
+      ? vm.genre === 'book_work'
+        ? SUMMARY_BRAND_SIGNATURE
+        : SUMMARY_BRAND_HEADER
+      : '',
     description: includeBrand ? SUMMARY_BRAND_SIGNATURE : vm.documentTitle,
     sections: [
       {
