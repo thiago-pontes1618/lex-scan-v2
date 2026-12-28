@@ -53,6 +53,7 @@ import {
 } from './src/utils/bookWorkProfile.ts';
 import { runBookQualityGate } from './src/utils/bookValidationGate.ts';
 import { refineNormativeLegalAnalysis } from './src/utils/normativeLegalProfile.ts';
+import { refineArticleAcademicAnalysis } from './src/utils/articleAcademicProfile.ts';
 import {
   getLocalizedScanMode,
   getPdfLocaleBundle,
@@ -278,29 +279,40 @@ Mapeie com naturalidade e rigor os componentes pertinentes ao gênero do documen
    - "legalAudit": Auditoria interna silenciosa 360° (retida exclusivamente para diagnóstico interno no servidor; não incluída no PDF final entregue ao usuário).
    - PROIBIDO LaTeX residual ("$75/2026$"), PROIBIDO "Secretaría", PROIBIDO "Isc-fejex.com.br", PROIBIDO "FeJEx. Lex Scan" e PROIBIDO vazamento de chaves JSON em inglês.`
       : scanMode === 'Scan de Artigos'
-        ? `MODO ATIVO NA INTERFACE: SCAN DE ARTIGOS (APLICANDO O MODELO 360° A ARTIGOS CIENTÍFICOS, TESES, DISSERTAÇÕES, RELATÓRIOS E TEXTOS TÉCNICOS)
-1. RIGOR ANALÍTICO, METODOLÓGICO E FIDELIDADE AO TEXTO:
-   - Leia integralmente o documento (título, resumo/abstract, introdução, problema, referencial teórico, metodologia, resultados, tabelas/figuras, discussão, limitações, conclusão e referências).
-   - Preserve a exatidão dos dados, evidências, argumentos, autores citados e limitações declaradas; nunca invente estatísticas, conclusões ou referências ausentes no PDF.
+        ? `MODO ATIVO NA INTERFACE: SCAN DE ARTIGOS (PADRÃO DE EXCELÊNCIA ACADÊMICA E REVISÃO CIENTÍFICO-METODOLÓGICA)
+1. RIGOR METODOLÓGICO E CRÍTICO (CONSOLIDAÇÃO OBRIGATÓRIA):
+   - Leia integralmente o documento (título, resumo/abstract, introdução, problema de pesquisa, referencial teórico, desenho metodológico, amostra, instrumentos, resultados, tabelas/figuras, discussão, limitações, conclusão e referências).
+   - Consolide com fidelidade absoluta à fonte (jamais invente estatísticas, valores de p, tamanhos amostrais ou conclusões ausentes no PDF):
+     (a) Problema de pesquisa e objetivos (geral e específicos);
+     (b) Desenho metodológico exato (ex.: transversal, longitudinal, revisão sistemática, estudo de caso, quase-experimental, qualitativo, quantitativo ou misto);
+     (c) Amostra (tamanho exato n, perfil dos participantes/corpus, critérios de inclusão/exclusão e recorte geográfico/temporal);
+     (d) Instrumentos, escalas, bases de dados e técnicas estatísticas ou analíticas empregadas;
+     (e) Achados principais e evidências empíricas rastreáveis (citando seção, página, tabela ou figura);
+     (f) Limites de validade externa (ex.: amostragem por conveniência, recorte local, autorrelato, transversalidade que impede causalidade);
+     (g) Coerência interna do texto (registre nuances de amostragem, perdas amostrais, eventuais divergências entre amostra total e subgrupos ou imprecisões metodológicas do próprio artigo).
 2. COMO PREENCHER AS CAMADAS ESTRUTURADAS PARA ARTIGOS (100% NO IDIOMA DE SAÍDA):
    - "identification": título completo do artigo/estudo (e autores/ano, se constarem no PDF), "detectedLanguage" e síntese executiva qualificada fiel com referência exata às seções, páginas, tabelas e figuras.
    - "executiveSummary":
-     * "normObject": tema central e problema de pesquisa/análise;
-     * "appliesTo": público, área de conhecimento, amostra ou contexto estudado;
-     * "purpose": objetivo geral e objetivos específicos do documento;
-     * "whatEffectivelyChanges": principais achados, evidências empíricas, contribuições originais ou tese defendida;
-     * "mainDeterminations": argumentos centrais, metodologia aplicada e resultados-chave rastreáveis;
-     * "schoolDecisionsNeeded": aplicações práticas ou implicações diretas derivadas do estudo;
-     * "effectiveDate": ano/período de publicação ou recorte temporal dos dados;
-     * "revokedOrAlteredNorms": diálogos, contrapontos ou revisões em relação a estudos anteriores citados.
-   - "determinationMap": eixos argumentativos, descobertas, diretrizes ou recomendações principais do artigo (em "provision", cite a seção/página/tabela; em "classification", use a classificação canônica adequada; em "responsible", informe atores/instituições envolvidos).
-   - "agentResponsibilities": atores, autores, instituições, grupos ou conceitos-chave analisados no documento e seus papéis segundo o texto.
-   - "practicalGuidance": desdobramentos práticos (separando o que o texto afirma em "documentProvision", a leitura analítica em "technicalInterpretation" e a aplicação prática em "practicalGuidance").
-   - "deadlinesAndSystems": recorte temporal/etapas metodológicas, instrumentos/métodos/plataformas empregados e dados/evidências registrados.
-   - "criticalRisks": limitações metodológicas, vieses, pontos sensíveis, lacunas ou cuidados de interpretação apontados ou evidenciados no documento.
-   - "relatedNormatives": principais obras, marcos teóricos, leis ou estudos referenciados no PDF.
-   - "implementationChecklist": passos práticos ou roteiro de aplicação/estudo/pesquisa derivado do documento.
-   - "legalAudit": Auditoria Técnica 360° de coerência e fidelidade (leitura integrada entre problema, método e resultados; distinção entre evidência empírica, hipótese e recomendação; finalidade dos instrumentos metodológicos; controle contra generalizações indevidas; e "fidelityValidationSummary" contendo validação final de fidelidade + Avaliação Final 0–100 nos 9 critérios oficiais).`
+     * "normObject": problema de pesquisa e objeto central da investigação;
+     * "appliesTo": amostra (n, perfil dos participantes/corpus), área de conhecimento e recorte geográfico/temporal;
+     * "purpose": objetivo geral, objetivos específicos e desenho metodológico adotado;
+     * "whatEffectivelyChanges": achados principais, evidências empíricas e contribuições originais do estudo;
+     * "mainDeterminations": desenho metodológico, instrumentos, procedimentos analíticos e resultados-chave rastreáveis;
+     * "schoolDecisionsNeeded": implicações práticas, recomendações aplicadas e limites de transferibilidade para outros contextos;
+     * "effectiveDate": ano de publicação e recorte temporal/geográfico da coleta ou dos dados;
+     * "revokedOrAlteredNorms": diálogos, contrapontos ou revisões em relação à literatura e estudos anteriores citados.
+   - "determinationMap": eixos argumentativos, descobertas empíricas, procedimentos metodológicos e recomendações centrais do artigo (em "provision", cite a seção/página/tabela; em "responsible", informe atores/grupos/instituições envolvidos; em "conditionsOrExceptions", registre condições, ressalvas e limites de generalização).
+   - "agentResponsibilities": grupos amostrais, atores, autores, instituições ou conceitos-chave analisados no documento e seus papéis segundo o texto.
+   - "practicalGuidance": desdobramentos práticos separando (a) evidência expressa no artigo ("documentProvision"), (b) leitura analítico-metodológica ("technicalInterpretation") e (c) aplicação recomendada com cautela de validade externa ("practicalGuidance"); registre em "attentionAndGaps" nuances de amostragem e eventuais imprecisões ou lacunas internas do próprio artigo.
+   - "deadlinesAndSystems": recorte temporal/etapas metodológicas, instrumentos/escalas/softwares/métodos empregados e evidências/dados registrados.
+   - "criticalRisks": limites de validade externa, vieses metodológicos, nuances de amostragem, eventuais imprecisões/inconsistências internas do artigo e cuidados de interpretação.
+   - "relatedNormatives": principais obras, marcos teóricos ou estudos empíricos referenciados no PDF.
+   - "implementationChecklist": roteiro prático de estudo, replicação ou aplicação crítica derivado do documento.
+   - "whatsappMessage": derive do núcleo metodológico contendo obrigatoriamente o tamanho amostral n e recorte/contexto (quando presentes no PDF), os achados centrais e o limite metodológico/validade externa essencial, encerrando com a assinatura exata "${APP_SIGNATURE}" (com "l" minúsculo; PROIBIDO "Isc-fejex.com.br" ou "FeJEx. Lex Scan").
+   - "legalAudit": Auditoria interna silenciosa 360° (retida exclusivamente para diagnóstico interno no servidor; NÃO incluída no PDF final entregue ao usuário).
+3. HIGIENE EDITORIAL E ZERO LATEX:
+   - PROIBIDO qualquer LaTeX residual (jamais escreva "$20/20$", "$15/15,$", "$100/100$", "$n=120$", "$p<0.05$"); escreva sempre em texto limpo ("20/20", "15/15,", "n = 120", "p < 0,05").
+   - PROIBIDO "Isc-fejex.com.br", "FeJEx. Lex Scan", "ΕΙΧΟ" (use sempre "EIXO"), "FJx", "☐", JSON bruto em inglês ou ausência de acentuação em pt-BR (escreva sempre "Científico", "Metodológico", "Acadêmico", "Análise").`
         : `MODO ATIVO NA INTERFACE: SCAN DE LIVROS / OBRAS (ARQUITETURA EDITORIAL PERMANENTE EM ATÉ 6 PÁGINAS — LÍNGUA PORTUGUESA CULTA, ZERO JARGÃO NORMATIVO)
 Atue como editor-chefe de Língua Portuguesa e crítico literário/técnico. Redija em português do Brasil culto, claro, elegante e preciso (ou 100% no idioma de saída escolhido) — sem clichês, sem tom de "sinopse de orelha", sem jargão jurídico/escolar e diferenciando explicitamente: (i) o que consta na obra, (ii) leitura analítica e (iii) lacuna/truncamento da fonte.
 - REGRA DE SCHEMA: defina OBRIGATORIAMENTE "isNormative": false. É PROIBIDO emitir campos normativos/escolares (normObject, revokedOrAlteredNorms, schoolDecisionsNeeded, vigência legal) ou vazar chaves JSON em inglês em qualquer texto.
@@ -1920,6 +1932,7 @@ async function createServer() {
         const localExtraction = await extractPdfTextLocally(normalizedPdfBuffer, {
           includeBookPreScan: scanMode === 'Scan de Livros / Obras',
           includeNormativePreScan: scanMode === 'Scan de Normativas Legais',
+          includeArticlePreScan: scanMode === 'Scan de Artigos',
           fileName: file.originalname,
         });
         let documentPart: DocumentContentPart;
@@ -2038,6 +2051,13 @@ async function createServer() {
           localExtraction.normativePreScan?.promptBrief
         ) {
           promptLines.push(localExtraction.normativePreScan.promptBrief);
+        }
+
+        if (
+          scanMode === 'Scan de Artigos' &&
+          localExtraction.articlePreScan?.promptBrief
+        ) {
+          promptLines.push(localExtraction.articlePreScan.promptBrief);
         }
 
         const booksDirectiveNote =
@@ -2722,6 +2742,25 @@ async function createServer() {
           }
           sanitizedAnalysis = refineNormativeLegalAnalysis(auditedNormative, {
             normativePreScan: localExtraction.normativePreScan,
+            fileName: file.originalname,
+          });
+          // Internal Section 8 audit stays in server logs only and is omitted from the final delivered PDF/exports.
+          delete sanitizedAnalysis.legalAudit;
+        } else if (scanMode === 'Scan de Artigos') {
+          const auditedArticle = enforceHonestIqcrAudit(baseSanitized, {
+            wasTruncated: localExtraction.wasTruncated,
+            isProgressivePartial,
+          });
+          if (auditedArticle.legalAudit?.fidelityValidationSummary) {
+            console.log('[LexScan][Article][InternalIQCR]', {
+              fileName: file.originalname,
+              modelUsed,
+              isProgressivePartial,
+              iqcrDiagnostic: auditedArticle.legalAudit.fidelityValidationSummary,
+            });
+          }
+          sanitizedAnalysis = refineArticleAcademicAnalysis(auditedArticle, {
+            articlePreScan: localExtraction.articlePreScan,
             fileName: file.originalname,
           });
           // Internal Section 8 audit stays in server logs only and is omitted from the final delivered PDF/exports.

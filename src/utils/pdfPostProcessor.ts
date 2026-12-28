@@ -1,8 +1,14 @@
 import type { jsPDF } from 'jspdf';
 import {
+  applyFinalArticlePostProcessor,
   applyFinalNormativePostProcessor,
   sanitizePdfExportText,
 } from './textSanitizer';
+
+export interface PostProcessAssembledPdfOptions {
+  mode?: 'normative_legal' | 'academic_scientific';
+  lang?: string;
+}
 
 /**
  * Decodes a raw PDF literal string body (between "(" and ")") from a jsPDF page stream,
@@ -77,9 +83,13 @@ function encodePdfLiteralBody(clean: string): string {
  * Rewrites every PDF literal text string inside a single PDF content stream command
  * (e.g. "(...) Tj" or "[(...) -10 (...)] TJ") through the final brand/LaTeX/OCR post-processor.
  */
-function postProcessPdfStreamCommand(cmd: string): string {
+function postProcessPdfStreamCommand(
+  cmd: string,
+  options?: PostProcessAssembledPdfOptions
+): string {
   if (!cmd || (!cmd.includes('Tj') && !cmd.includes('TJ'))) return cmd;
 
+  const isAcademic = options?.mode === 'academic_scientific';
   let result = '';
   let i = 0;
   while (i < cmd.length) {
@@ -104,9 +114,13 @@ function postProcessPdfStreamCommand(cmd: string): string {
 
     const rawBody = cmd.slice(i + 1, j - 1);
     const decoded = decodePdfLiteralBody(rawBody);
-    const postProcessed = sanitizePdfExportText(
-      applyFinalNormativePostProcessor(decoded, { preserveLineBreaks: false })
-    );
+    const cleanedStage = isAcademic
+      ? applyFinalArticlePostProcessor(decoded, {
+          preserveLineBreaks: false,
+          lang: options?.lang,
+        })
+      : applyFinalNormativePostProcessor(decoded, { preserveLineBreaks: false });
+    const postProcessed = sanitizePdfExportText(cleanedStage);
 
     // Only rewrite if post-processing actually fixed something or normalized UTF-16BE back to clean Latin-1
     if (postProcessed !== decoded || rawBody.includes('\x00')) {
@@ -123,10 +137,14 @@ function postProcessPdfStreamCommand(cmd: string): string {
 /**
  * Final Post-Assembly PDF Normalizer.
  * Executes AFTER all PDF body sections, headers, and footers have been drawn onto the jsPDF instance,
- * guaranteeing zero residual LaTeX ("$75/2026$" -> "75/2026"), zero "Isc-fejex.com.br",
- * zero "FeJEx. Lex Scan", zero "Secretaría", zero "FJx", zero "ΕΙΧΟ", zero "☐", and zero raw English JSON.
+ * guaranteeing zero residual LaTeX ("$75/2026$", "$20/20$", "$15/15,$"), zero "Isc-fejex.com.br",
+ * zero "FeJEx. Lex Scan", zero "Secretaría", zero "FJx", zero "ΕΙΧΟ", zero "☐",
+ * proper pt-BR accentuation ("Científico"), and zero raw English JSON.
  */
-export function postProcessAssembledPdf(doc: jsPDF): jsPDF {
+export function postProcessAssembledPdf(
+  doc: jsPDF,
+  options?: PostProcessAssembledPdfOptions
+): jsPDF {
   const internal = (doc as unknown as { internal?: { pages?: Array<string[] | undefined> } })
     .internal;
   if (!internal || !Array.isArray(internal.pages)) {
@@ -139,7 +157,7 @@ export function postProcessAssembledPdf(doc: jsPDF): jsPDF {
     for (let cmdIdx = 0; cmdIdx < pageCommands.length; cmdIdx++) {
       const cmd = pageCommands[cmdIdx];
       if (typeof cmd === 'string' && (cmd.includes('Tj') || cmd.includes('TJ'))) {
-        pageCommands[cmdIdx] = postProcessPdfStreamCommand(cmd);
+        pageCommands[cmdIdx] = postProcessPdfStreamCommand(cmd, options);
       }
     }
   }

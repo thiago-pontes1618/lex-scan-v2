@@ -1,5 +1,6 @@
 import type {
   AgentResponsibility,
+  ArticleAcademicProfile,
   BookWorkProfile,
   ConcreteLanguage,
   CriticalRiskItem,
@@ -37,6 +38,10 @@ import {
   buildNormativeEditorialEnrichment,
   refineNormativeLegalAnalysis,
 } from './normativeLegalProfile';
+import {
+  buildArticleEditorialEnrichment,
+  refineArticleAcademicAnalysis,
+} from './articleAcademicProfile';
 
 /**
  * Standardized institutional brand signature for the Qualified Executive Summary
@@ -1619,6 +1624,7 @@ export interface EditorialSummaryViewModel {
   strings: SummaryGenreStrings;
   bookProfile?: BookWorkProfile;
   normativeProfile?: NormativeLegalProfile;
+  articleProfile?: ArticleAcademicProfile;
   resolvedDeterminationsCount?: number;
   documentTitle: string;
   runningHeaderTitle: string;
@@ -1658,12 +1664,18 @@ export function buildEditorialSummaryViewModel(
       ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
       : genre === 'normative_legal' || scanMode === 'Scan de Normativas Legais'
         ? refineNormativeLegalAnalysis(baseAnalysis, { fileName: record.fileName })
-        : baseAnalysis;
+        : genre === 'academic_scientific' || scanMode === 'Scan de Artigos'
+          ? refineArticleAcademicAnalysis(baseAnalysis, { fileName: record.fileName })
+          : baseAnalysis;
   const bookEnrichment =
     genre === 'book_work' ? buildBookEditorialEnrichment(analysis, lang) : null;
   const normativeEnrichment =
     genre === 'normative_legal'
       ? buildNormativeEditorialEnrichment(analysis, lang)
+      : null;
+  const articleEnrichment =
+    genre === 'academic_scientific' || scanMode === 'Scan de Artigos'
+      ? buildArticleEditorialEnrichment(analysis, lang)
       : null;
   const strings = getSummaryGenreStrings(lang, genre);
   const isNormativeGenre = genre === 'normative_legal';
@@ -1723,6 +1735,16 @@ export function buildEditorialSummaryViewModel(
       const val = cleanCompleteProse(row.value);
       if (!val || isBoilerplateOrEmpty(val)) continue;
       if (isRedundantAgainst(val, seenPanoramaValues, 0.88)) continue;
+      panoramaRows.push({ label: row.label, value: val });
+      seenPanoramaValues.push(val);
+    }
+  }
+
+  if (articleEnrichment) {
+    for (const row of articleEnrichment.leadingPanoramaRows) {
+      const val = cleanCompleteProse(row.value);
+      if (!val || isBoilerplateOrEmpty(val)) continue;
+      if (isRedundantAgainst(val, seenPanoramaValues, 0.86)) continue;
       panoramaRows.push({ label: row.label, value: val });
       seenPanoramaValues.push(val);
     }
@@ -2230,9 +2252,15 @@ export function buildEditorialSummaryViewModel(
       : '';
 
   // Section 8: Fidelity & Analytical Audit (genre-adapted labels, no duplicate lines)
-  // EXCLUSIVELY OMITTED from delivered Books/Works and Normativas Legais documents (internal IQCR stays in server logs only).
+  // EXCLUSIVELY OMITTED from delivered Books/Works, Normativas Legais, and Artigos documents (internal IQCR stays in server logs only).
   const auditItems: Array<{ label: string; text: string }> = [];
-  if (analysis.legalAudit && genre !== 'book_work' && genre !== 'normative_legal') {
+  if (
+    analysis.legalAudit &&
+    genre !== 'book_work' &&
+    genre !== 'normative_legal' &&
+    genre !== 'academic_scientific' &&
+    scanMode !== 'Scan de Artigos'
+  ) {
     const rawAudit: Array<[string, string]> = [
       [strings.auditLabels[0], analysis.legalAudit.jointReadingNotes],
       [strings.auditLabels[1], analysis.legalAudit.preferencePossibilityProhibition],
@@ -2266,6 +2294,9 @@ export function buildEditorialSummaryViewModel(
     ...(bookEnrichment?.bookProfile ? { bookProfile: bookEnrichment.bookProfile } : {}),
     ...(normativeEnrichment?.normativeProfile
       ? { normativeProfile: normativeEnrichment.normativeProfile }
+      : {}),
+    ...(articleEnrichment?.articleProfile
+      ? { articleProfile: articleEnrichment.articleProfile }
       : {}),
     resolvedDeterminationsCount,
     documentTitle,

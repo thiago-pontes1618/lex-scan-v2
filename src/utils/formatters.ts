@@ -8,10 +8,12 @@ import {
   SUMMARY_BRAND_SIGNATURE,
 } from './summaryEditorial';
 import {
+  applyFinalArticlePostProcessor,
   applyFinalNormativePostProcessor,
   sanitizeNormativeAnalysis,
 } from './textSanitizer';
 import { refineNormativeLegalAnalysis } from './normativeLegalProfile';
+import { refineArticleAcademicAnalysis } from './articleAcademicProfile';
 
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
@@ -212,16 +214,19 @@ export function buildStructuredMarkdown(rawAnalysis: NormativeAnalysis): string 
   const isNormativeLegal =
     (rawAnalysis.identification.scanMode ?? 'Scan de Normativas Legais') ===
     'Scan de Normativas Legais';
+  const isArticleMode = rawAnalysis.identification.scanMode === 'Scan de Artigos';
   const baseSanitized = sanitizeNormativeAnalysis(rawAnalysis);
   const analysis = isNormativeLegal
     ? refineNormativeLegalAnalysis(baseSanitized)
-    : baseSanitized;
+    : isArticleMode
+      ? refineArticleAcademicAnalysis(baseSanitized)
+      : baseSanitized;
   const lines: string[] = [];
 
   lines.push('### Identidade e Cabeçalho do Relatório');
   lines.push(`- **Aplicativo:** ${APP_PRODUCT_NAME}`);
   lines.push(
-    `- **Assinatura:** ${isNormativeLegal ? SUMMARY_BRAND_SIGNATURE : APP_SIGNATURE}`
+    `- **Assinatura:** ${isNormativeLegal || isArticleMode ? SUMMARY_BRAND_SIGNATURE : APP_SIGNATURE}`
   );
   lines.push(`- **Documento analisado:** ${analysis.identification.documentAnalyzed}`);
   lines.push(
@@ -253,6 +258,28 @@ export function buildStructuredMarkdown(rawAnalysis: NormativeAnalysis): string 
     }
     if (np.annexVerificationAlert) {
       lines.push(`- **Conferência de anexos e fonte oficial:** ${np.annexVerificationAlert}`);
+    }
+  }
+  if (isArticleMode && analysis.articleProfile) {
+    const ap = analysis.articleProfile;
+    lines.push('');
+    if (ap.methodologicalDesign) {
+      lines.push(`- **Desenho metodológico:** ${ap.methodologicalDesign}`);
+    }
+    const sampleLine = [ap.sampleSizeLabel, ap.sampleProfile, ap.geographicAndTemporalScope]
+      .filter(Boolean)
+      .join(' · ');
+    if (sampleLine) {
+      lines.push(`- **Amostra (n), perfil e recorte geográfico/temporal:** ${sampleLine}`);
+    }
+    if (ap.instruments) {
+      lines.push(`- **Instrumentos e procedimentos:** ${ap.instruments}`);
+    }
+    if (ap.externalValidityLimits) {
+      lines.push(`- **Limites de validade externa:** ${ap.externalValidityLimits}`);
+    }
+    if (ap.internalCoherenceNotes) {
+      lines.push(`- **Coerência interna e nuances de amostragem:** ${ap.internalCoherenceNotes}`);
     }
   }
   if (analysis.executiveSummary) {
@@ -421,7 +448,7 @@ export function buildStructuredMarkdown(rawAnalysis: NormativeAnalysis): string 
   }
   lines.push('');
 
-  if (analysis.legalAudit && !isNormativeLegal) {
+  if (analysis.legalAudit && !isNormativeLegal && !isArticleMode) {
     lines.push('### 8. Auditoria de Interpretação Jurídica (Módulo Complementar)');
     lines.push(
       `- **Interpretação conjunta dos dispositivos:** ${analysis.legalAudit.jointReadingNotes}`
@@ -442,16 +469,23 @@ export function buildStructuredMarkdown(rawAnalysis: NormativeAnalysis): string 
   }
 
   lines.push(
-    isNormativeLegal
+    isNormativeLegal || isArticleMode
       ? '### 8. Mensagem para WhatsApp (com Espaçamento e Emojis)'
       : '### 9. Mensagem para WhatsApp (com Espaçamento e Emojis)'
   );
   lines.push(analysis.whatsappMessage);
 
   const rawMarkdown = lines.join('\n');
-  return isNormativeLegal
-    ? applyFinalNormativePostProcessor(rawMarkdown, { preserveLineBreaks: true })
-    : rawMarkdown;
+  if (isNormativeLegal) {
+    return applyFinalNormativePostProcessor(rawMarkdown, { preserveLineBreaks: true });
+  }
+  if (isArticleMode) {
+    return applyFinalArticlePostProcessor(rawMarkdown, {
+      preserveLineBreaks: true,
+      lang: analysis.identification.detectedLanguage ?? 'pt-BR',
+    });
+  }
+  return rawMarkdown;
 }
 
 function escapePdfLiteral(input: string): string {

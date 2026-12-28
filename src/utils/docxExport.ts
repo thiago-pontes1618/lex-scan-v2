@@ -36,6 +36,7 @@ import {
 } from './textSanitizer';
 import { runBookQualityGate } from './bookValidationGate';
 import { refineNormativeLegalAnalysis } from './normativeLegalProfile';
+import { refineArticleAcademicAnalysis } from './articleAcademicProfile';
 import {
   buildCleanExportFilename,
   DEFAULT_EXPORT_OPTIONS,
@@ -820,7 +821,10 @@ function buildQualifiedSummaryDocxDocument(
   // Running Header (clean natural boundary — zero "..." truncation)
   const headerRuns: TextRun[] = [];
   const showSignatureInHeader =
-    includeBrand && (vm.genre === 'book_work' || vm.genre === 'normative_legal');
+    includeBrand &&
+    (vm.genre === 'book_work' ||
+      vm.genre === 'normative_legal' ||
+      vm.genre === 'academic_scientific');
   if (showSignatureInHeader) {
     headerRuns.push(
       new TextRun({
@@ -948,7 +952,9 @@ export function buildAnalysisDocxDocument(
       ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
       : scanMode === 'Scan de Normativas Legais'
         ? refineNormativeLegalAnalysis(baseAnalysis, { fileName: record.fileName })
-        : baseAnalysis;
+        : scanMode === 'Scan de Artigos'
+          ? refineArticleAcademicAnalysis(baseAnalysis, { fileName: record.fileName })
+          : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const labels = getPdfLocaleBundle(lang, scanMode);
   const editorial = buildEditorialSummaryViewModel({ ...record, analysis }, scanMode);
@@ -1109,7 +1115,10 @@ export function buildAnalysisDocxDocument(
   }
 
   const execRows: string[][] =
-    editorial.genre === 'book_work' || editorial.genre === 'normative_legal'
+    editorial.genre === 'book_work' ||
+    editorial.genre === 'normative_legal' ||
+    editorial.genre === 'academic_scientific' ||
+    scanMode === 'Scan de Artigos'
       ? editorial.panoramaRows.map((row) => [row.label, row.value])
       : analysis.executiveSummary
         ? [
@@ -1139,7 +1148,10 @@ export function buildAnalysisDocxDocument(
   // Section: Determination Map & Ranked Priorities
   children.push(makeSectionHeading(`${sectionNum++}.`, labels.sec2));
   const activeDeterminations =
-    editorial.genre === 'book_work' || editorial.genre === 'normative_legal'
+    editorial.genre === 'book_work' ||
+    editorial.genre === 'normative_legal' ||
+    editorial.genre === 'academic_scientific' ||
+    scanMode === 'Scan de Artigos'
       ? editorial.determinations
       : (analysis.determinationMap ?? []);
   if (activeDeterminations.length > 0) {
@@ -1422,11 +1434,13 @@ export function buildAnalysisDocxDocument(
     renderMindMapSection(`${sectionNum++}.`);
   }
 
-  // Section: Fidelity Audit & 0-100 Evaluation Matrix (omitted from delivered Books/Works and Normativas Legais documents)
+  // Section: Fidelity Audit & 0-100 Evaluation Matrix (omitted from delivered Books/Works, Normativas Legais, and Artigos documents)
   if (
     analysis.legalAudit &&
     editorial.genre !== 'book_work' &&
-    editorial.genre !== 'normative_legal'
+    editorial.genre !== 'normative_legal' &&
+    editorial.genre !== 'academic_scientific' &&
+    scanMode !== 'Scan de Artigos'
   ) {
     children.push(makeSectionHeading(`${sectionNum++}.`, labels.sec8));
     const auditPairs: Array<[string, string]> = [

@@ -44,6 +44,7 @@ import {
 } from './summaryEditorial';
 import { runBookQualityGate } from './bookValidationGate';
 import { refineNormativeLegalAnalysis } from './normativeLegalProfile';
+import { refineArticleAcademicAnalysis } from './articleAcademicProfile';
 
 const SLIDE_W = 10; // 16:9 widescreen width in inches
 const SLIDE_H = 5.625; // 16:9 widescreen height in inches
@@ -241,7 +242,9 @@ export function buildAnalysisPptxPresentation(
       ? runBookQualityGate(sanitizedBase, { stripSection8ForDelivery: true }).analysis
       : scanMode === 'Scan de Normativas Legais'
         ? refineNormativeLegalAnalysis(sanitizedBase, { fileName: record.fileName })
-        : sanitizedBase;
+        : scanMode === 'Scan de Artigos'
+          ? refineArticleAcademicAnalysis(sanitizedBase, { fileName: record.fileName })
+          : sanitizedBase;
   const effectiveRecord: SavedAnalysisRecord = {
     ...record,
     scanMode,
@@ -1270,7 +1273,9 @@ export function buildAnalysisPptxPresentation(
     const omitInternalAuditPptx =
       analysis.identification.scanMode === 'Scan de Livros / Obras' ||
       Boolean(analysis.bookProfile) ||
-      editorial.genre === 'normative_legal';
+      editorial.genre === 'normative_legal' ||
+      editorial.genre === 'academic_scientific' ||
+      scanMode === 'Scan de Artigos';
     s7.addText(
       clampSentence(
         (!omitInternalAuditPptx
@@ -1329,7 +1334,9 @@ export function buildAnalysisPptxPresentation(
   const omitInternalAuditClosingPptx =
     analysis.identification.scanMode === 'Scan de Livros / Obras' ||
     Boolean(analysis.bookProfile) ||
-    editorial.genre === 'normative_legal';
+    editorial.genre === 'normative_legal' ||
+    editorial.genre === 'academic_scientific' ||
+    scanMode === 'Scan de Artigos';
   const closingSynthesisRaw =
     analysis.documentTheme?.applicationSynthesis ||
     (!omitInternalAuditClosingPptx

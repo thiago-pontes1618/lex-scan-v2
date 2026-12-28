@@ -515,6 +515,20 @@ export interface NormativeLegalProfile {
   annexVerificationAlert?: string;
 }
 
+export interface ArticleAcademicProfile {
+  researchProblem?: string;
+  methodologicalDesign?: string;
+  sampleSizeLabel?: string;
+  sampleSizeNumber?: number;
+  sampleProfile?: string;
+  geographicAndTemporalScope?: string;
+  instruments?: string;
+  keyFindings?: string;
+  externalValidityLimits?: string;
+  internalCoherenceNotes?: string;
+  unifiedScopeLabel?: string;
+}
+
 export interface NormativeAnalysis {
   isNormative: boolean;
   identification: {
@@ -527,6 +541,7 @@ export interface NormativeAnalysis {
   };
   documentTheme?: DocumentThemeProfile;
   normativeProfile?: NormativeLegalProfile;
+  articleProfile?: ArticleAcademicProfile;
   bookProfile?: BookWorkProfile;
   mindMap?: MindMapData;
   executiveSummary?: ExecutiveSummaryDetails;

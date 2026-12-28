@@ -41,6 +41,7 @@ import {
 } from '../utils/textSanitizer';
 import { runBookQualityGate } from '../utils/bookValidationGate';
 import { refineNormativeLegalAnalysis } from '../utils/normativeLegalProfile';
+import { refineArticleAcademicAnalysis } from '../utils/articleAcademicProfile';
 import {
   deriveMindMapData,
   exportAnalysisToPdf,
@@ -96,6 +97,9 @@ export function ReportView({
       }
       if (scanMode === 'Scan de Normativas Legais') {
         return refineNormativeLegalAnalysis(base, { fileName: record?.fileName });
+      }
+      if (scanMode === 'Scan de Artigos') {
+        return refineArticleAcademicAnalysis(base, { fileName: record?.fileName });
       }
       return base;
     } catch (err) {

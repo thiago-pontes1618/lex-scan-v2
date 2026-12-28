@@ -287,6 +287,103 @@ export function applyFinalNormativePostProcessor(
 }
 
 /**
+ * Final post-processor EXCLUSIVELY for "Scan de Artigos" deliverables
+ * (PDF post-assembly streams, WhatsApp, Slides, Dashboard, Mind Map, Infographic, DOCX, PPTX, Markdown).
+ * Strips ANY residual LaTeX (e.g. "$20/20$", "$15/15,$", "$p < 0.05$", "$n = 148$"),
+ * blocks raw English JSON schema leaks, normalizes "Isc-fejex.com.br" -> "lsc-fejex.com.br",
+ * "FeJEx. Lex Scan" -> "FeJEx · Lex Scan", "ΕΙΧΟ" -> "EIXO", and restores pt-BR academic
+ * accentuation (e.g. "Cientifico" -> "Científico", "Metodologico" -> "Metodológico",
+ * "Academico" -> "Acadêmico", "Analise" -> "Análise").
+ */
+export function applyFinalArticlePostProcessor(
+  raw: string,
+  options?: { preserveLineBreaks?: boolean; lang?: string }
+): string {
+  if (!raw) return raw;
+  let out = scrubLeakedJsonSchemaArtifacts(String(raw));
+
+  // Strip inline/display LaTeX delimiters and math commands (including "$20/20$", "$15/15,$", "$p < 0.05$")
+  for (let pass = 0; pass < 3; pass++) {
+    out = out
+      .replace(/\$\$([^$\n]{1,180}?)\$\$/g, '$1')
+      .replace(/\\\$([^$\n]{1,180}?)\\\$/g, '$1')
+      .replace(
+        /(?<!\b(?:[Rr]|[Uu][Ss]|[Cc][Aa]|[Aa][Uu]|[Nn][Zz]))\$([^$\n]{1,180}?)\$/g,
+        '$1'
+      )
+      .replace(/\\(?:text|textrm|textbf|textit|mathrm|mathbf|mathit)\s*\{([^{}]*)\}/g, '$1')
+      .replace(/\\(?:leq|le)\b/g, '≤')
+      .replace(/\\(?:geq|ge)\b/g, '≥')
+      .replace(/\\pm\b/g, '±')
+      .replace(/\\times\b/g, '×')
+      .replace(/\\approx\b/g, '≈')
+      .replace(/\\neq\b/g, '≠')
+      .replace(/\\%/g, '%')
+      .replace(/(\d+)\s*\^\s*\{\s*\\?circ\s*\}/g, '$1º')
+      .replace(/(\d+)\s*\^\s*\{\s*([oaºª])\s*\}/gi, (_m, n: string, s: string) =>
+        s.toLowerCase() === 'a' || s === 'ª' ? `${n}ª` : `${n}º`
+      );
+  }
+
+  // Normalize institutional brand, Greek homoglyphs ("ΕΙΧΟ" -> "EIXO"), "Isc-fejex.com.br", "FeJEx. Lex Scan", "FJx", "☐"
+  out = applyFinalBookBrandAndReviewPostProcessor(out, options);
+
+  // Restore missing pt-BR academic accentuation (case-preserving)
+  const preserveWordCase = (match: string, targetLower: string): string => {
+    if (match === match.toUpperCase()) return targetLower.toUpperCase();
+    if (match[0] === match[0].toUpperCase()) {
+      return targetLower.charAt(0).toUpperCase() + targetLower.slice(1);
+    }
+    return targetLower;
+  };
+
+  const isPortuguese = !options?.lang || options.lang === 'pt-BR' || options.lang === 'auto';
+  const universalAccentMap: Array<[RegExp, string]> = [
+    [/\bcientifico(s)?\b/gi, 'científico'],
+    [/\bcientifica(s)?\b/gi, 'científica'],
+    [/\bmetodologico(s)?\b/gi, 'metodológico'],
+    [/\bmetodologica(s)?\b/gi, 'metodológica'],
+    [/\bempirico(s)?\b/gi, 'empírico'],
+    [/\bempirica(s)?\b/gi, 'empírica'],
+    [/\bgeografico(s)?\b/gi, 'geográfico'],
+    [/\bgeografica(s)?\b/gi, 'geográfica'],
+    [/\bteorico(s)?\b/gi, 'teórico'],
+    [/\bteorica(s)?\b/gi, 'teórica'],
+    [/\bestatistico(s)?\b/gi, 'estatístico'],
+    [/\bestatistica(s)?\b/gi, 'estatística'],
+    [/\bdiagnostico(s)?\b/gi, 'diagnóstico'],
+  ];
+
+  for (const [re, base] of universalAccentMap) {
+    out = out.replace(re, (match, plural?: string) =>
+      preserveWordCase(match, `${base}${plural ? 's' : ''}`)
+    );
+  }
+
+  if (isPortuguese) {
+    const ptOnlyAccentMap: Array<[RegExp, string]> = [
+      [/\bacademico(s)?\b/gi, 'acadêmico'],
+      [/\bacademica(s)?\b/gi, 'acadêmica'],
+      [/\banalise(s)?\b/gi, 'análise'],
+      [/\bsintese(s)?\b/gi, 'síntese'],
+      [/\bhipotese(s)?\b/gi, 'hipótese'],
+      [/\bpublico(s)?\b/gi, 'público'],
+      [/\bpublica(s)?\b/gi, 'pública'],
+      [/\bpedagogico(s)?\b/gi, 'pedagógico'],
+      [/\bpedagogica(s)?\b/gi, 'pedagógica'],
+      [/\bquestionario(s)?\b/gi, 'questionário'],
+    ];
+    for (const [re, base] of ptOnlyAccentMap) {
+      out = out.replace(re, (match, plural?: string) =>
+        preserveWordCase(match, `${base}${plural ? 's' : ''}`)
+      );
+    }
+  }
+
+  return out;
+}
+
+/**
  * English JSON schema keys that must NEVER leak into user-facing prose, PDFs,
  * Slides, Dashboard, Mind Map, Infographic, or WhatsApp output.
  */

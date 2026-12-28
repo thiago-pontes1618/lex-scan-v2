@@ -52,6 +52,19 @@ export interface NormativeStructuralPreScan {
   promptBrief: string;
 }
 
+export interface ArticleStructuralPreScan {
+  totalPdfPages: number;
+  sampleSizeNumber?: number;
+  sampleSizeLabel?: string;
+  distinctSampleSizesFound: number[];
+  methodologicalDesignHints: string[];
+  geographicAndTemporalHints: string[];
+  instrumentHints: string[];
+  externalValidityHints: string[];
+  internalCoherenceAlerts: string[];
+  promptBrief: string;
+}
+
 export interface PdfExtractionResult {
   ok: boolean;
   isDigitalTextUsable: boolean;
@@ -64,11 +77,13 @@ export interface PdfExtractionResult {
   fallbackReason?: string;
   bookPreScan?: BookStructuralPreScan;
   normativePreScan?: NormativeStructuralPreScan;
+  articlePreScan?: ArticleStructuralPreScan;
 }
 
 export interface PdfExtractionOptions {
   includeBookPreScan?: boolean;
   includeNormativePreScan?: boolean;
+  includeArticlePreScan?: boolean;
   fileName?: string;
 }
 
@@ -820,6 +835,187 @@ export function buildNormativeStructuralPreScan(
 }
 
 /**
+ * Deterministic structural pre-scan EXCLUSIVELY for "Scan de Artigos".
+ * Extracts grounded sample size (n), study design, geographic/temporal scope,
+ * instruments, external validity cues, and internal coherence signals directly
+ * from the PDF text before LLM synthesis.
+ */
+export function buildArticleStructuralPreScan(
+  cleanedPages: Array<{ pdfPage: number; text: string }>,
+  totalPdfPages: number
+): ArticleStructuralPreScan {
+  const fullText = cleanedPages.map((p) => p.text).join('\n\n');
+  const normalizedSpace = fullText.replace(/\s+/g, ' ');
+
+  // 1. Detect sample size (n = X, amostra de X participantes/estudantes/pacientes/professores/etc.)
+  const sampleCounts: Array<{ value: number; label: string; score: number }> = [];
+  const seenSampleVals = new Set<number>();
+
+  const registerSample = (numStr: string, label: string, score: number) => {
+    const cleanedNum = numStr.replace(/[.\s]/g, '');
+    const value = Number(cleanedNum);
+    if (!Number.isFinite(value) || value < 2 || value > 5_000_000) return;
+    // Skip obvious years (1950–2035) unless preceded explicitly by n =
+    if (score < 3 && value >= 1950 && value <= 2035) return;
+    sampleCounts.push({ value, label, score });
+    seenSampleVals.add(value);
+  };
+
+  const nEqRe = /\b[nN]\s*=\s*(\d{1,3}(?:\.\d{3})*|\d{1,6})\b/g;
+  let m: RegExpExecArray | null;
+  while ((m = nEqRe.exec(normalizedSpace)) !== null) {
+    registerSample(m[1], `n = ${m[1]}`, 3);
+  }
+
+  const samplePhraseRe =
+    /\b(?:amostra\s+(?:final\s+|total\s+|composta\s+por\s+|de\s+)|total\s+de\s+|participaram\s+(?:do\s+estudo\s+)?|foram\s+(?:avaliad[oa]s|entrevistad[oa]s|analisad[oa]s|inclu[íi]d[oa]s)\s+)(\d{1,3}(?:\.\d{3})*|\d{1,6})\s+(participantes?|estudantes?|alunos?|discentes?|docentes?|professores?|pacientes?|indiv[íi]duos?|sujeitos?|respondentes?|entrevistad[oa]s?|escolas?|unidades?|artigos?|estudos?|publica[çc][õo]es?|fam[íi]lias?|profissionais?|servidores?|pessoas?)\b/gi;
+  while ((m = samplePhraseRe.exec(normalizedSpace)) !== null) {
+    registerSample(m[1], `n = ${m[1]} ${m[2].toLowerCase()}`, 2);
+  }
+
+  sampleCounts.sort((a, b) => b.score - a.score || b.value - a.value);
+  const primarySample = sampleCounts[0];
+  const distinctSampleSizesFound = Array.from(seenSampleVals).sort((a, b) => b - a).slice(0, 8);
+
+  // 2. Methodological design hints
+  const DESIGN_PATTERNS: Array<[RegExp, string]> = [
+    [/\bestudo\s+transversal\b|\bcross[- ]sectional\b|\bcorte\s+transversal\b/i, 'Estudo transversal'],
+    [/\bestudo\s+longitudinal\b|\blongitudinal\b|\bcoorte\b/i, 'Estudo longitudinal / de coorte'],
+    [/\brevis[ãa]o\s+sistem[áa]tica\b|\bsystematic\s+review\b|\bPRISMA\b/i, 'Revisão sistemática'],
+    [/\bmeta[- ]?an[áa]lise\b|\bmeta[- ]analysis\b/i, 'Meta-análise'],
+    [/\brevis[ãa]o\s+de\s+escopo\b|\bscoping\s+review\b/i, 'Revisão de escopo'],
+    [/\brevis[ãa]o\s+(?:integrativa|narrativa|bibliogr[áa]fica)\b/i, 'Revisão bibliográfica / integrativa'],
+    [/\bestudo\s+de\s+caso\b|\bcase\s+study\b/i, 'Estudo de caso'],
+    [/\bensaio\s+cl[íi]nico(?:\s+randomizado)?\b|\brandomized\s+controlled\s+trial\b/i, 'Ensaio clínico'],
+    [/\bquase[- ]?experimental\b|\bquasi[- ]experimental\b/i, 'Estudo quase-experimental'],
+    [/\bpesquisa[- ]a[çc][ãa]o\b|\baction\s+research\b/i, 'Pesquisa-ação'],
+    [/\bm[ée]todos?\s+mistos?\b|\bquali[- ]?quantitativ[ao]\b|\bmixed\s+methods?\b/i, 'Abordagem mista (quali-quantitativa)'],
+    [/\bpesquisa\s+qualitativa\b|\babordagem\s+qualitativa\b|\bqualitative\s+study\b/i, 'Pesquisa qualitativa'],
+    [/\bpesquisa\s+quantitativa\b|\babordagem\s+quantitativa\b|\bquantitative\s+study\b/i, 'Pesquisa quantitativa'],
+    [/\bpesquisa\s+descritiva\b|\bestudo\s+descritivo\b/i, 'Estudo descritivo'],
+    [/\bpesquisa\s+explorat[óo]ria\b|\bestudo\s+explorat[óo]rio\b/i, 'Estudo exploratório'],
+    [/\bsurvey\b|\blevantamento\s+amostral\b/i, 'Levantamento (survey)'],
+  ];
+  const methodologicalDesignHints: string[] = [];
+  for (const [re, label] of DESIGN_PATTERNS) {
+    if (re.test(normalizedSpace) && !methodologicalDesignHints.includes(label)) {
+      methodologicalDesignHints.push(label);
+    }
+  }
+
+  // 3. Geographic and temporal scope hints
+  const geographicAndTemporalHints: string[] = [];
+  const periodMatches = normalizedSpace.match(
+    /(?:entre\s+(?:janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|\d{4})\s+(?:de\s+\d{4}\s+)?(?:e|a)\s+(?:janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|\d{4})(?:\s+de\s+\d{4})?|\bno\s+per[íi]odo\s+de\s+\d{4}\s*(?:a|–|-)\s*\d{4}|\bde\s+\d{4}\s+a\s+\d{4})/gi
+  );
+  if (periodMatches) {
+    for (const pm of periodMatches.slice(0, 3)) {
+      const cleanPm = pm.trim();
+      if (!geographicAndTemporalHints.includes(cleanPm)) {
+        geographicAndTemporalHints.push(cleanPm);
+      }
+    }
+  }
+  const geoRe =
+    /\b(?:no\s+Estado\s+de\s+[A-ZÀ-Ý][a-zà-ÿ]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ]+){0,2}|em\s+(?:S[ãa]o\s+Paulo|Rio\s+de\s+Janeiro|Minas\s+Gerais|Bahia|Paran[áa]|Rio\s+Grande\s+do\s+Sul|Pernambuco|Cear[áa]|Santa\s+Catarina|Goi[áa]s|Distrito\s+Federal|Brasil)|munic[íi]pio\s+de\s+[A-ZÀ-Ý][a-zà-ÿ]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ]+){0,2}|regi[ãa]o\s+(?:Norte|Nordeste|Centro-Oeste|Sudeste|Sul))\b/g;
+  const geoMatches = normalizedSpace.match(geoRe);
+  if (geoMatches) {
+    for (const gm of geoMatches.slice(0, 3)) {
+      const cleanGm = gm.trim();
+      if (!geographicAndTemporalHints.includes(cleanGm)) {
+        geographicAndTemporalHints.push(cleanGm);
+      }
+    }
+  }
+
+  // 4. Instruments & analytical methods
+  const INSTRUMENT_PATTERNS: Array<[RegExp, string]> = [
+    [/\bquestion[áa]rio\s+estruturado\b|\bquestion[áa]rio\b/i, 'Questionário'],
+    [/\bescala\s+(?:de\s+)?Likert\b|\bLikert\b/i, 'Escala Likert'],
+    [/\bentrevista\s+semiestruturada\b|\bentrevistas?\b/i, 'Entrevista semiestruturada / roteiro de entrevista'],
+    [/\bgrupo\s+focal\b|\bfocus\s+group\b/i, 'Grupo focal'],
+    [/\bobserva[çc][ãa]o\s+(?:participante|sistem[áa]tica|direta)\b/i, 'Observação sistemática/participante'],
+    [/\ban[áa]lise\s+de\s+conte[úu]do\b|\bBardin\b/i, 'Análise de conteúdo'],
+    [/\ban[áa]lise\s+tem[áa]tica\b/i, 'Análise temática'],
+    [/\bregress[ãa]o\s+(?:linear|log[íi]stica|m[úu]ltipla)\b/i, 'Modelagem de regressão'],
+    [/\bANOVA\b|\bteste\s+t\b|\bqui[- ]?quadrado\b|\bMann[- ]Whitney\b|\bKruskal[- ]Wallis\b/i, 'Testes estatísticos inferenciais'],
+    [/\bSPSS\b|\bIRaMuTeQ\b|\bNVivo\b|\bAtlas\.ti\b|\bRStudio\b|\bStata\b/i, 'Software estatístico/qualitativo dedicado'],
+    [/\bGoogle\s+Forms\b|\bREDCap\b|\bformul[áa]rio\s+eletr[ôo]nico\b|\bformul[áa]rio\s+online\b/i, 'Formulário eletrônico'],
+  ];
+  const instrumentHints: string[] = [];
+  for (const [re, label] of INSTRUMENT_PATTERNS) {
+    if (re.test(normalizedSpace) && !instrumentHints.includes(label)) {
+      instrumentHints.push(label);
+    }
+  }
+
+  // 5. External validity & sampling limitation signals
+  const VALIDITY_PATTERNS: Array<[RegExp, string]> = [
+    [/\bconveni[êe]ncia\b|\bamostra\s+n[ãa]o\s+probabil[íi]stica\b|\bamostragem\s+n[ãa]o\s+probabil[íi]stica\b/i, 'Amostragem por conveniência / não probabilística (limita generalização estatística)'],
+    [/\bautorrelato\b|\bauto[- ]?relatad[oa]\b|\bself[- ]report/i, 'Dados baseados em autorrelato (sujeitos a viés de resposta/desejabilidade social)'],
+    [/\bestudo\s+transversal\b|\bcorte\s+transversal\b|\bcross[- ]sectional\b/i, 'Desenho transversal (impede inferência de causalidade direta)'],
+    [/\bgeneraliza[çc][ãa]o\b|\bvalidade\s+externa\b|\brecorte\s+local\b|\b[úu]nica\s+(?:escola|institui[çc][ãa]o|unidade|cidade)\b/i, 'Recorte local/institucional restrito (limita validade externa para outras redes/regiões)'],
+    [/\bperda\s+amostral\b|\bvi[ée]s\s+de\s+(?:sele[çc][ãa]o|mem[óo]ria|aferi[çc][ãa]o)\b|\bsubnotifica[çc][ãa]o\b/i, 'Potencial viés de seleção/memória ou perda amostral registrada no texto'],
+    [/\btamanho\s+amostral\s+(?:reduzido|pequeno|limitado)\b|\bamostra\s+(?:reduzida|pequena|limitada)\b/i, 'Tamanho amostral reduzido (requer cautela na extrapolação dos achados)'],
+  ];
+  const externalValidityHints: string[] = [];
+  for (const [re, label] of VALIDITY_PATTERNS) {
+    if (re.test(normalizedSpace) && !externalValidityHints.includes(label)) {
+      externalValidityHints.push(label);
+    }
+  }
+
+  // 6. Internal coherence checks (e.g., multiple divergent n values across sections)
+  const internalCoherenceAlerts: string[] = [];
+  if (distinctSampleSizesFound.length >= 2) {
+    internalCoherenceAlerts.push(
+      `Foram detectados múltiplos valores de tamanho amostral no texto (${distinctSampleSizesFound.slice(0, 4).map((v) => `n = ${v}`).join(', ')}) — diferencie claramente amostra total, subgrupos ou perdas amostrais e sinalize eventual divergência interna do artigo.`
+    );
+  }
+  if (primarySample && primarySample.value < 30 && /\b(?:generaliz|popula[çc][ãa]o\s+brasileira|todo\s+o\s+pa[íi]s|comprova\s+definitivamente)\b/i.test(normalizedSpace)) {
+    internalCoherenceAlerts.push(
+      `Amostra reduzida (${primarySample.label}) coexistindo com formulações abrangentes — avalie a coerência entre alcance amostral e força das conclusões do artigo.`
+    );
+  }
+
+  const briefLines: string[] = [
+    `PRÉ-VARREDURA METODOLÓGICA DO ARTIGO (EXTRAÍDA DIRETAMENTE DO PDF — ${totalPdfPages} página(s) reais):`,
+  ];
+  if (primarySample) {
+    briefLines.push(
+      `- Amostra / n detectado no PDF: ${primarySample.label}${distinctSampleSizesFound.length > 1 ? ` (outros n citados no texto: ${distinctSampleSizesFound.slice(0, 5).join(', ')})` : ''}.`
+    );
+  }
+  if (methodologicalDesignHints.length > 0) {
+    briefLines.push(`- Indícios de desenho metodológico: ${methodologicalDesignHints.join('; ')}.`);
+  }
+  if (geographicAndTemporalHints.length > 0) {
+    briefLines.push(`- Indícios de recorte geográfico/temporal: ${geographicAndTemporalHints.join('; ')}.`);
+  }
+  if (instrumentHints.length > 0) {
+    briefLines.push(`- Instrumentos e técnicas mencionados: ${instrumentHints.join('; ')}.`);
+  }
+  if (externalValidityHints.length > 0) {
+    briefLines.push(`- Limites de validade externa / cautelas metodológicas: ${externalValidityHints.join('; ')}.`);
+  }
+  if (internalCoherenceAlerts.length > 0) {
+    briefLines.push(`- Checagem de coerência interna: ${internalCoherenceAlerts.join(' ')}`);
+  }
+
+  return {
+    totalPdfPages,
+    ...(primarySample ? { sampleSizeNumber: primarySample.value, sampleSizeLabel: primarySample.label } : {}),
+    distinctSampleSizesFound,
+    methodologicalDesignHints,
+    geographicAndTemporalHints,
+    instrumentHints,
+    externalValidityHints,
+    internalCoherenceAlerts,
+    promptBrief: briefLines.join('\n'),
+  };
+}
+
+/**
  * Extracts per-page UTF-8 text from a PDF buffer locally on the server in <500ms.
  * When a PDF has a clean embedded text layer (digital resolutions, articles, reports),
  * sending page-numbered text to Gemini eliminates multimodal vision tokenization overhead
@@ -906,6 +1102,9 @@ export async function extractPdfTextLocally(
     const normativePreScan = options.includeNormativePreScan
       ? buildNormativeStructuralPreScan(cleanedPages, totalPages)
       : undefined;
+    const articlePreScan = options.includeArticlePreScan
+      ? buildArticleStructuralPreScan(cleanedPages, totalPages)
+      : undefined;
 
     return {
       ok: true,
@@ -918,6 +1117,7 @@ export async function extractPdfTextLocally(
       durationMs: Date.now() - startedAt,
       ...(bookPreScan ? { bookPreScan } : {}),
       ...(normativePreScan ? { normativePreScan } : {}),
+      ...(articlePreScan ? { articlePreScan } : {}),
     };
   } catch (err: unknown) {
     return {

@@ -51,6 +51,7 @@ import {
   resolveSlideTheme,
 } from './pdfSlidesDesign';
 import { refineNormativeLegalAnalysis } from './normativeLegalProfile';
+import { refineArticleAcademicAnalysis } from './articleAcademicProfile';
 import { postProcessAssembledPdf } from './pdfPostProcessor';
 
 export type RgbColor = [number, number, number];
@@ -2396,7 +2397,9 @@ export function buildAnalysisPdfDocument(
       doc.text(
         sanitizePdfExportText(
           includeBrand
-            ? vm.genre === 'normative_legal'
+            ? vm.genre === 'normative_legal' ||
+              vm.genre === 'academic_scientific' ||
+              scanMode === 'Scan de Artigos'
               ? SUMMARY_BRAND_SIGNATURE
               : SUMMARY_BRAND_HEADER
             : strings.summaryTitle
@@ -2439,7 +2442,9 @@ export function buildAnalysisPdfDocument(
   }
 
   if (vm.genre === 'normative_legal') {
-    postProcessAssembledPdf(doc);
+    postProcessAssembledPdf(doc, { mode: 'normative_legal', lang });
+  } else if (vm.genre === 'academic_scientific' || scanMode === 'Scan de Artigos') {
+    postProcessAssembledPdf(doc, { mode: 'academic_scientific', lang });
   }
 
   return doc;
@@ -2953,7 +2958,9 @@ export function buildMindMapPdfDocument(
       ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
       : scanMode === 'Scan de Normativas Legais'
         ? refineNormativeLegalAnalysis(baseAnalysis, { fileName: record.fileName })
-        : baseAnalysis;
+        : scanMode === 'Scan de Artigos'
+          ? refineArticleAcademicAnalysis(baseAnalysis, { fileName: record.fileName })
+          : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
   const editorial = buildEditorialSummaryViewModel({ ...record, analysis }, scanMode);
@@ -3670,7 +3677,9 @@ export function buildMindMapPdfDocument(
   }
 
   if (editorial.genre === 'normative_legal' || scanMode === 'Scan de Normativas Legais') {
-    postProcessAssembledPdf(doc);
+    postProcessAssembledPdf(doc, { mode: 'normative_legal', lang });
+  } else if (editorial.genre === 'academic_scientific' || scanMode === 'Scan de Artigos') {
+    postProcessAssembledPdf(doc, { mode: 'academic_scientific', lang });
   }
 
   return doc;
