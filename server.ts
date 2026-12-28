@@ -383,6 +383,10 @@ function buildProgressiveSystemInstruction(
     scanMode === 'Scan de Livros / Obras'
       ? `\n- ENQUADRAMENTO EDITORIAL DE LIVROS/OBRAS: Preencha obrigatoriamente "bookProfile" completo: workTitle, authorOrInstitution (se constar), literaryGenre, subgenre, centralPremiseOrThesis (1–2 frases precisas, sem sinopse de orelha), narrativeOrArgumentativeArc (problema central, conflito motor, viradas decisivas e sentido do desfecho), partsAndChapters com causalidade em 4 dimensões (synthesis, tensionOrHypothesisShift, relationalShift, nextArcConsequence + pageIndication), mainCharactersOrActors consolidados por nome canônico único com roleInWork + internalConflict + evolution + reference (PROIBIDO duplicar nomes entre mainCharactersOrActors e agentResponsibilities), structureMethodsAndResources preenchido com dispositivos narrativos/conceituais, marcos temporais, artefatos-chave e limitações/ambiguidades reais (PROIBIDO "Publicação da obra literária" ou linhas vazias), centralDilemmas com openQuestionOrReadingKey, paginationDivergenceNote e truncationOrIncompletenessAlert (alerta explícito se o PDF estiver truncado ou incompleto no final). Respeite o Raio-X Estrutural Prévio sem contradizer contagem de partes/capítulos ou páginas. Jamais use jargão normativo ("vigência", "obrigações", "dispositivos", "revogação"), caixas vazias ("☐"), pipes soltos ou ruído OCR (" . 193", "ΕΙΧΟ", "FJx", "Isc-fejex.com.br").`
       : '';
+  const normativeFlagDirective =
+    scanMode === 'Scan de Livros / Obras'
+      ? 'Defina obrigatoriamente "isNormative": false (alinhado ao perfil de Livros / Obras; jamais preencha campos normativos/escolares)'
+      : 'Defina sempre "isNormative": true';
   return `Você é o motor especialista do aplicativo ${APP_PRODUCT_NAME} (${FEJEX_BRAND_NAME}) operando em MODO PROGRESSIVO ESSENCIAL (alta velocidade com rigor total do Modelo 360°).
 - Modo de leitura: ${scanMode}.
 - Idioma obrigatório (100% integral, zero mistura): ${languageDirective}. Defina "identification.detectedLanguage" como "pt-BR", "en", "es", "fr", "de" ou "it".
@@ -391,7 +395,7 @@ function buildProgressiveSystemInstruction(
 - Adequação ao gênero real do documento (evite jargão jurídico artificial em textos literários/filosóficos/científicos/acadêmicos/executivos).${bookGuard}
 - Escreva frases sempre completas com início, meio e fim (PROIBIDO cortar frases ou referências com reticências "..." ou "…").
 - Zero LaTeX e zero markdown bruto (nunca use $, $$, \\, ^, _, {, }, **, ### e nunca confunda "§" com "3").
-- Defina sempre "isNormative": true e preencha exclusivamente os campos do esquema JSON essencial com alta densidade, clareza e rastreabilidade real (citando páginas [Página N], capítulos/partes, artigos ou seções quando presentes).
+- ${normativeFlagDirective} e preencha exclusivamente os campos do esquema JSON essencial com alta densidade, clareza e rastreabilidade real (citando páginas [Página N], capítulos/partes, artigos ou seções quando presentes).
 - Na "whatsappMessage", use linhas em branco entre blocos, bullets (•), emojis objetivos, aviso de conferência na fonte oficial e assinatura final "${APP_SIGNATURE}".`;
 }
 
@@ -2646,7 +2650,51 @@ async function createServer() {
                     priorities: NormativeAnalysis['priorities'];
                   }>;
 
-                  const merged: NormativeAnalysis = {
+                  const rawRepairedBookProfile =
+                    repaired.bookProfile &&
+                    typeof repaired.bookProfile === 'object' &&
+                    !Array.isArray(repaired.bookProfile)
+                      ? Object.fromEntries(
+                          Object.entries(repaired.bookProfile).filter(
+                            ([, value]) =>
+                              value !== undefined &&
+                              value !== null &&
+                              (typeof value !== 'string' || value.trim().length > 0) &&
+                              (!Array.isArray(value) || value.length > 0)
+                          )
+                        )
+                      : undefined;
+
+                  const existingSmr =
+                    gateResult.analysis.bookProfile?.structureMethodsAndResources;
+                  const repairedSmrRaw = rawRepairedBookProfile?.structureMethodsAndResources;
+                  const mergedSmr =
+                    repairedSmrRaw &&
+                    typeof repairedSmrRaw === 'object' &&
+                    !Array.isArray(repairedSmrRaw)
+                      ? {
+                          ...(existingSmr ?? {}),
+                          ...Object.fromEntries(
+                            Object.entries(repairedSmrRaw).filter(
+                              ([, value]) =>
+                                value !== undefined &&
+                                value !== null &&
+                                (typeof value !== 'string' || value.trim().length > 0) &&
+                                (!Array.isArray(value) || value.length > 0)
+                            )
+                          ),
+                        }
+                      : existingSmr;
+
+                  const mergedRawBookProfile = rawRepairedBookProfile
+                    ? {
+                        ...(gateResult.analysis.bookProfile ?? {}),
+                        ...rawRepairedBookProfile,
+                        ...(mergedSmr ? { structureMethodsAndResources: mergedSmr } : {}),
+                      }
+                    : gateResult.analysis.bookProfile;
+
+                  const mergedDraft: NormativeAnalysis = {
                     ...gateResult.analysis,
                     identification: {
                       ...gateResult.analysis.identification,
@@ -2666,11 +2714,13 @@ async function createServer() {
                               : gateResult.analysis.documentTheme.coreThesis,
                         }
                       : undefined,
-                    bookProfile: repaired.bookProfile
-                      ? sanitizeBookWorkProfile({
-                          ...gateResult.analysis.bookProfile,
-                          ...repaired.bookProfile,
-                        }) ?? gateResult.analysis.bookProfile
+                    bookProfile: mergedRawBookProfile
+                      ? sanitizeBookWorkProfile(
+                          mergedRawBookProfile,
+                          effectiveLanguage,
+                          gateResult.analysis.identification.documentAnalyzed ||
+                            file.originalname
+                        ) ?? gateResult.analysis.bookProfile
                       : gateResult.analysis.bookProfile,
                     mindMap:
                       repaired.mindMap &&
@@ -2683,6 +2733,19 @@ async function createServer() {
                       repaired.priorities.length >= 2
                         ? repaired.priorities
                         : gateResult.analysis.priorities,
+                  };
+
+                  const sanitizedMergedBase = sanitizeNormativeAnalysis(mergedDraft);
+                  const merged: NormativeAnalysis = {
+                    ...sanitizedMergedBase,
+                    bookProfile: sanitizedMergedBase.bookProfile
+                      ? sanitizeBookWorkProfile(
+                          sanitizedMergedBase.bookProfile,
+                          effectiveLanguage,
+                          sanitizedMergedBase.identification.documentAnalyzed ||
+                            file.originalname
+                        ) ?? gateResult.analysis.bookProfile
+                      : gateResult.analysis.bookProfile,
                   };
 
                   gateResult = runBookQualityGate(merged, {

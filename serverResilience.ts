@@ -63,6 +63,29 @@ export interface AttemptSummaryRecord {
   backoffMsTotal: number;
 }
 
+function readEnvModel(envKey: string, fallback: string): string {
+  const value =
+    typeof process !== 'undefined' ? process.env?.[envKey]?.trim() : undefined;
+  return value ? value : fallback;
+}
+
+export const GEMINI_MODEL_PRIMARY = readEnvModel(
+  'GEMINI_MODEL_PRIMARY',
+  'gemini-4-hydrogen'
+);
+export const GEMINI_MODEL_FAST = readEnvModel(
+  'GEMINI_MODEL_FAST',
+  'gemini-3.5-flash-lite'
+);
+export const GEMINI_MODEL_FALLBACK = readEnvModel(
+  'GEMINI_MODEL_FALLBACK',
+  'gemini-2.5-flash'
+);
+export const GEMINI_MODEL_FALLBACK_LITE = readEnvModel(
+  'GEMINI_MODEL_FALLBACK_LITE',
+  'gemini-2.5-flash-lite'
+);
+
 export const RESILIENCE_CONFIG = {
   totalBudgetMs: 145 * 1000, // Wall-clock cap across all candidates (safely inside 180s Express timeout)
   minBudgetToStartAttemptMs: 9 * 1000,
@@ -282,7 +305,7 @@ export function buildStructuredWave1Plans(
   if (workloadProfile === 'fast_requested') {
     return [
       {
-        model: 'gemini-3.5-flash-lite',
+        model: GEMINI_MODEL_FAST,
         thinkingLevel: ThinkingLevel.MINIMAL,
         retries: 2,
         useSchema: true,
@@ -294,7 +317,7 @@ export function buildStructuredWave1Plans(
         label: 'modo rápido prioritário',
       },
       {
-        model: 'gemini-2.5-flash-lite',
+        model: GEMINI_MODEL_FALLBACK_LITE,
         retries: 1,
         useSchema: true,
         schemaVariant: 'full',
@@ -305,7 +328,7 @@ export function buildStructuredWave1Plans(
         label: 'fallback leve',
       },
       {
-        model: 'gemini-4-hydrogen',
+        model: GEMINI_MODEL_PRIMARY,
         thinkingLevel: ThinkingLevel.LOW,
         retries: 1,
         useSchema: true,
@@ -317,7 +340,7 @@ export function buildStructuredWave1Plans(
         label: 'fallback baixa latência',
       },
       {
-        model: 'gemini-2.5-flash',
+        model: GEMINI_MODEL_FALLBACK,
         retries: 1,
         useSchema: true,
         schemaVariant: 'full',
@@ -333,7 +356,7 @@ export function buildStructuredWave1Plans(
   if (workloadProfile === 'dense') {
     return [
       {
-        model: 'gemini-4-hydrogen',
+        model: GEMINI_MODEL_PRIMARY,
         thinkingLevel: ThinkingLevel.LOW,
         retries: 2,
         useSchema: true,
@@ -345,7 +368,7 @@ export function buildStructuredWave1Plans(
         label: 'principal otimizado',
       },
       {
-        model: 'gemini-3.5-flash-lite',
+        model: GEMINI_MODEL_FAST,
         thinkingLevel: ThinkingLevel.MINIMAL,
         retries: 2,
         useSchema: true,
@@ -357,7 +380,7 @@ export function buildStructuredWave1Plans(
         label: 'fallback rápido',
       },
       {
-        model: 'gemini-2.5-flash',
+        model: GEMINI_MODEL_FALLBACK,
         retries: 1,
         useSchema: true,
         schemaVariant: 'full',
@@ -368,7 +391,7 @@ export function buildStructuredWave1Plans(
         label: 'fallback alternativo',
       },
       {
-        model: 'gemini-2.5-flash-lite',
+        model: GEMINI_MODEL_FALLBACK_LITE,
         retries: 1,
         useSchema: true,
         schemaVariant: 'full',
@@ -383,7 +406,7 @@ export function buildStructuredWave1Plans(
 
   return [
     {
-      model: 'gemini-4-hydrogen',
+      model: GEMINI_MODEL_PRIMARY,
       thinkingLevel: ThinkingLevel.LOW,
       retries: 2,
       useSchema: true,
@@ -394,7 +417,7 @@ export function buildStructuredWave1Plans(
       label: 'principal',
     },
     {
-      model: 'gemini-3.5-flash-lite',
+      model: GEMINI_MODEL_FAST,
       thinkingLevel: ThinkingLevel.MINIMAL,
       retries: 2,
       useSchema: true,
@@ -405,7 +428,7 @@ export function buildStructuredWave1Plans(
       label: 'fallback rápido',
     },
     {
-      model: 'gemini-2.5-flash',
+      model: GEMINI_MODEL_FALLBACK,
       retries: 2,
       useSchema: true,
       schemaVariant: 'full',
@@ -415,7 +438,7 @@ export function buildStructuredWave1Plans(
       label: 'fallback alternativo',
     },
     {
-      model: 'gemini-2.5-flash-lite',
+      model: GEMINI_MODEL_FALLBACK_LITE,
       retries: 2,
       useSchema: true,
       schemaVariant: 'full',
@@ -435,7 +458,7 @@ export function buildStructuredWave1Plans(
 export function buildProgressiveEssentialPlans(): ModelAttemptPlan[] {
   return [
     {
-      model: 'gemini-3.5-flash-lite',
+      model: GEMINI_MODEL_FAST,
       thinkingLevel: ThinkingLevel.MINIMAL,
       retries: 1,
       useSchema: true,
@@ -447,7 +470,7 @@ export function buildProgressiveEssentialPlans(): ModelAttemptPlan[] {
       label: 'progressivo essencial rápido',
     },
     {
-      model: 'gemini-2.5-flash-lite',
+      model: GEMINI_MODEL_FALLBACK_LITE,
       retries: 1,
       useSchema: true,
       schemaVariant: 'essential',
@@ -458,7 +481,7 @@ export function buildProgressiveEssentialPlans(): ModelAttemptPlan[] {
       label: 'progressivo essencial leve',
     },
     {
-      model: 'gemini-4-hydrogen',
+      model: GEMINI_MODEL_PRIMARY,
       thinkingLevel: ThinkingLevel.LOW,
       retries: 1,
       useSchema: true,
@@ -475,7 +498,7 @@ export function buildProgressiveEssentialPlans(): ModelAttemptPlan[] {
 export function buildStructuredRecoveryWave2Plans(): ModelAttemptPlan[] {
   return [
     {
-      model: 'gemini-4-hydrogen',
+      model: GEMINI_MODEL_PRIMARY,
       thinkingLevel: ThinkingLevel.LOW,
       retries: 1,
       useSchema: true,
@@ -487,7 +510,7 @@ export function buildStructuredRecoveryWave2Plans(): ModelAttemptPlan[] {
       label: 'recuperação baixa latência',
     },
     {
-      model: 'gemini-3.5-flash-lite',
+      model: GEMINI_MODEL_FAST,
       thinkingLevel: ThinkingLevel.MINIMAL,
       retries: 1,
       useSchema: true,
@@ -504,7 +527,7 @@ export function buildStructuredRecoveryWave2Plans(): ModelAttemptPlan[] {
 export function buildUnconstrainedContingencyPlans(): ModelAttemptPlan[] {
   return [
     {
-      model: 'gemini-3.5-flash-lite',
+      model: GEMINI_MODEL_FAST,
       thinkingLevel: ThinkingLevel.LOW,
       retries: 1,
       useSchema: false,
@@ -515,7 +538,7 @@ export function buildUnconstrainedContingencyPlans(): ModelAttemptPlan[] {
       label: 'contingência JSON livre',
     },
     {
-      model: 'gemini-4-hydrogen',
+      model: GEMINI_MODEL_PRIMARY,
       thinkingLevel: ThinkingLevel.LOW,
       retries: 1,
       useSchema: false,
@@ -526,7 +549,7 @@ export function buildUnconstrainedContingencyPlans(): ModelAttemptPlan[] {
       label: 'contingência principal',
     },
     {
-      model: 'gemini-2.5-flash',
+      model: GEMINI_MODEL_FALLBACK,
       retries: 1,
       useSchema: false,
       attemptTimeoutMs: 36 * 1000,
