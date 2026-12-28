@@ -43,6 +43,7 @@ import {
   buildEditorialSummaryViewModel,
 } from './summaryEditorial';
 import { runBookQualityGate } from './bookValidationGate';
+import { refineNormativeLegalAnalysis } from './normativeLegalProfile';
 
 const SLIDE_W = 10; // 16:9 widescreen width in inches
 const SLIDE_H = 5.625; // 16:9 widescreen height in inches
@@ -238,7 +239,9 @@ export function buildAnalysisPptxPresentation(
   const analysis =
     scanMode === 'Scan de Livros / Obras'
       ? runBookQualityGate(sanitizedBase, { stripSection8ForDelivery: true }).analysis
-      : sanitizedBase;
+      : scanMode === 'Scan de Normativas Legais'
+        ? refineNormativeLegalAnalysis(sanitizedBase, { fileName: record.fileName })
+        : sanitizedBase;
   const effectiveRecord: SavedAnalysisRecord = {
     ...record,
     scanMode,
@@ -1264,12 +1267,13 @@ export function buildAnalysisPptxPresentation(
       });
     });
   } else {
-    const isBookWorkPptx =
+    const omitInternalAuditPptx =
       analysis.identification.scanMode === 'Scan de Livros / Obras' ||
-      Boolean(analysis.bookProfile);
+      Boolean(analysis.bookProfile) ||
+      editorial.genre === 'normative_legal';
     s7.addText(
       clampSentence(
-        (!isBookWorkPptx
+        (!omitInternalAuditPptx
           ? analysis.legalAudit?.fidelityValidationSummary
           : '') ||
           analysis.documentTheme?.applicationSynthesis ||
@@ -1322,12 +1326,13 @@ export function buildAnalysisPptxPresentation(
     margin: 0,
   });
 
-  const isBookWorkClosingPptx =
+  const omitInternalAuditClosingPptx =
     analysis.identification.scanMode === 'Scan de Livros / Obras' ||
-    Boolean(analysis.bookProfile);
+    Boolean(analysis.bookProfile) ||
+    editorial.genre === 'normative_legal';
   const closingSynthesisRaw =
     analysis.documentTheme?.applicationSynthesis ||
-    (!isBookWorkClosingPptx
+    (!omitInternalAuditClosingPptx
       ? analysis.legalAudit?.fidelityValidationSummary
       : '') ||
     analysis.documentTheme?.coreThesis ||

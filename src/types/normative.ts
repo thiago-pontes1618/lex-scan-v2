@@ -487,6 +487,34 @@ export interface BookWorkProfile {
   structuralMeta?: BookStructuralMeta;
 }
 
+export interface NormativeAnnexSummary {
+  label: string;
+  pdfPage?: number;
+  entryCount: number;
+  cpfCount: number;
+  maskedCpfCount: number;
+  ocrNoiseDetected: boolean;
+}
+
+export interface NormativeLegalProfile {
+  actSpeciesAndNumber?: string;
+  issuingBody?: string;
+  signatureDate?: string;
+  officialPublication?: string;
+  vigenciaAndEficacia?: string;
+  referencedOrAlteredNorms: string[];
+  activeArticlesCount: number;
+  articleLabels: string[];
+  totalAnnexesCount: number;
+  totalNominalEntriesCount: number;
+  totalCpfCount: number;
+  maskedCpfCount: number;
+  hasAnnexOcrOrMaskingNoise: boolean;
+  annexes: NormativeAnnexSummary[];
+  unifiedScopeLabel?: string;
+  annexVerificationAlert?: string;
+}
+
 export interface NormativeAnalysis {
   isNormative: boolean;
   identification: {
@@ -498,6 +526,7 @@ export interface NormativeAnalysis {
     qualifiedSummary: string;
   };
   documentTheme?: DocumentThemeProfile;
+  normativeProfile?: NormativeLegalProfile;
   bookProfile?: BookWorkProfile;
   mindMap?: MindMapData;
   executiveSummary?: ExecutiveSummaryDetails;

@@ -7,7 +7,11 @@ import {
   buildEditorialSummaryViewModel,
   SUMMARY_BRAND_SIGNATURE,
 } from './summaryEditorial';
-import { sanitizeNormativeAnalysis } from './textSanitizer';
+import {
+  applyFinalNormativePostProcessor,
+  sanitizeNormativeAnalysis,
+} from './textSanitizer';
+import { refineNormativeLegalAnalysis } from './normativeLegalProfile';
 
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
@@ -205,12 +209,20 @@ export function buildStructuredMarkdown(rawAnalysis: NormativeAnalysis): string 
     return bookLines.join('\n');
   }
 
-  const analysis = sanitizeNormativeAnalysis(rawAnalysis);
+  const isNormativeLegal =
+    (rawAnalysis.identification.scanMode ?? 'Scan de Normativas Legais') ===
+    'Scan de Normativas Legais';
+  const baseSanitized = sanitizeNormativeAnalysis(rawAnalysis);
+  const analysis = isNormativeLegal
+    ? refineNormativeLegalAnalysis(baseSanitized)
+    : baseSanitized;
   const lines: string[] = [];
 
   lines.push('### Identidade e Cabeçalho do Relatório');
   lines.push(`- **Aplicativo:** ${APP_PRODUCT_NAME}`);
-  lines.push(`- **Desenvolvimento:** ${APP_SIGNATURE}`);
+  lines.push(
+    `- **Assinatura:** ${isNormativeLegal ? SUMMARY_BRAND_SIGNATURE : APP_SIGNATURE}`
+  );
   lines.push(`- **Documento analisado:** ${analysis.identification.documentAnalyzed}`);
   lines.push(
     `- **Modo de leitura:** ${analysis.identification.scanMode ?? 'Scan de Normativas Legais'}`
@@ -222,6 +234,27 @@ export function buildStructuredMarkdown(rawAnalysis: NormativeAnalysis): string 
 
   lines.push('### 1. Resumo Executivo Qualificado');
   lines.push(analysis.identification.qualifiedSummary);
+  if (isNormativeLegal && analysis.normativeProfile) {
+    const np = analysis.normativeProfile;
+    const identitySummary = [
+      np.actSpeciesAndNumber,
+      np.issuingBody,
+      np.signatureDate ? `Assinatura: ${np.signatureDate}` : '',
+      np.officialPublication ? `Publicação oficial: ${np.officialPublication}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    if (identitySummary) {
+      lines.push('');
+      lines.push(`- **Identidade e publicação oficial:** ${identitySummary}`);
+    }
+    if (np.unifiedScopeLabel) {
+      lines.push(`- **Escopo estrutural verificado:** ${np.unifiedScopeLabel}`);
+    }
+    if (np.annexVerificationAlert) {
+      lines.push(`- **Conferência de anexos e fonte oficial:** ${np.annexVerificationAlert}`);
+    }
+  }
   if (analysis.executiveSummary) {
     const ex = analysis.executiveSummary;
     lines.push('');
@@ -274,18 +307,28 @@ export function buildStructuredMarkdown(rawAnalysis: NormativeAnalysis): string 
   }
   lines.push('');
 
-  lines.push('### 4. Orientações Práticas (Norma × Interpretação Técnica × Recomendação)');
+  lines.push(
+    isNormativeLegal
+      ? '### 4. Orientações Práticas (Expresso no Ato × Interpretação Técnica × Providências de Conformidade)'
+      : '### 4. Orientações Práticas (Norma × Interpretação Técnica × Recomendação)'
+  );
   if (analysis.practicalGuidance.routineChanges.length === 0) {
     lines.push(
       '- Não consta / não especificado no PDF anexado — requer conferência na íntegra ou verificação complementar.'
     );
   } else {
     analysis.practicalGuidance.routineChanges.forEach((change, idx) => {
-      lines.push(`${idx + 1}. **Expresso na norma (${change.documentReference}):** ${change.documentProvision}`);
+      lines.push(
+        `${idx + 1}. **${isNormativeLegal ? 'Expresso no ato' : 'Expresso na norma'} (${change.documentReference}):** ${change.documentProvision}`
+      );
       if (change.technicalInterpretation) {
-        lines.push(`   - **Interpretação técnica:** ${change.technicalInterpretation}`);
+        lines.push(
+          `   - **${isNormativeLegal ? 'Interpretação técnica e efeitos funcionais' : 'Interpretação técnica'}:** ${change.technicalInterpretation}`
+        );
       }
-      lines.push(`   - **Recomendação administrativa:** ${change.practicalGuidance}`);
+      lines.push(
+        `   - **${isNormativeLegal ? 'Providências de conformidade' : 'Recomendação administrativa'}:** ${change.practicalGuidance}`
+      );
     });
   }
   lines.push('');
@@ -378,7 +421,7 @@ export function buildStructuredMarkdown(rawAnalysis: NormativeAnalysis): string 
   }
   lines.push('');
 
-  if (analysis.legalAudit) {
+  if (analysis.legalAudit && !isNormativeLegal) {
     lines.push('### 8. Auditoria de Interpretação Jurídica (Módulo Complementar)');
     lines.push(
       `- **Interpretação conjunta dos dispositivos:** ${analysis.legalAudit.jointReadingNotes}`
@@ -398,10 +441,17 @@ export function buildStructuredMarkdown(rawAnalysis: NormativeAnalysis): string 
     lines.push('');
   }
 
-  lines.push('### 9. Mensagem para WhatsApp (com Espaçamento e Emojis)');
+  lines.push(
+    isNormativeLegal
+      ? '### 8. Mensagem para WhatsApp (com Espaçamento e Emojis)'
+      : '### 9. Mensagem para WhatsApp (com Espaçamento e Emojis)'
+  );
   lines.push(analysis.whatsappMessage);
 
-  return lines.join('\n');
+  const rawMarkdown = lines.join('\n');
+  return isNormativeLegal
+    ? applyFinalNormativePostProcessor(rawMarkdown, { preserveLineBreaks: true })
+    : rawMarkdown;
 }
 
 function escapePdfLiteral(input: string): string {

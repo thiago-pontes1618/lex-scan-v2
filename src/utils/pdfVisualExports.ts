@@ -60,6 +60,8 @@ import {
   buildEditorialSummaryViewModel,
   cleanCompleteProse,
 } from './summaryEditorial';
+import { refineNormativeLegalAnalysis } from './normativeLegalProfile';
+import { postProcessAssembledPdf } from './pdfPostProcessor';
 
 const COLOR_DARK_BG: RgbColor = [20, 33, 61]; // Brand Navy (#14213D)
 const COLOR_NAVY: RgbColor = [20, 33, 61]; // Brand Navy (#14213D)
@@ -273,7 +275,9 @@ export function buildDashboardPdfDocument(
   const analysis =
     scanMode === 'Scan de Livros / Obras'
       ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
-      : baseAnalysis;
+      : scanMode === 'Scan de Normativas Legais'
+        ? refineNormativeLegalAnalysis(baseAnalysis, { fileName: record.fileName })
+        : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
   const editorial = buildEditorialSummaryViewModel({ ...record, analysis }, scanMode);
@@ -782,6 +786,16 @@ export function buildDashboardPdfDocument(
   ];
 
   const bookMeta = editorial.bookProfile?.structuralMeta;
+  const normativeProfile = editorial.normativeProfile;
+  const resolvedNormativeDetCount =
+    editorial.genre === 'normative_legal'
+      ? Math.max(
+          determinations.length,
+          editorial.resolvedDeterminationsCount ?? 0,
+          normativeProfile?.activeArticlesCount ?? 0,
+          1
+        )
+      : determinations.length;
   const structuralFallbackTiles: DashboardKpiTile[] = [
     {
       label: dashStrings.kpiFindings,
@@ -794,15 +808,19 @@ export function buildDashboardPdfDocument(
               : bookMeta.maxReferencedPart
                 ? `${bookMeta.maxReferencedPart} ${isPt || isEs ? 'partes' : 'parts'}`
                 : String(determinations.length)
-          : String(determinations.length),
+          : editorial.genre === 'normative_legal'
+            ? String(resolvedNormativeDetCount)
+            : String(determinations.length),
       context:
         editorial.genre === 'book_work' && bookMeta?.unifiedScopeLabel
           ? bookMeta.unifiedScopeLabel
-          : isPt
-            ? `${editorial.panoramaRows.length} eixos de síntese no documento`
-            : isEs
-              ? `${editorial.panoramaRows.length} ejes de síntesis en el documento`
-              : `${editorial.panoramaRows.length} synthesis dimensions mapped`,
+          : editorial.genre === 'normative_legal' && normativeProfile?.unifiedScopeLabel
+            ? normativeProfile.unifiedScopeLabel
+            : isPt
+              ? `${editorial.panoramaRows.length} eixos de síntese no documento`
+              : isEs
+                ? `${editorial.panoramaRows.length} ejes de síntesis en el documento`
+                : `${editorial.panoramaRows.length} synthesis dimensions mapped`,
       accent: theme.supportOnLight,
     },
     {
@@ -1521,6 +1539,10 @@ export function buildDashboardPdfDocument(
     );
   }
 
+  if (editorial.genre === 'normative_legal' || scanMode === 'Scan de Normativas Legais') {
+    postProcessAssembledPdf(doc);
+  }
+
   return doc;
 }
 
@@ -1538,7 +1560,9 @@ export function buildInfographicPdfDocument(
   const analysis =
     scanMode === 'Scan de Livros / Obras'
       ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
-      : baseAnalysis;
+      : scanMode === 'Scan de Normativas Legais'
+        ? refineNormativeLegalAnalysis(baseAnalysis, { fileName: record.fileName })
+        : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
   const editorial = buildEditorialSummaryViewModel({ ...record, analysis }, scanMode);
@@ -3040,6 +3064,10 @@ export function buildInfographicPdfDocument(
     );
   }
 
+  if (editorial.genre === 'normative_legal' || scanMode === 'Scan de Normativas Legais') {
+    postProcessAssembledPdf(doc);
+  }
+
   return doc;
 }
 
@@ -3119,7 +3147,9 @@ export function buildSlidesPdfDocument(
   const analysis =
     scanMode === 'Scan de Livros / Obras'
       ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
-      : baseAnalysis;
+      : scanMode === 'Scan de Normativas Legais'
+        ? refineNormativeLegalAnalysis(baseAnalysis, { fileName: record.fileName })
+        : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
   const editorial = buildEditorialSummaryViewModel({ ...record, analysis }, scanMode);
@@ -5022,10 +5052,15 @@ export function buildSlidesPdfDocument(
             action: a.action,
             meta: [a.deadline, a.documentReference].filter(Boolean).join(' · '),
           }))
-        : editorial.auditItems.slice(0, 4).map((au) => ({
-            action: au.text,
-            meta: au.label,
-          }));
+        : editorial.genre === 'normative_legal'
+          ? editorial.determinations.slice(0, 4).map((d) => ({
+              action: d.whatToDo || d.determination,
+              meta: [d.responsible, d.provision].filter(Boolean).join(' · '),
+            }))
+          : editorial.auditItems.slice(0, 4).map((au) => ({
+              action: au.text,
+              meta: au.label,
+            }));
 
   const leftActW = 152;
   const rightBookendX = marginX + leftActW + 10;
@@ -5109,7 +5144,7 @@ export function buildSlidesPdfDocument(
     });
   } else {
     const emptyActBlock = fitCompleteBox(
-      (editorial.genre !== 'book_work'
+      (editorial.genre !== 'book_work' && editorial.genre !== 'normative_legal'
         ? analysis.legalAudit?.fidelityValidationSummary
         : '') ||
         editorial.applicationSynthesis ||
@@ -5156,7 +5191,7 @@ export function buildSlidesPdfDocument(
 
   const closingSynthesisRaw =
     editorial.applicationSynthesis ||
-    (editorial.genre !== 'book_work'
+    (editorial.genre !== 'book_work' && editorial.genre !== 'normative_legal'
       ? analysis.legalAudit?.fidelityValidationSummary
       : '') ||
     editorial.coreThesis ||
@@ -5331,6 +5366,10 @@ export function buildSlidesPdfDocument(
         'right'
       );
     }
+  }
+
+  if (editorial.genre === 'normative_legal' || scanMode === 'Scan de Normativas Legais') {
+    postProcessAssembledPdf(doc);
   }
 
   return doc;

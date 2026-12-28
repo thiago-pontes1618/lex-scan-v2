@@ -24,6 +24,34 @@ export interface BookStructuralPreScan {
   promptBrief: string;
 }
 
+export interface NormativePreScanAnnex {
+  label: string;
+  pdfPage: number;
+  entryCount: number;
+  cpfCount: number;
+  maskedCpfCount: number;
+  ocrNoiseDetected: boolean;
+}
+
+export interface NormativeStructuralPreScan {
+  totalPdfPages: number;
+  actSpeciesAndNumber?: string;
+  issuingBody?: string;
+  signatureDate?: string;
+  officialPublication?: string;
+  vigenciaAndEficacia?: string;
+  referencedOrAlteredNorms: string[];
+  activeArticlesCount: number;
+  articleLabels: string[];
+  annexes: NormativePreScanAnnex[];
+  totalAnnexesCount: number;
+  totalNominalEntriesCount: number;
+  totalCpfCount: number;
+  maskedCpfCount: number;
+  hasAnnexOcrOrMaskingNoise: boolean;
+  promptBrief: string;
+}
+
 export interface PdfExtractionResult {
   ok: boolean;
   isDigitalTextUsable: boolean;
@@ -35,10 +63,12 @@ export interface PdfExtractionResult {
   durationMs: number;
   fallbackReason?: string;
   bookPreScan?: BookStructuralPreScan;
+  normativePreScan?: NormativeStructuralPreScan;
 }
 
 export interface PdfExtractionOptions {
   includeBookPreScan?: boolean;
+  includeNormativePreScan?: boolean;
   fileName?: string;
 }
 
@@ -540,6 +570,256 @@ function buildBookStructuralPreScan(
 }
 
 /**
+ * Deterministic Juridical-Administrative Pre-Scan EXCLUSIVELY for "Scan de Normativas Legais".
+ * Anchors identity (species/number, issuing body, signature date, official publication),
+ * hierarchy (revoked/amended/regulated norms), vigência/eficácia, exact active article counts,
+ * and real Annex / nominal list / CPF counts (with OCR/masking noise detection) BEFORE Gemini writes.
+ */
+export function buildNormativeStructuralPreScan(
+  cleanedPages: Array<{ pdfPage: number; text: string }>,
+  totalPdfPages: number
+): NormativeStructuralPreScan {
+  const fullText = cleanedPages.map((p) => p.text).join('\n\n');
+  const firstTwoPages = cleanedPages
+    .slice(0, 2)
+    .map((p) => p.text)
+    .join('\n');
+
+  // 1. Act species & number (e.g., Resolução SEDUC nº 75, de 12 de março de 2026 / Portaria Conjunta ...)
+  const actMatch = firstTwoPages.match(
+    /\b((?:RESOLU[ÇC][ÃA]O(?:\s+CONJUNTA)?|PORTARIA(?:\s+CONJUNTA)?|DECRETO(?:\s+LEGISLATIVO)?|LEI(?:\s+COMPLEMENTAR)?|INSTRU[ÇC][ÃA]O\s+NORMATIVA|DELIBERA[ÇC][ÃA]O|ATO\s+NORMATIVO|COMUNICADO(?:\s+CONJUNTO)?|EDITAL|CIRCULAR|PARECER)(?:\s+[A-ZÀ-Ý0-9/\-]{2,28}){0,4}\s*(?:n[º°o.]?|n\.)?\s*\d{1,6}(?:\s*\/\s*\d{2,4})?(?:\s*,\s*de\s+\d{1,2}\s+de\s+[a-zç]+\s+de\s+\d{4})?)/i
+  );
+  const actSpeciesAndNumber = actMatch?.[1]
+    ? actMatch[1].replace(/\s+/g, ' ').replace(/Secretar[íi]a/gi, 'Secretaria').trim()
+    : undefined;
+
+  // 2. Issuing body
+  const issuingMatch =
+    firstTwoPages.match(
+      /\b(SECRETARIA\s+(?:DA|DE)\s+EDUCA[ÇC][ÃA]O(?:\s+DO\s+ESTADO\s+DE\s+S[ÃA]O\s+PAULO)?|SEDUC(?:-SP)?|COORDENADORIA\s+DE\s+[A-ZÀ-Ýa-zà-ÿ\s]{3,60}|CONSELHO\s+(?:ESTADUAL|NACIONAL|MUNICIPAL)\s+DE\s+EDUCA[ÇC][ÃA]O|GABINETE\s+DO\s+SECRET[ÁA]RIO|PREFEITURA\s+[A-ZÀ-Ýa-zà-ÿ\s]{3,50}|MINIST[ÉE]RIO\s+DA\s+EDUCA[ÇC][ÃA]O|GOVERNO\s+DO\s+ESTADO\s+DE\s+[A-ZÀ-Ýa-zà-ÿ\s]{2,40})/i
+    );
+  const issuingBody = issuingMatch?.[1]
+    ? issuingMatch[1].replace(/\s+/g, ' ').replace(/Secretar[íi]a/gi, 'Secretaria').trim()
+    : undefined;
+
+  // 3. Official publication vehicle & date (DOE-SP / DOU / Diário Oficial)
+  const pubMatch = fullText.match(
+    /(?:Di[áa]rio\s+Oficial(?:\s+do\s+Estado(?:\s+de\s+S[ãa]o\s+Paulo)?|\s+da\s+Uni[ãa]o|\s+do\s+Munic[íi]pio)?|D\.?O\.?E\.?(?:-SP)?|D\.?O\.?U\.?)[^\n]{0,90}?(?:\d{1,2}\s*[\/.-]\s*\d{1,2}\s*[\/.-]\s*\d{2,4}|\d{1,2}\s+de\s+[a-zç]+\s+de\s+\d{4})/i
+  );
+  const officialPublication = pubMatch?.[0]
+    ? pubMatch[0].replace(/\s+/g, ' ').trim()
+    : undefined;
+
+  // 4. Signature date
+  const sigMatch =
+    fullText.match(
+      /(?:S[ãa]o\s+Paulo|Bras[íi]lia|[A-ZÀ-Ý][a-zà-ÿ]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ]+){0,2})\s*,\s*(?:em\s+)?(\d{1,2}\s+de\s+[a-zç]+\s+de\s+\d{4})/i
+    ) ||
+    firstTwoPages.match(/\bde\s+(\d{1,2}\s+de\s+[a-zç]+\s+de\s+\d{4})\b/i);
+  const signatureDate = sigMatch?.[1] ? sigMatch[1].replace(/\s+/g, ' ').trim() : undefined;
+
+  // 5. Referenced, revoked, amended, or regulated norms (excluding exact self match)
+  const normRefRe =
+    /\b((?:Resolu[çc][ãa]o(?:\s+Conjunta)?|Portaria(?:\s+Conjunta)?|Decreto(?:\s+Legislativo)?|Lei(?:\s+Complementar)?|Instru[çc][ãa]o\s+Normativa|Delibera[çc][ãa]o|Comunicado(?:\s+Conjunto)?)(?:\s+[A-ZÀ-Ý][A-ZÀ-Ý0-9/\-]{1,22}){0,3}\s*(?:n[º°o.]?|n\.)?\s*\d{1,6}(?:\s*\/\s*\d{2,4})?(?:\s*,\s*de\s+\d{1,2}\s*[\/.-]\s*\d{1,2}\s*[\/.-]\s*\d{2,4}|\s*,\s*de\s+\d{1,2}\s+de\s+[a-zç]+\s+de\s+\d{4})?)/gi;
+  const seenNorms = new Set<string>();
+  const referencedOrAlteredNorms: string[] = [];
+  const selfNormKey = (actSpeciesAndNumber ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  let nm: RegExpExecArray | null;
+  while ((nm = normRefRe.exec(fullText)) !== null) {
+    const clean = nm[1].replace(/\s+/g, ' ').trim();
+    const key = clean.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!key || key === selfNormKey || seenNorms.has(key)) continue;
+    seenNorms.add(key);
+    referencedOrAlteredNorms.push(clean);
+    if (referencedOrAlteredNorms.length >= 12) break;
+  }
+
+  // 6. Vigência e eficácia clauses
+  const vigSentences: string[] = [];
+  const vigRe =
+    /[^\n.;]*(?:entra(?:r[áa])?\s+em\s+vigor|produz(?:ir[áa]|em)?\s+efeitos|retroagindo\s+seus\s+efeitos|ficam?\s+revogad[ao]s?|revoga-se|vig[êe]ncia\s+a\s+partir)[^\n.;]{0,180}[.;]?/gi;
+  let vm: RegExpExecArray | null;
+  while ((vm = vigRe.exec(fullText)) !== null) {
+    const s = vm[0].replace(/\s+/g, ' ').trim();
+    if (s.length >= 16 && !vigSentences.some((ex) => ex.toLowerCase() === s.toLowerCase())) {
+      vigSentences.push(s);
+    }
+    if (vigSentences.length >= 3) break;
+  }
+  const vigenciaAndEficacia =
+    vigSentences.length > 0 ? vigSentences.join(' ') : undefined;
+
+  // 7. Count active operative articles at line start (Art. 1º, Art. 2º, ..., Artigo 10)
+  //    Stop scanning operative body articles once Annex section begins
+  const articleMap = new Map<number, string>();
+  const ARTICLE_HEAD_RE = /^\s*(?:Art\.?|Artigo)\s*(\d{1,3})\s*[º°o.]?(?:\s*[-–—:.]|\s+)/i;
+  const ANNEX_HEAD_RE =
+    /^\s*(ANEXO(?:\s+(?:[ÚU]NICO|[IVXLCDM]{1,4}|\d{1,2}))?)(?:\s*[-–—:]\s*(.+))?$/i;
+
+  const annexSpans: Array<{ label: string; pdfPage: number; lines: string[] }> = [];
+  let currentAnnex: { label: string; pdfPage: number; lines: string[] } | null = null;
+
+  for (const { pdfPage, text } of cleanedPages) {
+    const lines = text
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    for (const line of lines) {
+      const annexMatch = line.length <= 120 ? line.match(ANNEX_HEAD_RE) : null;
+      if (annexMatch) {
+        const labelBase = annexMatch[1].replace(/\s+/g, ' ').trim();
+        const label = labelBase.replace(/^anexo/i, 'Anexo').replace(/unico/i, 'Único');
+        currentAnnex = { label, pdfPage, lines: [] };
+        annexSpans.push(currentAnnex);
+        continue;
+      }
+
+      if (currentAnnex) {
+        currentAnnex.lines.push(line);
+        continue;
+      }
+
+      const artMatch = line.match(ARTICLE_HEAD_RE);
+      if (artMatch) {
+        const num = Number(artMatch[1]);
+        if (Number.isFinite(num) && num >= 1 && num <= 500 && !articleMap.has(num)) {
+          articleMap.set(num, num <= 9 ? `Art. ${num}º` : `Art. ${num}`);
+        }
+      }
+    }
+  }
+
+  const sortedArticleNums = Array.from(articleMap.keys()).sort((a, b) => a - b);
+  const articleLabels = sortedArticleNums.map((n) => articleMap.get(n)!);
+  const activeArticlesCount = articleLabels.length;
+
+  // 8. Count real entries & CPFs inside each Annex (detecting masked CPFs & OCR noise)
+  const FULL_CPF_RE = /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g;
+  const MASKED_CPF_RE = /(?:\*{2,3}|X{2,3}|•{2,3})\.?\d{3}\.?\d{3}-?(?:\*{2}|X{2}|•{2}|\d{2})|\b\d{3}\.(?:\*{3}|X{3})\.(?:\*{3}|X{3})-\d{2}\b/gi;
+  const OCR_BROKEN_CPF_RE = /\b\d{2,3}[.,]\d{2,4}[.,]\d{2,4}[-–]\d{1,2}\b|\b\d{3}\.\d{3}\.\d{3}[-–][A-Za-zIlO]{1,2}\b/g;
+  const NOMINAL_LINE_RE =
+    /^(?:\d{1,4}\s*[-.)]\s*)?[A-ZÀ-Ý][A-ZÀ-Ýa-zà-ÿ.'-]{2,}(?:\s+(?:da|de|do|dos|das|e|[A-ZÀ-Ý][A-ZÀ-Ýa-zà-ÿ.'-]{1,})){1,7}(?:\s*[-–—|;,]\s*|\s+)(?:CPF|RG|DI|RS|\d{2,3}[.,*]|\*{2,3}|Diretoria|EE\b|SEDUC|Professor|PEB|Diretor|Supervisor|Agente)/i;
+
+  const annexes: NormativePreScanAnnex[] = annexSpans.map((span) => {
+    const joinedAnnex = span.lines.join('\n');
+    const fullCpfs = joinedAnnex.match(FULL_CPF_RE) ?? [];
+    const maskedCpfs = joinedAnnex.match(MASKED_CPF_RE) ?? [];
+    const brokenCpfs = joinedAnnex.match(OCR_BROKEN_CPF_RE) ?? [];
+
+    let nominalLineCount = 0;
+    for (const ln of span.lines) {
+      if (
+        NOMINAL_LINE_RE.test(ln) ||
+        FULL_CPF_RE.test(ln) ||
+        MASKED_CPF_RE.test(ln)
+      ) {
+        nominalLineCount += 1;
+      }
+      FULL_CPF_RE.lastIndex = 0;
+      MASKED_CPF_RE.lastIndex = 0;
+    }
+
+    const cpfCount = fullCpfs.length + maskedCpfs.length;
+    const entryCount = Math.max(nominalLineCount, cpfCount);
+    const ocrNoiseDetected =
+      brokenCpfs.length > 0 ||
+      maskedCpfs.length > 0 ||
+      /[\u0391-\u03C9\u0410-\u044F]|Secretar[íi]a\b|\$\d/i.test(joinedAnnex);
+
+    return {
+      label: span.label,
+      pdfPage: span.pdfPage,
+      entryCount,
+      cpfCount,
+      maskedCpfCount: maskedCpfs.length,
+      ocrNoiseDetected,
+    };
+  });
+
+  // Fallback if nominal CPF table exists in the PDF without an explicit "ANEXO" header line
+  if (annexes.length === 0) {
+    const allFullCpfs = fullText.match(FULL_CPF_RE) ?? [];
+    const allMaskedCpfs = fullText.match(MASKED_CPF_RE) ?? [];
+    const totalCpfsFound = allFullCpfs.length + allMaskedCpfs.length;
+    if (totalCpfsFound >= 2) {
+      annexes.push({
+        label: 'Relação Nominal / Tabela do Ato',
+        pdfPage: cleanedPages[cleanedPages.length - 1]?.pdfPage ?? totalPdfPages,
+        entryCount: totalCpfsFound,
+        cpfCount: totalCpfsFound,
+        maskedCpfCount: allMaskedCpfs.length,
+        ocrNoiseDetected: allMaskedCpfs.length > 0,
+      });
+    }
+  }
+
+  const totalAnnexesCount = annexes.length;
+  const totalNominalEntriesCount = annexes.reduce((sum, a) => sum + a.entryCount, 0);
+  const totalCpfCount = annexes.reduce((sum, a) => sum + a.cpfCount, 0);
+  const maskedCpfCount = annexes.reduce((sum, a) => sum + a.maskedCpfCount, 0);
+  const hasAnnexOcrOrMaskingNoise = annexes.some((a) => a.ocrNoiseDetected);
+
+  // 9. Build compact pre-writing brief for Gemini
+  const briefLines: string[] = [
+    'RAIO-X JURÍDICO-ADMINISTRATIVO PRÉVIO EXTRAÍDO DO PDF (FONTE ÚNICA ANTES DA REDAÇÃO):',
+  ];
+  if (actSpeciesAndNumber) {
+    briefLines.push(`- Espécie e número detectados: ${actSpeciesAndNumber}.`);
+  }
+  if (issuingBody) {
+    briefLines.push(`- Órgão emissor detectado: ${issuingBody}.`);
+  }
+  if (signatureDate) {
+    briefLines.push(`- Data de assinatura detectada: ${signatureDate}.`);
+  }
+  if (officialPublication) {
+    briefLines.push(`- Veículo/data de publicação oficial detectado: ${officialPublication}.`);
+  }
+  if (vigenciaAndEficacia) {
+    briefLines.push(`- Cláusula de vigência/eficácia detectada: ${vigenciaAndEficacia}`);
+  }
+  if (referencedOrAlteredNorms.length > 0) {
+    briefLines.push(
+      `- Normas relacionadas/alteradas/revogadas citadas no texto (${referencedOrAlteredNorms.length}): ${referencedOrAlteredNorms.slice(0, 8).join('; ')}.`
+    );
+  }
+  briefLines.push(
+    `- Contagem real do corpo normativo: ${totalPdfPages} página(s) no PDF; ${activeArticlesCount} artigo(s)/comando(s) ativo(s) detectado(s)${articleLabels.length > 0 ? ` (${articleLabels.slice(0, 12).join(', ')}${articleLabels.length > 12 ? '...' : ''})` : ''}. PROIBIDO emitir "determinationMap" vazio ("Determinações: 0") quando houver artigos/comandos ativos.`
+  );
+  if (annexes.length > 0) {
+    const annexDesc = annexes
+      .map(
+        (a) =>
+          `${a.label} [p. ${a.pdfPage} PDF]: ${a.entryCount} entrada(s) nominal(is)${a.cpfCount > 0 ? `, ${a.cpfCount} CPF(s)${a.maskedCpfCount > 0 ? ` (${a.maskedCpfCount} mascarado(s))` : ''}` : ''}`
+      )
+      .join('; ');
+    briefLines.push(
+      `- Contagem real de anexos e registros nominais: ${totalAnnexesCount} anexo(s) (${annexDesc}). Use SEMPRE a contagem exata (PROIBIDO usar termos vagos como "dezenas" ou "vários" no Resumo ou WhatsApp) e registre alerta objetivo de conferência na fonte oficial${hasAnnexOcrOrMaskingNoise ? ' devido a mascaramento de CPF ou ruído de OCR' : ''}.`
+    );
+  }
+
+  return {
+    totalPdfPages,
+    ...(actSpeciesAndNumber ? { actSpeciesAndNumber } : {}),
+    ...(issuingBody ? { issuingBody } : {}),
+    ...(signatureDate ? { signatureDate } : {}),
+    ...(officialPublication ? { officialPublication } : {}),
+    ...(vigenciaAndEficacia ? { vigenciaAndEficacia } : {}),
+    referencedOrAlteredNorms,
+    activeArticlesCount,
+    articleLabels,
+    annexes,
+    totalAnnexesCount,
+    totalNominalEntriesCount,
+    totalCpfCount,
+    maskedCpfCount,
+    hasAnnexOcrOrMaskingNoise,
+    promptBrief: briefLines.join('\n'),
+  };
+}
+
+/**
  * Extracts per-page UTF-8 text from a PDF buffer locally on the server in <500ms.
  * When a PDF has a clean embedded text layer (digital resolutions, articles, reports),
  * sending page-numbered text to Gemini eliminates multimodal vision tokenization overhead
@@ -623,6 +903,9 @@ export async function extractPdfTextLocally(
           options.fileName
         )
       : undefined;
+    const normativePreScan = options.includeNormativePreScan
+      ? buildNormativeStructuralPreScan(cleanedPages, totalPages)
+      : undefined;
 
     return {
       ok: true,
@@ -634,6 +917,7 @@ export async function extractPdfTextLocally(
       wasTruncated: capped.wasTruncated,
       durationMs: Date.now() - startedAt,
       ...(bookPreScan ? { bookPreScan } : {}),
+      ...(normativePreScan ? { normativePreScan } : {}),
     };
   } catch (err: unknown) {
     return {

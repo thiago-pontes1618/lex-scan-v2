@@ -40,6 +40,7 @@ import {
   sanitizeWhatsAppText,
 } from '../utils/textSanitizer';
 import { runBookQualityGate } from '../utils/bookValidationGate';
+import { refineNormativeLegalAnalysis } from '../utils/normativeLegalProfile';
 import {
   deriveMindMapData,
   exportAnalysisToPdf,
@@ -90,14 +91,18 @@ export function ReportView({
   const analysis = useMemo(() => {
     try {
       const base = sanitizeNormativeAnalysis(record?.analysis);
-      return scanMode === 'Scan de Livros / Obras'
-        ? runBookQualityGate(base, { stripSection8ForDelivery: true }).analysis
-        : base;
+      if (scanMode === 'Scan de Livros / Obras') {
+        return runBookQualityGate(base, { stripSection8ForDelivery: true }).analysis;
+      }
+      if (scanMode === 'Scan de Normativas Legais') {
+        return refineNormativeLegalAnalysis(base, { fileName: record?.fileName });
+      }
+      return base;
     } catch (err) {
       console.error('[Lex Scan][report_view_sanitize_fallback]', err);
       return sanitizeNormativeAnalysis(undefined);
     }
-  }, [record?.analysis, scanMode]);
+  }, [record?.analysis, record?.fileName, scanMode]);
 
   const outputLanguage =
     record?.outputLanguage ??

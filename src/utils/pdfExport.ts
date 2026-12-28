@@ -50,6 +50,8 @@ import {
   ensureReadableTextColor,
   resolveSlideTheme,
 } from './pdfSlidesDesign';
+import { refineNormativeLegalAnalysis } from './normativeLegalProfile';
+import { postProcessAssembledPdf } from './pdfPostProcessor';
 
 export type RgbColor = [number, number, number];
 
@@ -2393,7 +2395,11 @@ export function buildAnalysisPdfDocument(
       applyFontStyle('helvetica', true, 7.8, COLOR_NAVY);
       doc.text(
         sanitizePdfExportText(
-          includeBrand ? SUMMARY_BRAND_HEADER : strings.summaryTitle
+          includeBrand
+            ? vm.genre === 'normative_legal'
+              ? SUMMARY_BRAND_SIGNATURE
+              : SUMMARY_BRAND_HEADER
+            : strings.summaryTitle
         ),
         marginX,
         10.5
@@ -2430,6 +2436,10 @@ export function buildAnalysisPdfDocument(
       pageHeight - 9.2,
       { align: 'right' }
     );
+  }
+
+  if (vm.genre === 'normative_legal') {
+    postProcessAssembledPdf(doc);
   }
 
   return doc;
@@ -2941,7 +2951,9 @@ export function buildMindMapPdfDocument(
   const analysis =
     scanMode === 'Scan de Livros / Obras'
       ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
-      : baseAnalysis;
+      : scanMode === 'Scan de Normativas Legais'
+        ? refineNormativeLegalAnalysis(baseAnalysis, { fileName: record.fileName })
+        : baseAnalysis;
   const lang = resolveRecordLanguage(record);
   const locale = getPdfLocaleBundle(lang, scanMode);
   const editorial = buildEditorialSummaryViewModel({ ...record, analysis }, scanMode);
@@ -3655,6 +3667,10 @@ export function buildMindMapPdfDocument(
       pageHeight - 4.9,
       { align: 'right' }
     );
+  }
+
+  if (editorial.genre === 'normative_legal' || scanMode === 'Scan de Normativas Legais') {
+    postProcessAssembledPdf(doc);
   }
 
   return doc;

@@ -8,6 +8,7 @@ import type {
   LegalAuditReport,
   LegalDetermination,
   NormativeAnalysis,
+  NormativeLegalProfile,
   NormativePriority,
   RelatedNormativeItem,
   RequiredAction,
@@ -32,6 +33,10 @@ import {
   splitBookEntityNameAndRole,
 } from './bookWorkProfile';
 import { runBookQualityGate } from './bookValidationGate';
+import {
+  buildNormativeEditorialEnrichment,
+  refineNormativeLegalAnalysis,
+} from './normativeLegalProfile';
 
 /**
  * Standardized institutional brand signature for the Qualified Executive Summary
@@ -651,18 +656,18 @@ const PT_BR_STRINGS: Record<SummaryDocumentGenre, SummaryGenreStrings> = {
     sec7Title: 'Checklist de Implementação Prática',
     sec8Title: 'Auditoria de Interpretação Jurídica e Fidelidade',
     itemLocationLabel: 'Dispositivo',
-    itemCoreLabel: 'Determinação',
+    itemCoreLabel: 'Expresso no ato (determinação)',
     itemAxisLabel: 'Responsável',
-    itemImpactLabel: 'Impacto prático',
-    itemApplicationLabel: 'O que fazer na prática',
+    itemImpactLabel: 'Interpretação técnica e efeitos funcionais',
+    itemApplicationLabel: 'Providências de conformidade (prazos, registros e conferência oficial)',
     itemConditionsLabel: 'Condições, exceções e ressalvas',
     priorityHeadingPrefix: 'Prioridade',
     priorityPointLabel: 'Ponto prioritário',
     priorityRelevanceLabel: 'Relevância prática',
     referenceLabel: 'Dispositivo / Página',
-    guidanceSourceLabel: 'Expresso na norma',
-    guidanceReadingLabel: 'Interpretação técnica',
-    guidanceActionLabel: 'Recomendação prática',
+    guidanceSourceLabel: 'Expresso no ato',
+    guidanceReadingLabel: 'Interpretação técnica e efeitos funcionais',
+    guidanceActionLabel: 'Providências de conformidade',
     guidanceRefHeading: 'Referência normativa',
     sec5TimeframeLabel: 'Início de vigência / produção de efeitos',
     sec5DeadlinesHeading: 'Prazos expressos',
@@ -1613,6 +1618,8 @@ export interface EditorialSummaryViewModel {
   isNormativeGenre: boolean;
   strings: SummaryGenreStrings;
   bookProfile?: BookWorkProfile;
+  normativeProfile?: NormativeLegalProfile;
+  resolvedDeterminationsCount?: number;
   documentTitle: string;
   runningHeaderTitle: string;
   genreDisplayLabel: string;
@@ -1649,9 +1656,15 @@ export function buildEditorialSummaryViewModel(
   const analysis =
     genre === 'book_work' || scanMode === 'Scan de Livros / Obras'
       ? runBookQualityGate(baseAnalysis, { stripSection8ForDelivery: true }).analysis
-      : baseAnalysis;
+      : genre === 'normative_legal' || scanMode === 'Scan de Normativas Legais'
+        ? refineNormativeLegalAnalysis(baseAnalysis, { fileName: record.fileName })
+        : baseAnalysis;
   const bookEnrichment =
     genre === 'book_work' ? buildBookEditorialEnrichment(analysis, lang) : null;
+  const normativeEnrichment =
+    genre === 'normative_legal'
+      ? buildNormativeEditorialEnrichment(analysis, lang)
+      : null;
   const strings = getSummaryGenreStrings(lang, genre);
   const isNormativeGenre = genre === 'normative_legal';
 
@@ -1700,6 +1713,16 @@ export function buildEditorialSummaryViewModel(
       const val = cleanCompleteProse(row.value);
       if (!val || isBoilerplateOrEmpty(val)) continue;
       if (isRedundantAgainst(val, seenPanoramaValues, 0.85)) continue;
+      panoramaRows.push({ label: row.label, value: val });
+      seenPanoramaValues.push(val);
+    }
+  }
+
+  if (normativeEnrichment) {
+    for (const row of normativeEnrichment.leadingPanoramaRows) {
+      const val = cleanCompleteProse(row.value);
+      if (!val || isBoilerplateOrEmpty(val)) continue;
+      if (isRedundantAgainst(val, seenPanoramaValues, 0.88)) continue;
       panoramaRows.push({ label: row.label, value: val });
       seenPanoramaValues.push(val);
     }
@@ -2207,9 +2230,9 @@ export function buildEditorialSummaryViewModel(
       : '';
 
   // Section 8: Fidelity & Analytical Audit (genre-adapted labels, no duplicate lines)
-  // EXCLUSIVELY OMITTED from delivered Books/Works documents (internal IQCR stays in server logs/diagnostics only).
+  // EXCLUSIVELY OMITTED from delivered Books/Works and Normativas Legais documents (internal IQCR stays in server logs only).
   const auditItems: Array<{ label: string; text: string }> = [];
-  if (analysis.legalAudit && genre !== 'book_work') {
+  if (analysis.legalAudit && genre !== 'book_work' && genre !== 'normative_legal') {
     const rawAudit: Array<[string, string]> = [
       [strings.auditLabels[0], analysis.legalAudit.jointReadingNotes],
       [strings.auditLabels[1], analysis.legalAudit.preferencePossibilityProhibition],
@@ -2227,12 +2250,24 @@ export function buildEditorialSummaryViewModel(
     }
   }
 
+  const resolvedDeterminationsCount =
+    genre === 'normative_legal'
+      ? Math.max(
+          determinations.length,
+          normativeEnrichment?.resolvedDeterminationsCount ?? 0
+        )
+      : determinations.length;
+
   return {
     lang,
     genre,
     isNormativeGenre,
     strings,
     ...(bookEnrichment?.bookProfile ? { bookProfile: bookEnrichment.bookProfile } : {}),
+    ...(normativeEnrichment?.normativeProfile
+      ? { normativeProfile: normativeEnrichment.normativeProfile }
+      : {}),
+    resolvedDeterminationsCount,
     documentTitle,
     runningHeaderTitle,
     genreDisplayLabel,

@@ -201,6 +201,25 @@ function normalizeVisualHomoglyphsAndOcrNoise(raw: string): string {
       }
       return base;
     })
+    .replace(/\bsecretar[íi]a(s)?\b/gi, (match, plural?: string) => {
+      // Normalize Spanish-accented "Secretaría" -> Portuguese "Secretaria"
+      if (!/[íÍ]/.test(match)) return match;
+      const base = `secretaria${plural ? 's' : ''}`;
+      if (match === match.toUpperCase()) return base.toUpperCase();
+      if (match[0] === match[0].toUpperCase()) {
+        return base.charAt(0).toUpperCase() + base.slice(1);
+      }
+      return base;
+    })
+    .replace(/\bportar[íi]a(s)?\b/gi, (match, plural?: string) => {
+      if (!/[íÍ]/.test(match)) return match;
+      const base = `portaria${plural ? 's' : ''}`;
+      if (match === match.toUpperCase()) return base.toUpperCase();
+      if (match[0] === match[0].toUpperCase()) {
+        return base.charAt(0).toUpperCase() + base.slice(1);
+      }
+      return base;
+    })
     .replace(/\b([A-Za-zÀ-ÿ]{4,})\s+\1\b/gi, '$1');
 }
 
@@ -233,6 +252,38 @@ export function applyFinalBookBrandAndReviewPostProcessor(
       .trim();
   }
   return normalized.replace(/[ \t]{2,}/g, ' ').trim();
+}
+
+/**
+ * Final post-processor EXCLUSIVELY for Normativas Legais deliverables
+ * (PDF post-assembly streams, WhatsApp, Slides, Dashboard, Mind Map, Infographic, DOCX, PPTX, Markdown).
+ * Strips residual LaTeX (e.g. "$75/2026$" -> "75/2026"), blocks raw English JSON schema leaks,
+ * normalizes "Isc-fejex.com.br" -> "lsc-fejex.com.br", "FeJEx. Lex Scan" -> "FeJEx · Lex Scan",
+ * "Secretaría" -> "Secretaria", and removes Greek homoglyphs ("ΕΙΧΟ"), checkboxes ("☐"), and "FJx".
+ */
+export function applyFinalNormativePostProcessor(
+  raw: string,
+  options?: { preserveLineBreaks?: boolean }
+): string {
+  if (!raw) return raw;
+  let out = scrubLeakedJsonSchemaArtifacts(String(raw));
+  // Strip inline/display LaTeX delimiters around legal identifiers/numbers (e.g. "$75/2026$" -> "75/2026")
+  for (let pass = 0; pass < 3; pass++) {
+    out = out
+      .replace(/\$\$([^$\n]{1,140}?)\$\$/g, '$1')
+      .replace(/\\\$([^$\n]{1,140}?)\\\$/g, '$1')
+      .replace(
+        /(?<!\b(?:[Rr]|[Uu][Ss]|[Cc][Aa]|[Aa][Uu]|[Nn][Zz]))\$([^$\n]{1,140}?)\$/g,
+        '$1'
+      )
+      .replace(/\\(?:text|textrm|textbf|textit|mathrm)\s*\{([^{}]*)\}/g, '$1')
+      .replace(/(\d+)\s*\^\s*\{\s*\\?circ\s*\}/g, '$1º')
+      .replace(/(\d+)\s*\^\s*\{\s*([oaºª])\s*\}/gi, (_m, n: string, s: string) =>
+        s.toLowerCase() === 'a' || s === 'ª' ? `${n}ª` : `${n}º`
+      );
+  }
+  out = applyFinalBookBrandAndReviewPostProcessor(out, options);
+  return out;
 }
 
 /**

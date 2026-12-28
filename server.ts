@@ -52,6 +52,7 @@ import {
   sanitizeBookWorkProfile,
 } from './src/utils/bookWorkProfile.ts';
 import { runBookQualityGate } from './src/utils/bookValidationGate.ts';
+import { refineNormativeLegalAnalysis } from './src/utils/normativeLegalProfile.ts';
 import {
   getLocalizedScanMode,
   getPdfLocaleBundle,
@@ -250,21 +251,32 @@ Mapeie com naturalidade e rigor os componentes pertinentes ao gênero do documen
 
   const modeSpecificGuidance =
     scanMode === 'Scan de Normativas Legais'
-      ? `MODO ATIVO NA INTERFACE: SCAN DE NORMATIVAS LEGAIS (APLICANDO O MODELO 360° AO GÊNERO NORMATIVO / REGULAMENTAR)
-1. PRESERVAÇÃO RIGOROSA DO SENTIDO JURÍDICO:
-   - NUNCA transforme recomendações em obrigações, NUNCA transforme possibilidades/faculdades em determinações, NUNCA omita condições, exceções ou ressalvas e NUNCA invente prazos, sistemas ou competências ausentes no documento.
-   - Diferencie explicitamente: (a) o que está expresso na norma (com citação exata de artigo, parágrafo, inciso, alínea e página quando disponível); (b) interpretação técnica; e (c) recomendação administrativa/orientação prática.
+      ? `MODO ATIVO NA INTERFACE: SCAN DE NORMATIVAS LEGAIS (PADRÃO JURÍDICO-ADMINISTRATIVO DE EXCELÊNCIA — DIREITO PÚBLICO E GESTÃO EDUCACIONAL / SEDUC-SP)
+1. IDENTIDADE, HIERARQUIA E VIGÊNCIA (CONSOLIDAÇÃO OBRIGATÓRIA):
+   - Extraia e consolide com exatidão verificável no PDF: espécie normativa (Resolução, Portaria, Portaria Conjunta, Decreto, Lei, Instrução Normativa, Comunicado etc.), número e ano do ato (SEMPRE em texto limpo como "75/2026", JAMAIS com cifrões LaTeX como "$75/2026$"), data de assinatura, órgão emissor (escreva sempre "Secretaria" sem acento indevido — PROIBIDO "Secretaría"), veículo e data de publicação oficial (ex.: DOE-SP / DOU, quando constarem), normas revogadas, alteradas ou regulamentadas (ex.: Resolução SEDUC, Portaria Conjunta), início de vigência e produção de efeitos (eficácia).
+   - Registre esses elementos no objeto "identification", em "executiveSummary" ("effectiveDate" e "revokedOrAlteredNorms"), em "deadlinesAndSystems.effectiveStart" e em "relatedNormatives" (distinguindo expressamente o que consta no PDF do que exige conferência na fonte oficial).
+2. NÚCLEO JURÍDICO E EFEITOS PRÁTICOS (SEPARAÇÃO EXPLÍCITA EM 3 CAMADAS):
+   - NUNCA transforme recomendações em obrigações, NUNCA transforme faculdades/possibilidades em deveres, NUNCA omita condições, exceções ou ressalvas e NUNCA invente prazos, sistemas ou competências ausentes no documento.
+   - Separe explicitamente em toda a síntese, no Mapa de Determinações e nas Orientações Práticas:
+     (a) O QUE É EXPRESSO NO ATO: comando literal/dispositivo com citação exata de artigo, parágrafo, inciso, alínea, anexo e página ("provision" / "documentProvision");
+     (b) INTERPRETAÇÃO TÉCNICA E EFEITOS FUNCIONAIS: alcance administrativo, operacional e funcional para a rede, diretorias, unidades escolares ou servidores ("practicalImpact" / "technicalInterpretation");
+     (c) PROVIDÊNCIAS DE CONFORMIDADE: prazos expressos ou condicionados, registros/sistemas exigidos e conferência obrigatória na fonte oficial ("whatToDo" / "practicalGuidance" / "implementationChecklist").
    - A normativa original sempre prevalece sobre a síntese automatizada.
-2. CAMADAS ESTRUTURADAS (REDIGIDAS 100% NO IDIOMA DE SAÍDA ESCOLHIDO):
+3. RECONCILIAÇÃO DE ANEXOS, CONTADORES E WHATSAPP (PROIBIDO "Determinações: 0"):
+   - É TERMINANTEMENTE PROIBIDO deixar "determinationMap" vazio (gerando "Determinações: 0") sempre que o ato possuir artigos operativos, comandos de vigência, revogação, designação, delegação, cessação ou anexos normativos. Mapeie TODOS os artigos ativos e anexos do ato em "determinationMap".
+   - Quando o PDF contiver anexos (ex.: Anexo Único, Anexo I, relações nominais de servidores/cargos/unidades, tabelas de CPFs), contabilize e informe o quantitativo REAL de anexos, registros nominais e CPFs detectados (citando a referência exata no PDF), adicionando alerta expresso para conferência na fonte oficial e sinalizando eventual mascaramento de CPF ou ruído de OCR.
+   - Derive "whatsappMessage" do MESMO núcleo normativo reconciliado: inclua espécie/número/órgão, vigência, efeitos práticos, quantitativo exato de anexos/registros (PROIBIDO usar termos vagos como "dezenas", "vários" ou "inúmeros" quando houver contagem verificável), alerta de conferência na fonte oficial e assinatura exata "${APP_SIGNATURE}" (com "l" minúsculo; PROIBIDO "Isc-fejex.com.br" ou "FeJEx. Lex Scan").
+4. CAMADAS ESTRUTURADAS E HIGIENE FINAL (ZERO LATEX, ZERO JSON EM INGLÊS, AUDITORIA INTERNA):
    - "identification": nome/número oficial do ato, código "detectedLanguage" e resumo executivo qualificado (pirâmide invertida) com citações rastreáveis exatas.
-   - "executiveSummary": objeto da normativa, a quem se aplica, finalidade, o que efetivamente muda, principais determinações com artigos, decisões necessárias, vigência e normativas anteriores revogadas ou alteradas.
-   - "determinationMap": TODAS as determinações relevantes com classificação canônica ("Obrigatório" | "Facultativo" | "Permitido" | "Vedado ou Proibido" | "Condicional" | "Recomendado" | "Não especificado"), dispositivo exato, responsável, impacto prático, o que fazer na prática e condições/exceções.
+   - "executiveSummary": objeto da normativa, a quem se aplica, finalidade, o que efetivamente muda, principais determinações com artigos, decisões necessárias, vigência/eficácia e normativas anteriores revogadas, alteradas ou regulamentadas.
+   - "determinationMap": TODAS as determinações e artigos ativos com classificação canônica ("Obrigatório" | "Facultativo" | "Permitido" | "Vedado ou Proibido" | "Condicional" | "Recomendado" | "Não especificado"), dispositivo exato, responsável, interpretação técnica/efeitos funcionais ("practicalImpact"), providências de conformidade ("whatToDo") e condições/exceções.
    - "agentResponsibilities": apenas os agentes expressamente citados no documento e suas atribuições com fundamento legal exato.
-   - "practicalGuidance": mudanças de rotina separando expresso na norma, interpretação técnica e recomendação prática; ações/prazos; pontos de atenção e lacunas/omissões.
-   - "deadlinesAndSystems": vigência, prazos expressos (ou declaração no idioma de saída de que o prazo não consta no documento), prazos condicionados, sistemas/plataformas e registros exigidos.
-   - "criticalRisks" & "relatedNormatives": dispositivos sujeitos a erro de interpretação (preservando integralmente todas as condições e remissões de vedações) e normas relacionadas (separando o que está no PDF do que exige conferência externa).
-   - "implementationChecklist": providências práticas com temporalidade canônica ("Imediata" | "Antes do início do ano letivo" | "Durante a execução" | "Acompanhamento contínuo" | "Quando necessário"), prazo e evidência.
-   - "legalAudit": Auditoria Técnica e Jurídica 360° (leitura conjunta dos dispositivos; diferenciação entre preferência, possibilidade e vedação; finalidade de cada instrumento; controle de classificação e recomendações; e "fidelityValidationSummary" contendo validação final de fidelidade + Avaliação Final 0–100 nos 9 critérios oficiais).`
+   - "practicalGuidance": mudanças de rotina separando (a) expresso no ato, (b) interpretação técnica/efeitos funcionais e (c) providências de conformidade; ações/prazos; pontos de atenção, conferência oficial de anexos/CPFs e lacunas/omissões.
+   - "deadlinesAndSystems": vigência e eficácia, prazos expressos (ou declaração no idioma de saída de que o prazo não consta no documento), prazos condicionados, sistemas/plataformas e registros exigidos (incluindo anexos nominais quando houver).
+   - "criticalRisks" & "relatedNormatives": dispositivos sujeitos a erro de interpretação, ruído de OCR/mascaramento em anexos e normas relacionadas (separando o que está no PDF do que exige conferência externa).
+   - "implementationChecklist": providências de conformidade com temporalidade canônica ("Imediata" | "Antes do início do ano letivo" | "Durante a execução" | "Acompanhamento contínuo" | "Quando necessário"), prazo e evidência.
+   - "legalAudit": Auditoria interna silenciosa 360° (retida exclusivamente para diagnóstico interno no servidor; não incluída no PDF final entregue ao usuário).
+   - PROIBIDO LaTeX residual ("$75/2026$"), PROIBIDO "Secretaría", PROIBIDO "Isc-fejex.com.br", PROIBIDO "FeJEx. Lex Scan" e PROIBIDO vazamento de chaves JSON em inglês.`
       : scanMode === 'Scan de Artigos'
         ? `MODO ATIVO NA INTERFACE: SCAN DE ARTIGOS (APLICANDO O MODELO 360° A ARTIGOS CIENTÍFICOS, TESES, DISSERTAÇÕES, RELATÓRIOS E TEXTOS TÉCNICOS)
 1. RIGOR ANALÍTICO, METODOLÓGICO E FIDELIDADE AO TEXTO:
@@ -1907,6 +1919,7 @@ async function createServer() {
         const analyzeStartMs = Date.now();
         const localExtraction = await extractPdfTextLocally(normalizedPdfBuffer, {
           includeBookPreScan: scanMode === 'Scan de Livros / Obras',
+          includeNormativePreScan: scanMode === 'Scan de Normativas Legais',
           fileName: file.originalname,
         });
         let documentPart: DocumentContentPart;
@@ -2018,6 +2031,13 @@ async function createServer() {
 
         if (scanMode === 'Scan de Livros / Obras' && localExtraction.bookPreScan?.promptBrief) {
           promptLines.push(localExtraction.bookPreScan.promptBrief);
+        }
+
+        if (
+          scanMode === 'Scan de Normativas Legais' &&
+          localExtraction.normativePreScan?.promptBrief
+        ) {
+          promptLines.push(localExtraction.normativePreScan.promptBrief);
         }
 
         const booksDirectiveNote =
@@ -2686,6 +2706,25 @@ async function createServer() {
               iqcrDiagnostic: sanitizedAnalysis.legalAudit.fidelityValidationSummary,
             });
           }
+          delete sanitizedAnalysis.legalAudit;
+        } else if (scanMode === 'Scan de Normativas Legais') {
+          const auditedNormative = enforceHonestIqcrAudit(baseSanitized, {
+            wasTruncated: localExtraction.wasTruncated,
+            isProgressivePartial,
+          });
+          if (auditedNormative.legalAudit?.fidelityValidationSummary) {
+            console.log('[LexScan][NormativeLegal][InternalIQCR]', {
+              fileName: file.originalname,
+              modelUsed,
+              isProgressivePartial,
+              iqcrDiagnostic: auditedNormative.legalAudit.fidelityValidationSummary,
+            });
+          }
+          sanitizedAnalysis = refineNormativeLegalAnalysis(auditedNormative, {
+            normativePreScan: localExtraction.normativePreScan,
+            fileName: file.originalname,
+          });
+          // Internal Section 8 audit stays in server logs only and is omitted from the final delivered PDF/exports.
           delete sanitizedAnalysis.legalAudit;
         } else {
           sanitizedAnalysis = enforceHonestIqcrAudit(baseSanitized, {
