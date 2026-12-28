@@ -224,6 +224,907 @@ export function clampSentence(text: string, maxChars: number): string {
  *   when disabled.
  * - Strictly excludes the WhatsApp message.
  */
+/**
+ * Dedicated permanent 7-block editorial PDF builder for Books/Works (`book_work`),
+ * enforcing the <= 6-page editorial budget via progressive non-destructive layout
+ * compression (preserving ALL 7 canonical blocks, complete sentences, zero "...",
+ * zero Section 8, and clean FeJEx branding).
+ */
+function buildBookWorkSixPagePdfDocument(
+  record: SavedAnalysisRecord,
+  vm: ReturnType<typeof buildEditorialSummaryViewModel>,
+  options: DocumentExportOptions
+): jsPDF {
+  const { lang, strings } = vm;
+  const includeBrand = options.includeBrand;
+  const isPt = lang === 'pt-BR';
+  const isEs = lang === 'es';
+  const bp = vm.bookProfile;
+
+  const COLOR_NAVY: RgbColor = [20, 33, 61];
+  const COLOR_CORAL: RgbColor = [242, 92, 84];
+  const COLOR_CORAL_INK: RgbColor = [184, 50, 43];
+  const COLOR_INK: RgbColor = [20, 33, 61];
+  const COLOR_BODY: RgbColor = [45, 59, 89];
+  const COLOR_MUTED: RgbColor = [79, 93, 120];
+  const COLOR_SUBTLE: RgbColor = [98, 111, 136];
+  const COLOR_AMBER: RgbColor = [168, 86, 12];
+
+  const protectedPdfNames = Array.from(
+    new Set([
+      ...collectProtectedBookTokens({
+        ...record.analysis,
+        bookProfile: vm.bookProfile,
+      }),
+      ...(vm.agents ?? [])
+        .map((a) => sanitizePdfExportText(a.agent ?? '').trim())
+        .filter((n) => n.length >= 3),
+    ])
+  );
+
+  const blockTitles = {
+    b1: isPt
+      ? 'Identidade e Enquadramento'
+      : isEs
+        ? 'Identidad y Encuadre'
+        : 'Identity & Framing',
+    b2: isPt
+      ? 'Tese-Gancho e Síntese Executiva Causal'
+      : isEs
+        ? 'Tesis Central y Síntesis Ejecutiva Causal'
+        : 'Core Thesis & Causal Executive Synthesis',
+    b3: isPt
+      ? 'Arquitetura por Atos, Partes e Capítulos'
+      : isEs
+        ? 'Arquitectura por Actos, Partes y Capítulos'
+        : 'Architecture by Acts, Parts & Chapters',
+    b4: isPt
+      ? 'Elenco Essencial, Vozes e Conceitos-Chave'
+      : isEs
+        ? 'Elenco Esencial, Voces y Conceptos Clave'
+        : 'Essential Cast, Voices & Key Concepts',
+    b5: isPt
+      ? 'Estrutura, Métodos, Recursos e Marcos da Obra'
+      : isEs
+        ? 'Estructura, Métodos, Recursos y Hitos de la Obra'
+        : 'Structure, Methods, Resources & Milestones',
+    b6: isPt
+      ? 'Dilemas, Tensões, Tradições e Questões em Aberto'
+      : isEs
+        ? 'Dilemas, Tensiones, Tradiciones y Cuestiones Abiertas'
+        : 'Dilemmas, Tensions, Traditions & Open Questions',
+    b7: isPt
+      ? 'Roteiro de Estudo, Veredito e Apropriação Prática'
+      : isEs
+        ? 'Hoja de Ruta de Estudio, Veredicto y Apropiación Práctica'
+        : 'Study Roadmap, Verdict & Practical Appropriation',
+  };
+
+  interface DensityPreset {
+    marginX: number;
+    contTopY: number;
+    bottomMargin: number;
+    headingFs: number;
+    subFs: number;
+    bodyFs: number;
+    metaFs: number;
+    lhFactor: number;
+    secGap: number;
+    itemGap: number;
+    fieldGap: number;
+    maxParts: number;
+    maxActors: number;
+    maxDilemmas: number;
+    maxRelated: number;
+    maxChecklist: number;
+    maxSummaryParas: number;
+    includeSecondaryConditions: boolean;
+  }
+
+  const presets: DensityPreset[] = [
+    {
+      marginX: 15,
+      contTopY: 19,
+      bottomMargin: 18.5,
+      headingFs: 10.6,
+      subFs: 9.1,
+      bodyFs: 8.8,
+      metaFs: 8.1,
+      lhFactor: 0.445,
+      secGap: 3.2,
+      itemGap: 2.2,
+      fieldGap: 1.15,
+      maxParts: 7,
+      maxActors: 8,
+      maxDilemmas: 5,
+      maxRelated: 5,
+      maxChecklist: 5,
+      maxSummaryParas: 5,
+      includeSecondaryConditions: true,
+    },
+    {
+      marginX: 13.5,
+      contTopY: 17.5,
+      bottomMargin: 17,
+      headingFs: 10.0,
+      subFs: 8.6,
+      bodyFs: 8.2,
+      metaFs: 7.6,
+      lhFactor: 0.425,
+      secGap: 2.4,
+      itemGap: 1.6,
+      fieldGap: 0.85,
+      maxParts: 6,
+      maxActors: 7,
+      maxDilemmas: 4,
+      maxRelated: 4,
+      maxChecklist: 4,
+      maxSummaryParas: 4,
+      includeSecondaryConditions: true,
+    },
+    {
+      marginX: 12,
+      contTopY: 16.5,
+      bottomMargin: 16,
+      headingFs: 9.4,
+      subFs: 8.1,
+      bodyFs: 7.65,
+      metaFs: 7.2,
+      lhFactor: 0.41,
+      secGap: 1.8,
+      itemGap: 1.2,
+      fieldGap: 0.65,
+      maxParts: 5,
+      maxActors: 6,
+      maxDilemmas: 3,
+      maxRelated: 3,
+      maxChecklist: 3,
+      maxSummaryParas: 3,
+      includeSecondaryConditions: false,
+    },
+    {
+      marginX: 11,
+      contTopY: 15.5,
+      bottomMargin: 15.2,
+      headingFs: 8.9,
+      subFs: 7.7,
+      bodyFs: 7.15,
+      metaFs: 6.8,
+      lhFactor: 0.395,
+      secGap: 1.4,
+      itemGap: 0.9,
+      fieldGap: 0.5,
+      maxParts: 4,
+      maxActors: 5,
+      maxDilemmas: 3,
+      maxRelated: 2,
+      maxChecklist: 3,
+      maxSummaryParas: 2,
+      includeSecondaryConditions: false,
+    },
+  ];
+
+  const renderPass = (p: DensityPreset): jsPDF => {
+    const doc = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4',
+    });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const marginX = p.marginX;
+    const contentWidth = pageWidth - marginX * 2;
+    const bottomLimit = pageHeight - p.bottomMargin;
+    const lh = (fs: number) => Number((fs * p.lhFactor).toFixed(2));
+
+    const applyFont = (bold: boolean, fs: number, color: RgbColor) => {
+      doc.setFont('helvetica', bold ? 'bold' : 'normal');
+      doc.setFontSize(fs);
+      doc.setTextColor(color[0], color[1], color[2]);
+    };
+
+    const wrap = (text: string, maxW: number, fs: number, bold = false): string[] => {
+      const clean = sanitizePdfExportText(text);
+      if (!clean) return [];
+      const prepared = protectAtomicTokensForPdfWrap(clean, protectedPdfNames);
+      doc.setFont('helvetica', bold ? 'bold' : 'normal');
+      doc.setFontSize(fs);
+      return cleanWrappedPdfLines(
+        doc.splitTextToSize(prepared, Math.max(14, maxW)) as string[]
+      );
+    };
+
+    // Top editorial accent bar (Navy + Coral)
+    doc.setFillColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
+    doc.rect(0, 0, pageWidth, 2.2, 'F');
+    doc.setFillColor(COLOR_CORAL[0], COLOR_CORAL[1], COLOR_CORAL[2]);
+    doc.rect(marginX, 0, 38, 2.2, 'F');
+
+    applyFont(true, 8.1, COLOR_NAVY);
+    doc.text(
+      sanitizePdfExportText(
+        includeBrand
+          ? `${SUMMARY_BRAND_HEADER} · ${isPt ? 'Resumo Executivo Qualificado — Livros / Obras' : isEs ? 'Resumen Ejecutivo Calificado — Libros / Obras' : 'Qualified Executive Summary — Books / Works'}`
+          : isPt
+            ? 'Resumo Executivo Qualificado — Livros / Obras'
+            : isEs
+              ? 'Resumen Ejecutivo Calificado — Libros / Obras'
+              : 'Qualified Executive Summary — Books / Works'
+      ),
+      marginX,
+      10.8
+    );
+
+    applyFont(false, 7.4, COLOR_SUBTLE);
+    doc.text(
+      sanitizePdfExportText(
+        `${strings.headerSubtitle} ${formatDateTimeForLocale(record.analyzedAt, lang)}`
+      ),
+      pageWidth - marginX,
+      10.8,
+      { align: 'right' }
+    );
+
+    doc.setDrawColor(221, 211, 192);
+    doc.setLineWidth(0.28);
+    doc.line(marginX, 13.6, pageWidth - marginX, 13.6);
+
+    let y = 17.5;
+    let blockNum = 0;
+
+    const ensureSpace = (neededMm: number): boolean => {
+      if (y + neededMm > bottomLimit) {
+        doc.addPage();
+        y = p.contTopY;
+        return true;
+      }
+      return false;
+    };
+
+    const addSep = (indent = 0) => {
+      if (y <= p.contTopY + 1.5 || y + 3 > bottomLimit) return;
+      doc.setDrawColor(228, 220, 205);
+      doc.setLineWidth(0.2);
+      doc.line(marginX + indent, y, pageWidth - marginX, y);
+      y += p.itemGap;
+    };
+
+    const addBlockHeading = (title: string) => {
+      blockNum += 1;
+      const headingText = sanitizePdfExportText(`${blockNum}. ${title}`);
+      const hLh = lh(p.headingFs);
+      const lines = wrap(headingText, contentWidth, p.headingFs, true);
+      const topGap = blockNum === 1 ? 0 : p.secGap;
+      ensureSpace(topGap + 4.8 + lines.length * hLh + 10);
+      if (y > p.contTopY + 1 && blockNum > 1) y += topGap;
+
+      doc.setDrawColor(221, 211, 192);
+      doc.setLineWidth(0.32);
+      doc.line(marginX, y, pageWidth - marginX, y);
+      doc.setDrawColor(COLOR_CORAL[0], COLOR_CORAL[1], COLOR_CORAL[2]);
+      doc.setLineWidth(0.9);
+      doc.line(marginX, y, marginX + 18, y);
+      y += 4.6;
+
+      applyFont(true, p.headingFs, COLOR_NAVY);
+      for (const line of lines) {
+        doc.text(line, marginX, y);
+        y += hLh;
+      }
+      y += 1.4;
+    };
+
+    const addSubHeading = (title: string, indent = 0) => {
+      const clean = sanitizePdfExportText(title);
+      if (!clean) return;
+      const sLh = lh(p.subFs);
+      const lines = wrap(clean, contentWidth - indent, p.subFs, true);
+      ensureSpace(lines.length * sLh + 7.5);
+      if (y > p.contTopY + 1) y += 1.0;
+      applyFont(true, p.subFs, COLOR_INK);
+      for (const line of lines) {
+        doc.text(line, marginX + indent, y);
+        y += sLh;
+      }
+      y += 0.9;
+    };
+
+    const addText = (
+      text: string,
+      opts?: {
+        fs?: number;
+        bold?: boolean;
+        color?: RgbColor;
+        indent?: number;
+        spaceAfter?: number;
+      }
+    ) => {
+      const clean = sanitizePdfExportText(text);
+      if (!clean) return;
+      const fs = opts?.fs ?? p.bodyFs;
+      const bold = opts?.bold ?? false;
+      const color = opts?.color ?? COLOR_BODY;
+      const indent = opts?.indent ?? 0;
+      const spaceAfter = opts?.spaceAfter ?? p.fieldGap;
+      const lineH = lh(fs);
+      const lines = wrap(clean, contentWidth - indent, fs, bold);
+      applyFont(bold, fs, color);
+      for (const line of lines) {
+        if (ensureSpace(lineH)) applyFont(bold, fs, color);
+        doc.text(line, marginX + indent, y);
+        y += lineH;
+      }
+      y += spaceAfter;
+    };
+
+    const addField = (
+      label: string,
+      value: string,
+      opts?: {
+        indent?: number;
+        labelColor?: RgbColor;
+        valueColor?: RgbColor;
+        valueBold?: boolean;
+        spaceAfter?: number;
+      }
+    ) => {
+      const cleanL = sanitizePdfExportText(label).replace(/:\s*$/, '');
+      const cleanV = sanitizePdfExportText(value);
+      if (!cleanL || !cleanV) return;
+      const indent = opts?.indent ?? 2.5;
+      const fs = p.bodyFs;
+      const lineH = lh(fs);
+      const labelText = `${cleanL}: `;
+      const maxW = contentWidth - indent;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(fs);
+      const labelW = doc.getTextWidth(labelText);
+      const preparedV = protectAtomicTokensForPdfWrap(cleanV, protectedPdfNames);
+
+      if (labelW < maxW * 0.45) {
+        const firstLineMaxW = Math.max(20, maxW - labelW);
+        doc.setFont('helvetica', opts?.valueBold ? 'bold' : 'normal');
+        doc.setFontSize(fs);
+        const firstSplit = cleanWrappedPdfLines(
+          doc.splitTextToSize(preparedV, firstLineMaxW) as string[]
+        );
+        const firstLine = firstSplit[0] ?? '';
+        const rem = cleanV.slice(firstLine.length).trim();
+        const restLines = rem ? wrap(rem, maxW, fs, Boolean(opts?.valueBold)) : [];
+
+        ensureSpace(lineH * Math.min(2, 1 + restLines.length));
+        applyFont(true, fs, opts?.labelColor ?? COLOR_NAVY);
+        doc.text(labelText, marginX + indent, y);
+        applyFont(Boolean(opts?.valueBold), fs, opts?.valueColor ?? COLOR_BODY);
+        doc.text(firstLine, marginX + indent + labelW, y);
+        y += lineH;
+
+        for (const rl of restLines) {
+          if (ensureSpace(lineH)) {
+            applyFont(Boolean(opts?.valueBold), fs, opts?.valueColor ?? COLOR_BODY);
+          }
+          doc.text(rl, marginX + indent, y);
+          y += lineH;
+        }
+        y += opts?.spaceAfter ?? p.fieldGap;
+      } else {
+        addText(`${cleanL}: ${cleanV}`, {
+          fs,
+          indent,
+          color: opts?.valueColor ?? COLOR_BODY,
+          spaceAfter: opts?.spaceAfter ?? p.fieldGap,
+        });
+      }
+    };
+
+    const addBullet = (text: string, indent = 2.5, spaceAfter = p.fieldGap) => {
+      const clean = sanitizePdfExportText(text);
+      if (!clean) return;
+      const fs = p.bodyFs;
+      const lineH = lh(fs);
+      const hang = 3.2;
+      const lines = wrap(clean, contentWidth - indent - hang, fs, false);
+      if (lines.length === 0) return;
+      ensureSpace(lineH);
+      applyFont(true, fs, COLOR_CORAL_INK);
+      doc.text('•', marginX + indent, y);
+      applyFont(false, fs, COLOR_BODY);
+      lines.forEach((line, idx) => {
+        if (idx > 0 && ensureSpace(lineH)) applyFont(false, fs, COLOR_BODY);
+        doc.text(line, marginX + indent + hang, y);
+        y += lineH;
+      });
+      y += spaceAfter;
+    };
+
+    const addCompactTable = (headers: string[], rows: string[][], ratios: number[]) => {
+      if (rows.length === 0) return;
+      const colWidths = ratios.map((r) => (contentWidth * r) / 100);
+      const padX = 2.2;
+      const padY = 1.4;
+      const hFs = p.metaFs;
+      const bFs = Math.max(7.0, p.bodyFs - 0.35);
+      const hLh = lh(hFs);
+      const bLh = lh(bFs);
+
+      const drawHead = () => {
+        const hWrap = headers.map((h, i) => wrap(h, colWidths[i] - padX * 2, hFs, true));
+        const rowH = Math.max(1, ...hWrap.map((l) => l.length)) * hLh + padY * 2;
+        ensureSpace(rowH + 6);
+        doc.setFillColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
+        doc.rect(marginX, y, contentWidth, rowH, 'F');
+        let cx = marginX;
+        applyFont(true, hFs, [244, 237, 224]);
+        hWrap.forEach((lines, i) => {
+          let ty = y + padY + hLh * 0.72;
+          lines.forEach((ln) => {
+            doc.text(ln, cx + padX, ty);
+            ty += hLh;
+          });
+          cx += colWidths[i];
+        });
+        y += rowH;
+      };
+
+      drawHead();
+      rows.forEach((cells, rIdx) => {
+        const cWrap = cells.map((c, i) =>
+          wrap(c || '—', colWidths[i] - padX * 2, bFs, i === 0)
+        );
+        const rowH = Math.max(1, ...cWrap.map((l) => l.length)) * bLh + padY * 2;
+        if (ensureSpace(rowH + 1.5)) drawHead();
+        if (rIdx % 2 === 1) {
+          doc.setFillColor(250, 246, 238);
+          doc.rect(marginX, y, contentWidth, rowH, 'F');
+        }
+        doc.setDrawColor(221, 211, 192);
+        doc.setLineWidth(0.18);
+        doc.rect(marginX, y, contentWidth, rowH, 'S');
+        let cx = marginX;
+        cWrap.forEach((lines, i) => {
+          if (i > 0) {
+            doc.line(cx, y, cx, y + rowH);
+          }
+          applyFont(i === 0, bFs, i === 0 ? COLOR_INK : COLOR_BODY);
+          let ty = y + padY + bLh * 0.72;
+          lines.forEach((ln) => {
+            doc.text(ln, cx + padX, ty);
+            ty += bLh;
+          });
+          cx += colWidths[i];
+        });
+        y += rowH;
+      });
+      y += 2.0;
+    };
+
+    // =====================================================================
+    // BLOCO 1 — IDENTIDADE E ENQUADRAMENTO (Pág. 1 — topo)
+    // =====================================================================
+    addBlockHeading(blockTitles.b1);
+
+    const cardPadX = 4.0;
+    const cardPadY = 3.0;
+    const cardInnerW = contentWidth - cardPadX * 2;
+    const titleFs = p.headingFs + 0.3;
+    const titleLines = wrap(vm.documentTitle, cardInnerW, titleFs, true);
+    const idMetaParts = [
+      bp?.authorOrInstitution
+        ? `${isPt ? 'Autor / Instituição' : isEs ? 'Autor / Institución' : 'Author / Institution'}: ${bp.authorOrInstitution}`
+        : '',
+      `${isPt ? 'Gênero' : isEs ? 'Género' : 'Genre'}: ${bp?.literaryGenre || vm.genreDisplayLabel}`,
+      bp?.structuralMeta?.unifiedScopeLabel
+        ? `${isPt ? 'Estrutura real' : isEs ? 'Estructura real' : 'Mapped structure'}: ${bp.structuralMeta.unifiedScopeLabel}`
+        : '',
+      `${strings.fileFieldLabel}: ${record.fileName} (${formatFileSize(record.fileSize)})`,
+    ].filter(Boolean);
+    const metaLines = wrap(idMetaParts.join('  |  '), cardInnerW, p.metaFs, false);
+    const cardH =
+      cardPadY * 2 +
+      titleLines.length * lh(titleFs) +
+      1.2 +
+      metaLines.length * lh(p.metaFs);
+
+    ensureSpace(cardH + 3);
+    doc.setFillColor(244, 237, 224);
+    doc.setDrawColor(221, 211, 192);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(marginX, y, contentWidth, cardH, 1.8, 1.8, 'FD');
+    doc.setFillColor(COLOR_CORAL[0], COLOR_CORAL[1], COLOR_CORAL[2]);
+    doc.rect(marginX, y + 1.2, 1.1, cardH - 2.4, 'F');
+
+    let cy = y + cardPadY + lh(titleFs) * 0.72;
+    applyFont(true, titleFs, COLOR_INK);
+    titleLines.forEach((ln) => {
+      doc.text(ln, marginX + cardPadX, cy);
+      cy += lh(titleFs);
+    });
+    cy += 0.9;
+    applyFont(false, p.metaFs, COLOR_MUTED);
+    metaLines.forEach((ln) => {
+      doc.text(ln, marginX + cardPadX, cy);
+      cy += lh(p.metaFs);
+    });
+    y += cardH + 2.4;
+
+    if (bp?.truncationOrIncompletenessAlert) {
+      addField(
+        isPt
+          ? 'Nota objetiva de integridade do PDF'
+          : isEs
+            ? 'Nota objetiva de integridad del PDF'
+            : 'Objective PDF integrity note',
+        bp.truncationOrIncompletenessAlert,
+        { indent: 1.5, labelColor: COLOR_AMBER, valueColor: COLOR_INK }
+      );
+    }
+    if (bp?.paginationDivergenceNote) {
+      addField(
+        isPt
+          ? 'Nota de paginação (Obra vs. PDF)'
+          : isEs
+            ? 'Nota de paginación (Obra vs. PDF)'
+            : 'Pagination note (Edition vs. PDF)',
+        bp.paginationDivergenceNote,
+        { indent: 1.5, labelColor: COLOR_MUTED, valueColor: COLOR_BODY }
+      );
+    }
+
+    if (vm.verifiedMetrics.length > 0) {
+      addSubHeading(strings.verifiedMetricsHeading);
+      addCompactTable(
+        [strings.metricColLabel, strings.metricColValue, strings.metricColRef],
+        vm.verifiedMetrics.slice(0, 5).map((m) => [m.label, m.value, m.reference]),
+        [34, 28, 38]
+      );
+    }
+
+    // =====================================================================
+    // BLOCO 2 — TESE-GANCHO E SÍNTESE EXECUTIVA CAUSAL (Pág. 1–2)
+    // =====================================================================
+    addBlockHeading(blockTitles.b2);
+
+    if (vm.coreThesis) {
+      const tPadX = 3.8;
+      const tPadY = 2.5;
+      const tInnerW = contentWidth - tPadX * 2;
+      const tFs = p.bodyFs + 0.25;
+      const tLines = wrap(vm.coreThesis, tInnerW, tFs, true);
+      const tBoxH = tPadY * 2 + 3.6 + tLines.length * lh(tFs);
+
+      ensureSpace(tBoxH + 2.5);
+      doc.setFillColor(250, 246, 238);
+      doc.setDrawColor(230, 138, 132);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(marginX, y, contentWidth, tBoxH, 1.6, 1.6, 'FD');
+
+      let ty = y + tPadY + 2.0;
+      applyFont(true, Math.max(6.8, p.metaFs - 0.5), COLOR_CORAL_INK);
+      doc.text(sanitizePdfExportText(strings.coreThesisEyebrow), marginX + tPadX, ty);
+      ty += 3.6;
+      applyFont(true, tFs, COLOR_INK);
+      tLines.forEach((ln) => {
+        doc.text(ln, marginX + tPadX, ty);
+        ty += lh(tFs);
+      });
+      y += tBoxH + 2.4;
+    }
+
+    const summaryParas = (vm.qualifiedSummary || '')
+      .split(/\n\n+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, p.maxSummaryParas);
+    summaryParas.forEach((para) => {
+      if (para.startsWith('•') || para.startsWith('- ')) {
+        addBullet(para.replace(/^[•\-–—]\s*/, ''), 2.0, p.fieldGap);
+      } else {
+        addText(para, { spaceAfter: p.fieldGap + 0.5 });
+      }
+    });
+
+    if (
+      bp?.narrativeOrArgumentativeArc &&
+      !summaryParas.some((sp) =>
+        sp.toLowerCase().includes(bp.narrativeOrArgumentativeArc!.toLowerCase().slice(0, 40))
+      )
+    ) {
+      addField(
+        isPt
+          ? 'Arco causal contínuo'
+          : isEs
+            ? 'Arco causal continuo'
+            : 'Continuous causal arc',
+        bp.narrativeOrArgumentativeArc,
+        { indent: 1.5, labelColor: COLOR_NAVY, valueColor: COLOR_BODY }
+      );
+    }
+
+    // =====================================================================
+    // BLOCO 3 — ARQUITETURA POR ATOS, PARTES E CAPÍTULOS (Pág. 2–3)
+    // =====================================================================
+    if (vm.determinations.length > 0) {
+      addBlockHeading(blockTitles.b3);
+      vm.determinations.slice(0, p.maxParts).forEach((d, idx) => {
+        if (idx > 0) addSep(0);
+        ensureSpace(14);
+        const headerLine = `${String(idx + 1).padStart(2, '0')}  |  ${d.provision}${d.responsible ? `  |  ${d.responsible}` : ''}`;
+        addText(headerLine, {
+          fs: p.metaFs,
+          bold: true,
+          color: COLOR_NAVY,
+          spaceAfter: 0.7,
+        });
+        addField(strings.itemCoreLabel, d.determination, {
+          indent: 2.2,
+          labelColor: COLOR_INK,
+          valueColor: COLOR_INK,
+          valueBold: true,
+        });
+        if (d.tensionShift && strings.itemTensionLabel) {
+          addField(strings.itemTensionLabel, d.tensionShift, {
+            indent: 2.2,
+            labelColor: COLOR_CORAL_INK,
+            valueColor: COLOR_INK,
+          });
+        }
+        if (d.practicalImpact) {
+          addField(strings.itemImpactLabel, d.practicalImpact, {
+            indent: 2.2,
+            labelColor: COLOR_MUTED,
+            valueColor: COLOR_BODY,
+          });
+        }
+        if (d.whatToDo) {
+          addField(strings.itemApplicationLabel, d.whatToDo, {
+            indent: 2.2,
+            labelColor: COLOR_NAVY,
+            valueColor: COLOR_NAVY,
+          });
+        }
+        if (p.includeSecondaryConditions && d.conditionsOrExceptions) {
+          addField(strings.itemConditionsLabel, d.conditionsOrExceptions, {
+            indent: 2.2,
+            labelColor: COLOR_MUTED,
+            valueColor: COLOR_MUTED,
+          });
+        }
+      });
+    }
+
+    // =====================================================================
+    // BLOCO 4 — ELENCO ESSENCIAL, VOZES E CONCEITOS-CHAVE (Pág. 4)
+    // =====================================================================
+    if (vm.agents.length > 0) {
+      addBlockHeading(blockTitles.b4);
+      vm.agents.slice(0, p.maxActors).forEach((a, idx) => {
+        if (idx > 0) addSep(0);
+        ensureSpace(11);
+        addText(`${a.agent}  |  ${strings.referenceLabel}: ${a.legalBasis}`, {
+          fs: p.bodyFs,
+          bold: true,
+          color: COLOR_NAVY,
+          spaceAfter: 0.6,
+        });
+        addText(a.attributions, {
+          indent: 2.2,
+          spaceAfter: p.fieldGap + 0.2,
+        });
+      });
+    }
+
+    // =====================================================================
+    // BLOCO 5 — ESTRUTURA, MÉTODOS, RECURSOS E MARCOS DA OBRA (Pág. 5)
+    // =====================================================================
+    if (vm.deadlinesAndSystems) {
+      const ds = vm.deadlinesAndSystems;
+      addBlockHeading(blockTitles.b5);
+      if (ds.effectiveStart) {
+        addField(strings.sec5TimeframeLabel, ds.effectiveStart, {
+          indent: 0,
+          labelColor: COLOR_NAVY,
+          valueColor: COLOR_INK,
+          valueBold: true,
+        });
+      }
+      if (ds.systemsAndPlatforms.length > 0) {
+        addSubHeading(strings.sec5InstrumentsHeading);
+        ds.systemsAndPlatforms.slice(0, 4).forEach((s) => {
+          addBullet(`${s.name}: ${s.usage} (${s.legalBasis})`);
+        });
+      }
+      if (ds.expressDeadlines.length > 0) {
+        addSubHeading(strings.sec5DeadlinesHeading);
+        ds.expressDeadlines.slice(0, 4).forEach((d) => {
+          addBullet(`${d.item} — ${d.deadline} (${d.legalBasis})`);
+        });
+      }
+      if (ds.requiredRecords.length > 0) {
+        addSubHeading(strings.sec5EvidenceHeading);
+        ds.requiredRecords.slice(0, 4).forEach((r) => {
+          const owner = r.responsible ? ` — ${r.responsible}` : '';
+          addBullet(`${r.document}${owner} (${r.legalBasis})`);
+        });
+      }
+      if (ds.conditionalDeadlines.length > 0) {
+        addSubHeading(strings.sec5ConditionalHeading);
+        ds.conditionalDeadlines.slice(0, 3).forEach((d) => {
+          addBullet(`${d.item} — ${d.conditionOrRegulation} (${d.legalBasis})`);
+        });
+      }
+    }
+
+    // =====================================================================
+    // BLOCO 6 — DILEMAS, TENSÕES, TRADIÇÕES E QUESTÕES EM ABERTO (Pág. 5–6)
+    // =====================================================================
+    const hasB6 =
+      vm.criticalRisks.length > 0 ||
+      vm.relatedReferences.length > 0 ||
+      vm.attentionAndGaps.length > 0;
+    if (hasB6) {
+      addBlockHeading(blockTitles.b6);
+      if (vm.criticalRisks.length > 0) {
+        vm.criticalRisks.slice(0, p.maxDilemmas).forEach((risk, idx) => {
+          if (idx > 0) addSep(1.5);
+          ensureSpace(12);
+          addText(`${idx + 1}. ${strings.referenceLabel}: ${risk.provision}`, {
+            fs: p.metaFs,
+            bold: true,
+            color: COLOR_AMBER,
+            indent: 1.5,
+            spaceAfter: 0.6,
+          });
+          addField(strings.sec6RiskLabel, risk.riskIdentified, {
+            indent: 3.0,
+            labelColor: COLOR_INK,
+            valueColor: COLOR_BODY,
+          });
+          if (risk.safestInterpretation) {
+            addField(strings.sec6ReadingLabel, risk.safestInterpretation, {
+              indent: 3.0,
+              labelColor: COLOR_NAVY,
+              valueColor: COLOR_NAVY,
+            });
+          }
+          if (risk.recommendedAction) {
+            addField(strings.sec6MitigationLabel, risk.recommendedAction, {
+              indent: 3.0,
+              labelColor: COLOR_CORAL_INK,
+              valueColor: COLOR_INK,
+              valueBold: true,
+            });
+          }
+        });
+      }
+      if (vm.relatedReferences.length > 0) {
+        addSubHeading(strings.sec6RelatedSub);
+        vm.relatedReferences.slice(0, p.maxRelated).forEach((rel) => {
+          const badge = rel.requiresExternalVerification
+            ? isPt
+              ? 'Leitura / referência externa'
+              : strings.externalVerificationBadge
+            : isPt
+              ? 'Referência explícita na obra'
+              : strings.inDocumentBadge;
+          const detail = rel.whatIsInPdf ? `: ${rel.whatIsInPdf}` : '';
+          addBullet(
+            `${rel.normMentioned}${rel.relationship ? ` (${rel.relationship})` : ''} [${badge}]${detail}`
+          );
+        });
+      }
+      if (vm.attentionAndGaps.length > 0 && p.maxRelated >= 3) {
+        addSubHeading(strings.sec6GapsSub);
+        vm.attentionAndGaps.slice(0, 3).forEach((gap) => {
+          addBullet(`${gap.topic}: ${gap.detail} (${gap.documentReference})`);
+        });
+      }
+    }
+
+    // =====================================================================
+    // BLOCO 7 — ROTEIRO DE ESTUDO, VEREDITO E APROPRIAÇÃO PRÁTICA (Pág. 6)
+    // =====================================================================
+    addBlockHeading(blockTitles.b7);
+
+    if (vm.checklist.length > 0) {
+      vm.checklist.slice(0, p.maxChecklist).forEach((item, idx) => {
+        const meta = [item.responsible, item.legalBasis].filter(Boolean).join(' · ');
+        const line = `${idx + 1}. ${item.action}${item.complianceEvidence ? ` — ${item.complianceEvidence}` : ''}${meta ? ` (${meta})` : ''}`;
+        addBullet(line, 1.5, p.fieldGap);
+      });
+    } else if (vm.routineChanges.length > 0) {
+      vm.routineChanges.slice(0, p.maxChecklist).forEach((ch, idx) => {
+        addBullet(
+          `${idx + 1}. ${ch.practicalGuidance || ch.technicalInterpretation} (${ch.documentReference})`,
+          1.5,
+          p.fieldGap
+        );
+      });
+    }
+
+    const audienceRow = vm.panoramaRows.find((r) =>
+      /p[úu]blico|leitor|audience|p[úu]blico lector/i.test(r.label)
+    );
+    if (audienceRow?.value) {
+      addField(
+        isPt
+          ? 'Público leitor ideal'
+          : isEs
+            ? 'Público lector ideal'
+            : 'Ideal readership',
+        audienceRow.value,
+        { indent: 1.5, labelColor: COLOR_NAVY, valueColor: COLOR_BODY }
+      );
+    }
+
+    if (vm.applicationSynthesis) {
+      addField(
+        isPt
+          ? 'Veredito editorial e apropriação prática'
+          : isEs
+            ? 'Veredicto editorial y apropiación práctica'
+            : 'Editorial verdict & practical appropriation',
+        vm.applicationSynthesis,
+        { indent: 1.5, labelColor: COLOR_CORAL_INK, valueColor: COLOR_INK }
+      );
+    }
+
+    addText(strings.fidelityPrinciple, {
+      fs: p.metaFs,
+      bold: true,
+      color: COLOR_MUTED,
+      indent: 1.5,
+      spaceAfter: 1.0,
+    });
+
+    // Running header (pages 2+) & standardized brand footer (all pages)
+    const totalPages = doc.getNumberOfPages();
+    for (let page = 1; page <= totalPages; page++) {
+      doc.setPage(page);
+      if (page > 1) {
+        applyFont(true, 7.6, COLOR_NAVY);
+        doc.text(
+          sanitizePdfExportText(includeBrand ? SUMMARY_BRAND_HEADER : strings.summaryTitle),
+          marginX,
+          9.8
+        );
+        applyFont(false, 7.2, COLOR_SUBTLE);
+        doc.text(sanitizePdfExportText(vm.runningHeaderTitle), pageWidth - marginX, 9.8, {
+          align: 'right',
+        });
+        doc.setDrawColor(221, 211, 192);
+        doc.setLineWidth(0.24);
+        doc.line(marginX, 12.2, pageWidth - marginX, 12.2);
+      }
+      doc.setDrawColor(221, 211, 192);
+      doc.setLineWidth(0.24);
+      doc.line(marginX, pageHeight - 13.0, pageWidth - marginX, pageHeight - 13.0);
+      applyFont(false, 7.8, COLOR_SUBTLE);
+      if (includeBrand) {
+        doc.text(
+          sanitizePdfExportText(SUMMARY_BRAND_SIGNATURE),
+          marginX,
+          pageHeight - 8.2
+        );
+      }
+      doc.text(
+        sanitizePdfExportText(strings.pageOf(page, totalPages)),
+        pageWidth - marginX,
+        pageHeight - 8.2,
+        { align: 'right' }
+      );
+    }
+
+    return doc;
+  };
+
+  // Enforce permanent <= 6-page editorial budget automatically
+  let finalDoc = renderPass(presets[0]);
+  for (let i = 1; i < presets.length && finalDoc.getNumberOfPages() > 6; i++) {
+    finalDoc = renderPass(presets[i]);
+  }
+  return finalDoc;
+}
+
 export function buildAnalysisPdfDocument(
   record: SavedAnalysisRecord,
   _logoDataUrl: string | null = null,
@@ -231,6 +1132,11 @@ export function buildAnalysisPdfDocument(
 ): jsPDF {
   const scanMode = resolveScanMode(record);
   const vm = buildEditorialSummaryViewModel(record, scanMode);
+
+  if (vm.genre === 'book_work') {
+    return buildBookWorkSixPagePdfDocument(record, vm, options);
+  }
+
   const { lang, strings, isNormativeGenre } = vm;
   const includeBrand = options.includeBrand;
 
@@ -315,20 +1221,7 @@ export function buildAnalysisPdfDocument(
     doc.setTextColor(color[0], color[1], color[2]);
   };
 
-  const protectedPdfNames: string[] =
-    vm.genre === 'book_work'
-      ? Array.from(
-          new Set([
-            ...collectProtectedBookTokens({
-              ...record.analysis,
-              bookProfile: vm.bookProfile,
-            }),
-            ...(vm.agents ?? [])
-              .map((a) => sanitizePdfExportText(a.agent ?? '').trim())
-              .filter((n) => n.length >= 3),
-          ])
-        )
-      : [];
+  const protectedPdfNames: string[] = [];
 
   const measureWrappedLines = (
     text: string,
@@ -866,47 +1759,7 @@ export function buildAnalysisPdfDocument(
 
   y += boxHeight + 6.5;
 
-  // Explicit completeness/truncation callout exclusively for Books/Works when the PDF appears truncated
-  if (
-    vm.genre === 'book_work' &&
-    vm.bookProfile?.truncationOrIncompletenessAlert
-  ) {
-    const alertEyebrow =
-      lang === 'en'
-        ? 'SOURCE INTEGRITY / TRUNCATION ALERT'
-        : lang === 'es'
-          ? 'ALERTA DE INTEGRIDAD / TRUNCAMIENTO DEL ARCHIVO'
-          : 'ALERTA DE INTEGRIDADE / TRUNCAMENTO DO ARQUIVO';
-    const alertPadX = 4.4;
-    const alertPadY = 3.0;
-    const alertInnerW = contentWidth - alertPadX * 2;
-    const alertLines = measureWrappedLines(
-      vm.bookProfile.truncationOrIncompletenessAlert,
-      alertInnerW,
-      8.5,
-      false
-    );
-    const alertLh = lineHeightFor(8.5);
-    const alertBoxH = alertPadY * 2 + 4.0 + alertLines.length * alertLh;
-
-    ensureSpace(alertBoxH + 3.5);
-    doc.setFillColor(254, 247, 232);
-    doc.setDrawColor(217, 155, 56);
-    doc.setLineWidth(0.32);
-    doc.roundedRect(marginX, y, contentWidth, alertBoxH, 1.8, 1.8, 'FD');
-
-    let alertY = y + alertPadY + 2.1;
-    applyFontStyle('helvetica', true, 7.4, COLOR_AMBER);
-    doc.text(sanitizePdfExportText(alertEyebrow), marginX + alertPadX, alertY);
-    alertY += 4.0;
-
-    applyFontStyle('helvetica', false, 8.5, COLOR_INK);
-    for (const line of alertLines) {
-      doc.text(line, marginX + alertPadX, alertY);
-      alertY += alertLh;
-    }
-    y += alertBoxH + 4.2;
-  }
+  // Books/Works completeness/truncation callout is rendered inside buildBookWorkSixPagePdfDocument.
 
   // =========================================================================
   // SECTION 1: Resumo Executivo Qualificado (Tese + Síntese + Dados Verificados)

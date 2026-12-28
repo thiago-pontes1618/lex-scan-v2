@@ -41,6 +41,7 @@ import {
   type ScanMode,
 } from './src/types/normative.ts';
 import {
+  containsRawJsonOrEnglishSchemaLeak,
   enforceHonestIqcrAudit,
   normalizeChecklistTemporality,
   normalizeLegalClassification,
@@ -240,9 +241,10 @@ Mapeie com naturalidade e rigor os componentes pertinentes ao gênero do documen
 - REGRA DE HONESTIDADE IQCR (PROIBIÇÃO DE AUTOAVALIAÇÃO INFLADA 100/100): É TERMINANTEMENTE PROIBIDO atribuir nota "100/100" sempre que houver (a) truncamento ou leitura parcial do documento, (b) qualquer citação ambígua ou localização não verificável com segurança, (c) divergência entre a paginação impressa/editorial da obra e a paginação do arquivo PDF, ou (d) lacunas/trechos ilegíveis/anexos externos ausentes. Nesses casos, deduza pontos de forma realista em Rastreabilidade e/ou Completude (ex.: 86/100 a 95/100) e declare objetivamente o motivo da dedução.
 - Apresente a pontuação total ("X/100" em texto puro), o detalhamento objetivo dos 9 critérios (traduzidos para o idioma de saída), uma justificativa concisa e eventual declaração de limitações/omissões da fonte (ex.: trechos ilegíveis, anexos externos, divergência de paginação ou ausência de prazos).
 
-11. REGRA FINAL DE ACEITAÇÃO E HIGIENE EDITORIAL (PROIBIÇÃO ABSOLUTA DE LATEX):
-- SEMPRE analise integralmente qualquer arquivo PDF válido e legível enviado pelo usuário, de acordo com o modo de leitura selecionado (${scanMode}). NUNCA recuse nem bloqueie o documento alegando falta de caráter normativo, jurídico ou administrativo. Defina sempre "isNormative": true.
+11. REGRA FINAL DE ACEITAÇÃO E HIGIENE EDITORIAL (PROIBIÇÃO ABSOLUTA DE LATEX E VAZAMENTO JSON):
+- SEMPRE analise integralmente qualquer arquivo PDF válido e legível enviado pelo usuário, de acordo com o modo de leitura selecionado (${scanMode}). NUNCA recuse nem bloqueie o documento alegando falta de caráter normativo, jurídico ou administrativo. ${scanMode === 'Scan de Livros / Obras' ? 'Para "Scan de Livros / Obras", defina SEMPRE "isNormative": false e JAMAIS preencha campos normativos/escolares (normObject, revokedOrAlteredNorms, schoolDecisionsNeeded, vigência legal).' : 'Defina sempre "isNormative": true.'}
 - NUNCA utilize notação LaTeX, cifrões matemáticos, barras invertidas ou chavetas (proibido $...$, $$...$$, $1^{\\circ}$, $2^{a}$, $3^{a}$, \\text{}, \\frac{}{}, ^{...}, _{...}, ^, _, {, }, \\, \\circ, \\S ou markdown bruto com ** ou ###).
+- JAMAIS inclua JSON bruto, nomes de propriedades em inglês ("isNormative", "qualifiedSummary", "mainCharactersOrActors", "whatEffectivelyChanges", "whatsappMessage", "detectedLanguage", "scanMode") dentro do texto de qualquer campo.
 - Escreva TODOS os ordinais, frações, citações e textos em texto limpo e legível (ex.: 1º, 2º, 3º, 2ª, 3ª, § 1º, § 2º, art. 3º, a/b) — sem espaços antes de vírgulas ou parênteses e sem quebras de linha dentro de parênteses.
 - CONFERÊNCIA OBRIGATÓRIA DE PARÁGRAFOS (§): nunca confunda o símbolo "§" com o dígito "3" (nunca escreva "§ 34º" quando o texto diz "art. 5º, § 4º").`;
 
@@ -287,66 +289,39 @@ Mapeie com naturalidade e rigor os componentes pertinentes ao gênero do documen
    - "relatedNormatives": principais obras, marcos teóricos, leis ou estudos referenciados no PDF.
    - "implementationChecklist": passos práticos ou roteiro de aplicação/estudo/pesquisa derivado do documento.
    - "legalAudit": Auditoria Técnica 360° de coerência e fidelidade (leitura integrada entre problema, método e resultados; distinção entre evidência empírica, hipótese e recomendação; finalidade dos instrumentos metodológicos; controle contra generalizações indevidas; e "fidelityValidationSummary" contendo validação final de fidelidade + Avaliação Final 0–100 nos 9 critérios oficiais).`
-        : `MODO ATIVO NA INTERFACE: SCAN DE LIVROS / OBRAS (NÍVEL BANCA EDITORIAL / CRÍTICA LITERÁRIA E DE NÃO FICÇÃO — ZERO JARGÃO DE NORMA LEGAL)
-Atue como editor-chefe literário e crítico de não ficção/ficção especulativa. Sua síntese será avaliada por especialistas humanos que exigem precisão textual, causalidade narrativa/conceitual e rigor bibliográfico.
+        : `MODO ATIVO NA INTERFACE: SCAN DE LIVROS / OBRAS (ARQUITETURA EDITORIAL PERMANENTE EM ATÉ 6 PÁGINAS — LÍNGUA PORTUGUESA CULTA, ZERO JARGÃO NORMATIVO)
+Atue como editor-chefe de Língua Portuguesa e crítico literário/técnico. Redija em português do Brasil culto, claro, elegante e preciso (ou 100% no idioma de saída escolhido) — sem clichês, sem tom de "sinopse de orelha", sem jargão jurídico/escolar e diferenciando explicitamente: (i) o que consta na obra, (ii) leitura analítica e (iii) lacuna/truncamento da fonte.
+- REGRA DE SCHEMA: defina OBRIGATORIAMENTE "isNormative": false. É PROIBIDO emitir campos normativos/escolares (normObject, revokedOrAlteredNorms, schoolDecisionsNeeded, vigência legal) ou vazar chaves JSON em inglês em qualquer texto.
 
-1. EXTRAÇÃO ESTRUTURAL PRÉVIA (FONTE ÚNICA ANTES DE REDIGIR):
-   - Antes de escrever uma única frase do resumo, consolide a partir do texto integral do PDF e do "RAIO-X ESTRUTURAL PRÉVIO":
-     * "workTitle": título completo da obra;
-     * "authorOrInstitution": autor(es) ou instituição responsável (APENAS quando constar no PDF; deixe "" se ausente);
-     * "literaryGenre": gênero principal real (ex.: "Ficção especulativa", "Romance literário", "Ensaio filosófico", "Não ficção científica", "Livro técnico");
-     * "subgenre": subgênero específico (ex.: "Thriller científico / ficção perceptual", "Ensaio sociopolítico", "Biografia intelectual");
-     * Partes e capítulos REAIS detectados (jamais declare uma contagem de partes ou capítulos menor do que as partes/capítulos citados no corpo);
-     * Intervalo real de páginas do PDF vs. numeração interna da obra ("paginationDivergenceNote": se divergirem ou se a edição não tiver numeração impressa, declare EXPLICITAMENTE essa divergência sem estimar);
-     * "truncationOrIncompletenessAlert": ALERTA OBRIGATÓRIO se o arquivo PDF estiver truncado, cortado no meio de frase/capítulo ou incompleto no final (ou se houve recorte intermediário na extração). Jamais invente desfecho ausente; se o arquivo estiver íntegro do início ao fim, deixe "".
+ESTRUTURA CANÔNICA OBRIGATÓRIA DOS 7 BLOCOS (ORÇAMENTO EDITORIAL DE ATÉ 6 PÁGINAS):
+1. IDENTIDADE E ENQUADRAMENTO ("bookProfile" + "documentTheme.verifiedMetrics"):
+   - Consolide "workTitle", "authorOrInstitution" (apenas se constar), GÊNERO ÚNICO em "literaryGenre" (PROIBIDO duplicar ou concatenar rótulos), partes/capítulos reais reconciliados do Índice Canônico, "paginationDivergenceNote" e "truncationOrIncompletenessAlert" (apenas nota objetiva do ponto de corte se o PDF encerrar antes do fim real, sem rebaixar toda a síntese).
+   - Preencha "documentTheme.verifiedMetrics" com 3 a 5 marcos, datas ou dados reais verificados na obra (com capítulo/parte e página).
 
-2. TESE E SÍNTESE EXECUTIVA DE ALTO NÍVEL (PROIBIDA "SINOPSE DE ORELHA" RASA):
-   - "centralPremiseOrThesis" (e "documentTheme.coreThesis"): abra com a tese ou premissa central em EXATAMENTE 1 a 2 frases precisas, incisivas e analíticas (proibido abrir com clichês como "Este livro conta a história de..." ou "A obra aborda...").
-   - "identification.qualifiedSummary" e "narrativeOrArgumentativeArc": elabore um panorama executivo denso que responda explicitamente: (1) qual é o problema central da obra, (2) qual o mecanismo ou conflito motor que move a narrativa/argumentação, (3) quais são as viradas decisivas que redefinem o sentido do texto e (4) qual é o sentido analítico do desfecho (ou exatamente em que ponto o exemplar termina, se estiver truncado/incompleto).
+2. TESE-GANCHO E SÍNTESE EXECUTIVA CAUSAL ("centralPremiseOrThesis" + "qualifiedSummary" + "narrativeOrArgumentativeArc"):
+   - "centralPremiseOrThesis" e "documentTheme.coreThesis": tese central em 1 a 2 frases precisas.
+   - "identification.qualifiedSummary" e "narrativeOrArgumentativeArc": síntese causal contínua amarrando situação inicial -> estopim -> escalada/investigação/conflito -> virada decisiva -> desfecho ou estado final, permitindo compreensão autônoma da obra inteira sem redundância.
 
-3. ARCOS, PARTES E CAPÍTULOS COM CAUSALIDADE EM 4 DIMENSÕES ("partsAndChapters" e "determinationMap"):
-   - PROIBIDO redigir resumos telegráficos ou genéricos. Cada bloco de "partsAndChapters" deve responder explicitamente às 4 dimensões causais:
-     * (a) "synthesis": o que acontece de central nesta parte/capítulo e qual marco/argumento se estabelece;
-     * (b) "tensionOrHypothesisShift": qual tensão dramática, conflito ou hipótese conceitual muda de patamar neste bloco;
-     * (c) "relationalShift": como os personagens, vozes, grupos ou forças em jogo se reconfiguram a partir disso;
-     * (d) "nextArcConsequence": qual consequência concreta empurra o arco ou capítulo seguinte (ou o encerramento);
-     * "pageIndication": citação verificável de Parte/Capítulo e página (diferenciando edição vs. PDF quando divergirem, ou declarando limitação explícita se não verificável).
+3. ARQUITETURA POR ATOS, PARTES E CAPÍTULOS ("partsAndChapters" + "determinationMap"):
+   - Proibido verbete telegráfico. Cada parte/bloco responde com fluidez às 4 dimensões causais: (a) o que ocorre ("synthesis"), (b) qual tensão/hipótese muda de patamar ("tensionOrHypothesisShift"), (c) como personagens/forças se reconfiguram ("relationalShift") e (d) qual consequência empurra o arco seguinte ("nextArcConsequence"), com "pageIndication" verificável.
 
-4. PERSONAGENS, VOZES E ATORES SEM DUPLICIDADE ("mainCharactersOrActors"):
-   - Consolide CADA personagem, voz narrativa ou ator sob UM ÚNICO nome canônico limpo (ex.: ficha única para "Heitor Valença", "Amara Okafor", "Ilse Brandt" — PROIBIDO repetir o mesmo nome com variações como "Heitor Valença — Engenheiro", "Dr. Heitor Valença" ou duplicar entre "mainCharactersOrActors" e "agentResponsibilities").
-   - Para cada entidade canônica, preencha obrigatoriamente:
-     * "name": nome canônico limpo (sem cargos após travessão, sem parênteses, sem pipes);
-     * "roleInWork": função narrativa/conceitual e papel estrutural na obra;
-     * "internalConflict": conflito interno, dilema pessoal ou contradição que move o personagem/voz;
-     * "evolution": arco de transformação ou deslocamento da abertura ao desfecho;
-     * "reference": todas as referências verificáveis de Parte/Capítulo e página onde atua de forma decisiva.
+4. ELENCO ESSENCIAL, VOZES E CONCEITOS-CHAVE ("mainCharactersOrActors" + "agentResponsibilities"):
+   - Deduplicação estrita por nome canônico: cada personagem/ator/conceito aparece UMA ÚNICA VEZ em ficha consolidada (sem cargos após travessão, sem parênteses, sem duplicatas entre "mainCharactersOrActors" e "agentResponsibilities").
+   - Para cada ficha: "roleInWork" (função na obra), "internalConflict" (conflito/tensão interna), "evolution" (arco de transformação) e "reference" (localização verificável).
 
-5. SEÇÃO DE ESTRUTURA, MÉTODOS E RECURSOS PREENCHIDA ("structureMethodsAndResources" + "deadlinesAndSystems"):
-   - PROIBIDO preencher com linhas genéricas, óbvias ou vazias (PROIBIDO escrever "Publicação da obra literária", "Lançamento do livro", "Estrutura em capítulos", "Não se aplica" ou frases de preenchimento).
-   - Preencha OBRIGATORIAMENTE "bookProfile.structureMethodsAndResources" com conteúdo real extraído do texto:
-     * "temporalArchitecture": arquitetura temporal e ritmo da obra (ex.: linearidade, saltos cronológicos, estrutura em atos, prólogo/epílogo);
-     * "narrativeOrConceptualDevices": dispositivos narrativos ou conceituais reais usados pelo autor (ex.: alternância de foco narrativo, documentos/laudos intercalados, escalada epistêmica, metáfora estruturante, revisão teórica), cada um com "name", "usage" e "reference";
-     * "temporalMilestones": marcos temporais internos, fases da trama ou cronologia argumentativa verificável no texto (com "item", "milestone", "reference");
-     * "keyArtifacts": artefatos-chave, objetos simbólicos, protocolos, documentos internos ou evidências estruturantes da obra (com "artifact", "roleOrOwner", "reference");
-     * "textualLimitationsOrAmbiguities": limitações, elipses deliberadas, lacunas de informação, ambiguidades interpretativas ou cortes reais do texto/arquivo (com "item", "detail", "reference").
+5. ESTRUTURA, MÉTODOS, RECURSOS E MARCOS DA OBRA ("structureMethodsAndResources" + "deadlinesAndSystems"):
+   - PROIBIDA linha única genérica (ex.: "Publicação da obra literária").
+   - Preencha: "temporalArchitecture" (arquitetura temporal e ritmo), "narrativeOrConceptualDevices" (dispositivos literários/conceituais), "temporalMilestones" (marcos internos), "keyArtifacts" (artefatos-chave/registros internos) e "textualLimitationsOrAmbiguities" (limites/ambiguidades reais do texto).
 
-6. DILEMAS, TENSÕES E HIGIENE TIPOGRÁFICA TOTAL ("centralDilemmas" e "criticalRisks"):
-   - Explicite os paradoxos centrais, impasses éticos/epistêmicos e questões deixadas em aberto com honestidade intelectual, preenchendo "dilemma", "tensionOrConflict", "openQuestionOrReadingKey" (chave crítica de leitura ou pergunta que a obra deixa propositalmente em aberto) e "reference".
-   - PROIBIDO jargão administrativo/normativo ("vigência", "obrigações", "dispositivos", "revogação", "compliance"), caixas vazias ("☐", "[ ]"), pipes soltos ("Thessa|"), ruído OCR (" . 193", "ΕΙΧΟ", "FJx", "Isc-fejex.com.br") e cortes com reticências ("...").
-   - Preserve nomes próprios e siglas sempre íntegros (sem espaços estranhos nem quebras de linha no meio de nomes ou siglas).
+6. DILEMAS, TENSÕES, TRADIÇÕES E QUESTÕES EM ABERTO ("centralDilemmas" + "criticalRisks" + "relatedNormatives"):
+   - Paradoxos centrais, conflitos éticos/filosóficos/técnicos ("dilemma", "tensionOrConflict", "openQuestionOrReadingKey", "reference") e obras/correntes citadas ou em diálogo em "relatedNormatives" (separando referência explícita de leitura implícita).
 
-7. ALINHAMENTO DAS DEMAIS CAMADAS ESTRUTURADAS (100% NO IDIOMA DE SAÍDA):
-   - "identification": título da obra (com autor/edição se constarem), "detectedLanguage" e síntese executiva qualificada completa (problema central, mecanismo/conflito motor, viradas decisivas e sentido do desfecho, sem "sinopse de orelha" nem reticências "...").
-   - "documentTheme": "documentNature" = gênero/subgênero real; "contentArchetype" = "Narrativo / Argumentativo" ou "Filosófico / Literário"; "coreThesis" = premissa/tese em 1–2 frases precisas.
-   - "executiveSummary": preencha com profundidade analítica (obra/autor/gênero; universo temático/leitor; premissa e conflito motor; viradas e evolução; arquitetura das partes; sentidos/desdobramentos; edição/contexto/paginação; diálogos com outras obras/tradições — deixe "" em campos não aplicáveis, nunca "vigência").
-   - "determinationMap": reflita os arcos/partes/capítulos com as mesmas 4 dimensões causais e referências verificáveis (em "classification", use "Não especificado").
-   - "agentResponsibilities": APENAS vozes coletivas, instituições, conceitos-chave ou escolas de pensamento que NÃO estejam em "bookProfile.mainCharactersOrActors" (zero duplicação de personagens!).
-   - "practicalGuidance": leitura analítica por eixo (evidência na obra em "documentProvision", leitura crítica em "technicalInterpretation", desdobramento interpretativo em "practicalGuidance").
-   - "deadlinesAndSystems": espelhe os marcos temporais, dispositivos narrativos/conceituais, artefatos-chave e limitações reais de "structureMethodsAndResources" (PROIBIDO "Publicação da obra literária" ou linhas vazias).
-   - "criticalRisks": paradoxos, tensões e cuidados interpretativos coerentes com "centralDilemmas".
-   - "relatedNormatives": autores, obras, tradições ou correntes filosóficas/científicas citadas no PDF.
-   - "implementationChecklist": roteiro objetivo de estudo crítico, debate editorial ou releitura analítica.
-   - "legalAudit": uso estritamente interno de telemetria no servidor (não entregue ao usuário no PDF de Livros/Obras).`;
+7. ROTEIRO DE ESTUDO, VEREDITO E DERIVAÇÃO MULTIFORMATO ("implementationChecklist" + "applicationSynthesis" + "mindMap" + "priorities" + "whatsappMessage"):
+   - Orientações objetivas de leitura, debate ou apropriação prática, público leitor ideal e fidelidade integral à obra original.
+   - "mindMap.branches": 4 a 5 ramos substantivos onde CADA item segue "<O que ocorre> — <Tensão/efeito ou causa -> efeito> (<Referência verificável>)" em frase completa (nunca índice seco).
+   - "priorities": 4 a 5 núcleos prioritários completos (evento + tensão/efeito + referência) para Dashboard e Infográfico.
+   - "whatsappMessage": derivado EXCLUSIVAMENTE dos Blocos 1, 2, 3 (comprimido) e 6 (1 linha), sem jargão de sistema.
+   - "legalAudit": uso estritamente interno em log do servidor (NUNCA entregue ao usuário no PDF).`;
 
   const sharedTail = `
 
@@ -1575,31 +1550,177 @@ function ensureWhatsAppCompleteness(
 }
 
 /**
- * Safely extracts JSON even if wrapped in markdown code fences or trailing prose,
- * and falls back gracefully to a structured representation if plain text/markdown
- * is returned — preventing JSON.parse crashes on the UI.
+ * Cleans JSON syntax noise (ASCII control chars inside strings, trailing commas)
+ * and attempts safe JSON.parse, unwrapping double-encoded JSON strings if needed.
+ */
+function tryParseCleanJsonObject(candidate: string): Record<string, unknown> | null {
+  const cleaned = candidate
+    .replace(/^\uFEFF/, '')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+    .replace(/,\s*([}\]])/g, '$1')
+    .trim();
+  if (!cleaned) return null;
+  try {
+    let decoded: unknown = JSON.parse(cleaned);
+    if (typeof decoded === 'string' && decoded.trim().startsWith('{')) {
+      decoded = JSON.parse(decoded.trim());
+    }
+    if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) {
+      return decoded as Record<string, unknown>;
+    }
+  } catch {
+    // Fall through
+  }
+  return null;
+}
+
+/**
+ * Repairs a truncated JSON object (e.g. cut off near maxOutputTokens) by tracking
+ * string/escape state and bracket nesting, closing open strings, trimming dangling
+ * partial key/value pairs, and balancing open arrays/objects so valid structured
+ * fields are recovered instead of ever leaking raw JSON into prose.
+ */
+function tryRepairTruncatedJsonObject(raw: string): Record<string, unknown> | null {
+  const startIdx = raw.indexOf('{');
+  if (startIdx === -1) return null;
+
+  const src = raw
+    .slice(startIdx)
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+    .trim();
+  if (src.length < 12) return null;
+
+  let inString = false;
+  let escaped = false;
+  const stack: string[] = [];
+  let out = '';
+
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+      } else if (ch === '\\') {
+        out += ch;
+        escaped = true;
+      } else if (ch === '"') {
+        out += ch;
+        inString = false;
+      } else if (ch === '\n' || ch === '\r') {
+        out += '\\n';
+      } else {
+        out += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+    } else if (ch === '{' || ch === '[') {
+      stack.push(ch);
+      out += ch;
+    } else if (ch === '}' || ch === ']') {
+      const expected = ch === '}' ? '{' : '[';
+      if (stack.length > 0 && stack[stack.length - 1] === expected) {
+        stack.pop();
+        out += ch;
+      }
+      if (stack.length === 0) break;
+    } else {
+      out += ch;
+    }
+  }
+
+  // Close an unterminated string literal cleanly
+  if (inString) {
+    if (escaped) out = out.slice(0, -1);
+    out += '"';
+  }
+
+  // Strip dangling trailing colon, incomplete key, or trailing comma before closing brackets
+  let candidate = out
+    .replace(/,\s*"[^"]*"\s*:\s*$/s, '')
+    .replace(/\{\s*"[^"]*"\s*:\s*$/s, '{')
+    .replace(/,\s*"[^"]*"\s*$/s, '')
+    .replace(/,\s*$/s, '')
+    .replace(/:\s*$/s, ': ""')
+    .replace(/,\s*([}\]])/g, '$1');
+
+  for (let i = stack.length - 1; i >= 0; i--) {
+    candidate += stack[i] === '{' ? '}' : ']';
+  }
+
+  const parsed = tryParseCleanJsonObject(candidate);
+  if (parsed) return parsed;
+
+  // Secondary salvage: backtrack to last complete comma/closing brace at top/nested level
+  const lastSafeBoundary = Math.max(
+    out.lastIndexOf('},'),
+    out.lastIndexOf('],'),
+    out.lastIndexOf('",')
+  );
+  if (lastSafeBoundary > 40) {
+    const trimmedPrefix = out.slice(0, lastSafeBoundary + 1);
+    const salvageStack: string[] = [];
+    let sIn = false;
+    let sEsc = false;
+    for (let i = 0; i < trimmedPrefix.length; i++) {
+      const ch = trimmedPrefix[i];
+      if (sIn) {
+        if (sEsc) sEsc = false;
+        else if (ch === '\\') sEsc = true;
+        else if (ch === '"') sIn = false;
+      } else if (ch === '"') {
+        sIn = true;
+      } else if (ch === '{' || ch === '[') {
+        salvageStack.push(ch);
+      } else if (ch === '}' || ch === ']') {
+        if (salvageStack.length > 0) salvageStack.pop();
+      }
+    }
+    let salvaged = trimmedPrefix.replace(/,\s*$/, '');
+    for (let i = salvageStack.length - 1; i >= 0; i--) {
+      salvaged += salvageStack[i] === '{' ? '}' : ']';
+    }
+    return tryParseCleanJsonObject(salvaged);
+  }
+
+  return null;
+}
+
+/**
+ * Safely extracts JSON even if wrapped in markdown code fences, double-encoded,
+ * containing unescaped control characters, or truncated mid-object near token limit.
+ * STRICTLY PROHIBITS dumping raw JSON or English schema keys into qualifiedSummary
+ * or whatsappMessage — flags `_needsStructuredRepair` when full recovery fails.
  */
 function safeParseGeminiPayload(
   rawText: string,
   fileName: string,
   scanMode: ScanMode
-): RawGeminiPayload {
+): RawGeminiPayload & { _needsStructuredRepair?: boolean } {
   const trimmed = rawText.trim();
 
-  // Attempt 1: Direct JSON parse
-  try {
-    return JSON.parse(trimmed) as RawGeminiPayload;
-  } catch {
-    // Continue to sanitization
-  }
+  // Attempt 1: Direct clean JSON parse (also unwraps double-encoded JSON strings)
+  const direct = tryParseCleanJsonObject(trimmed);
+  if (direct) return direct as RawGeminiPayload;
 
   // Attempt 2: Strip ```json ... ``` fences
   const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenceMatch?.[1]) {
-    try {
-      return JSON.parse(fenceMatch[1].trim()) as RawGeminiPayload;
-    } catch {
-      // Continue
+    const fenced = tryParseCleanJsonObject(fenceMatch[1].trim());
+    if (fenced) return fenced as RawGeminiPayload;
+    const fencedRepaired = tryRepairTruncatedJsonObject(fenceMatch[1].trim());
+    if (fencedRepaired) {
+      console.warn(
+        '[Lex Scan][processamento_resposta] JSON truncado dentro de bloco markdown recuperado com segurança.'
+      );
+      return {
+        ...(fencedRepaired as RawGeminiPayload),
+        _needsStructuredRepair: true,
+      };
     }
   }
 
@@ -1607,54 +1728,64 @@ function safeParseGeminiPayload(
   const firstBrace = trimmed.indexOf('{');
   const lastBrace = trimmed.lastIndexOf('}');
   if (firstBrace !== -1 && lastBrace > firstBrace) {
-    const candidate = trimmed.slice(firstBrace, lastBrace + 1);
-    try {
-      return JSON.parse(candidate) as RawGeminiPayload;
-    } catch {
-      // Continue to plain text/markdown graceful fallback
+    const sliced = tryParseCleanJsonObject(trimmed.slice(firstBrace, lastBrace + 1));
+    if (sliced) return sliced as RawGeminiPayload;
+  }
+
+  // Attempt 4: Truncated JSON structural auto-closure & salvage (recovers all completed fields!)
+  if (firstBrace !== -1) {
+    const repaired = tryRepairTruncatedJsonObject(trimmed);
+    if (repaired) {
+      console.warn(
+        '[Lex Scan][processamento_resposta] JSON truncado/parcial recuperado estruturalmente sem vazamento de chaves brutas.'
+      );
+      return {
+        ...(repaired as RawGeminiPayload),
+        _needsStructuredRepair: true,
+      };
     }
   }
 
-  // Attempt 4: Graceful text/markdown fallback without crashing JSON.parse
+  // Attempt 5: Zero-dump fallback — NEVER dump raw JSON or English schema keys into prose!
   console.error(
-    '[Lex Scan][processamento_resposta] Resposta não retornou em JSON puro; aplicando conversão segura de texto estruturado.'
+    '[Lex Scan][processamento_resposta] Resposta não retornou em JSON válido mesmo após reparo estrutural; bloqueando dump bruto e acionando reparo seguro.'
   );
 
   const cleanText = trimmed.replace(/^```[\w-]*\n?/gm, '').replace(/```$/gm, '').trim();
-  const previewSnippet =
-    cleanText.length > 420 ? `${cleanText.slice(0, 420).trim()}...` : cleanText;
+  const isRawJsonDump =
+    containsRawJsonOrEnglishSchemaLeak(cleanText) ||
+    /^\s*\{/.test(cleanText);
+
+  const safeSummary = isRawJsonDump
+    ? `A síntese estruturada de "${fileName}" exigiu consolidação adicional após truncamento de formatação do modelo. Consulte os blocos estruturados abaixo e a fonte original para conferência integral.`
+    : cleanText;
+
+  const isBook = scanMode === 'Scan de Livros / Obras';
 
   return {
-    isNormative: true,
+    _needsStructuredRepair: true,
+    isNormative: isBook ? false : true,
     identification: {
       documentAnalyzed: fileName,
       scanMode,
-      qualifiedSummary: cleanText,
+      qualifiedSummary: safeSummary,
     },
     priorities: [
       {
         urgency: 'Média',
         whatIsPriority:
-          'Conferir integralmente a síntese textual extraída do documento anexado',
-        whyForProfile: `O documento foi analisado no modo ${scanMode} e consolidado no resumo qualificado.`,
+          'Conferir integralmente a síntese estruturada frente ao texto original do PDF anexado',
+        whyForProfile: `O documento foi processado no modo ${scanMode} com proteção contra truncamento de formatação.`,
         documentReference: 'Conforme conteúdo integral do PDF anexado',
       },
     ],
     practicalGuidance: {
       routineChanges: [],
       actionsAndDeadlines: [],
-      attentionAndGaps: [
-        {
-          topic: 'Formatação parcial da resposta estruturada',
-          detail:
-            'O modelo retornou a síntese em texto corrido; todo o conteúdo extraído foi preservado na seção de Resumo Qualificado sem perda de informação.',
-          isOmissionOrGap: false,
-          documentReference: fileName,
-        },
-      ],
+      attentionAndGaps: [],
     },
     whatsappMessage: ensureBrandSignature(
-      `📌 ${APP_PRODUCT_NAME} — ${scanMode}\n\n📄 Documento: ${fileName}\n\n• ${previewSnippet}\n\n📱 A análise completa encontra-se disponível no aplicativo ${APP_PRODUCT_NAME}.`
+      `📌 ${APP_PRODUCT_NAME} — ${scanMode}\n\n📄 Documento: ${fileName}\n\n📱 A análise estruturada encontra-se disponível no aplicativo ${APP_PRODUCT_NAME}. Recomenda-se conferência na fonte oficial.`
     ),
   };
 }
@@ -1891,11 +2022,11 @@ async function createServer() {
 
         const booksDirectiveNote =
           scanMode === 'Scan de Livros / Obras'
-            ? ` CONTRATO OBRIGATÓRIO EM 3 ETAPAS (LIVROS/OBRAS): (PASSO 1 — ÍNDICE CANÔNICO PRÉVIO): consolide título canônico, autor/instituição (quando constar), GÊNERO ÚNICO em "literaryGenre" (PROIBIDO duplicar ou concatenar rótulos como "Ficção · Romance · Ficção"; deixe "subgenre" vazio ou distinto sem concatenar no título/rótulo), partes/capítulos reais do Índice Canônico, intervalo de páginas do PDF ("paginationDivergenceNote") e eventual truncamento final registrado ESTRITAMENTE como nota objetiva de integridade em "truncationOrIncompletenessAlert" sem rebaixar a profundidade da análise. (PASSO 2 — PROFUNDIDADE MÍNIMA POR FORMATO): (a) Resumo Executivo com tese central em 1–2 frases, arco causal completo (causa, conflito, virada, desfecho/lacuna — PROIBIDA "sinopse de orelha" rasa), personagens/atores consolidados por nome canônico sem cortes nem erros de português/OCR (ex.: "guardiã", indicativo "redescobre") e Seção 5 ("structureMethodsAndResources" e "deadlinesAndSystems") preenchida com dispositivos narrativos/conceituais, marcos temporais internos, artefatos-chave e limites reais (PROIBIDO linha genérica única como "Publicação da obra literária"); (b) Mapa Mental ("mindMap.branches"), Infográfico, Dashboard e Slides: cada nó/subtópico DEVE seguir o padrão "<O que ocorre> — <Tensão/efeito ou consequência> (<Referência verificável>)" — PROIBIDO índice telegráfico, títulos soltos ou quadros vazios; preencha "priorities" com 4–5 núcleos prioritários fundamentados (evento + tensão/efeito + referência). (PASSO 3 — GATE DE SANITIZAÇÃO E COERÊNCIA): zero "Isc-fejex.com.br", "FeJEx. Lex Scan", "FJx", "ΕΙΧΟ", "☐", LaTeX residual ("$...$"), reticências ("...") ou contradição entre contagem declarada e capítulos citados.`
+            ? ` ARQUITETURA PERMANENTE EM ATÉ 6 PÁGINAS (LIVROS/OBRAS — 7 BLOCOS CANÔNICOS): Defina OBRIGATORIAMENTE "isNormative": false e NUNCA emita campos normativos/escolares (normObject, revokedOrAlteredNorms, schoolDecisionsNeeded, vigência) nem chaves JSON em inglês no texto. (BLOCO 1 — IDENTIDADE E ENQUADRAMENTO): título canônico, autor/instituição (se constar), GÊNERO ÚNICO em "literaryGenre" (PROIBIDO duplicar ou concatenar rótulos), partes/capítulos reais do Índice Canônico, nota objetiva de integridade do PDF ("truncationOrIncompletenessAlert" apenas com ponto de corte, sem rebaixar a síntese) e 3–5 dados/marcos reais em "documentTheme.verifiedMetrics". (BLOCO 2 — TESE-GANCHO E SÍNTESE CAUSAL): tese em 1–2 frases precisas + síntese causal contínua (situação inicial -> estopim -> escalada -> virada -> desfecho/estado final) em português culto, sem "sinopse de orelha". (BLOCO 3 — ARQUITETURA POR PARTES/CAPÍTULOS): 4 dimensões causais (o que ocorre, mudança de tensão/hipótese, reconfiguração de personagens/forças, consequência para o arco seguinte + ref verificável). (BLOCO 4 — ELENCO E CONCEITOS): ficha única deduplicada por nome canônico (função, conflito interno, evolução, ref; sem cortes nem erros de português/OCR como "guardia", "redescubra", "per diante", palavras duplicadas). (BLOCO 5 — ESTRUTURA, MÉTODOS E MARCOS): arquitetura temporal, dispositivos literários/conceituais, artefatos-chave e limites reais (PROIBIDO "Publicação da obra literária"). (BLOCO 6 — DILEMAS, TRADIÇÕES E QUESTÕES EM ABERTO): paradoxos, obras/correntes citadas (explícito vs. implícito) e perguntas em aberto. (BLOCO 7 — ROTEIRO, VEREDITO E DERIVADOS): roteiro de estudo/debate, público leitor ideal, WhatsApp derivado dos Blocos 1, 2, 3 (comprimido) e 6 (1 linha), e Mapa Mental/Infográfico/Dashboard/Slides com 4–5 ramos e frases completas causa -> efeito + ref (zero índice seco, zero "Isc-fejex.com.br", "FeJEx. Lex Scan", "FJx", "ΕΙΧΟ", "☐", LaTeX "$...$" ou reticências).`
             : '';
 
         promptLines.push(
-          `Aplique integralmente o PROMPT-MESTRE — LEXSCAN FEJEX (Modelo 360°) na leitura completa do PDF anexado do início ao fim no modo "${scanMode}". NUNCA recuse o PDF (defina isNormative: true). Redija 100% de TODO o conteúdo em "${languageDirective}" (ZERO mistura de idiomas, ZERO notação LaTeX — nunca use $...$, $$...$$, $100/100$, \\text{}, \\frac{}{}, ^, _, {, }, \\ e nunca confunda "§" com "3").${booksDirectiveNote} Execute todas as etapas obrigatórias: (1) Identificação documental e classificação automática de gênero em "documentTheme.documentNature" e "documentTheme.contentArchetype", adaptando integralmente vocabulário e estrutura ao gênero real do texto (artigo/TCC científico, livro/obra, relatório ou norma) e evitando rótulos artificiais de norma quando o material for acadêmico, científico, literário ou executivo; (2) Abertura em pirâmide invertida pela tese/essência central em "documentTheme.coreThesis" e desdobramento elegante e não redundante em "identification.qualifiedSummary", com parágrafos curtos (\\n\\n), bullets objetivos (• ) e frases sempre completas com início, meio e fim — JAMAIS corte frases, dados, percentuais, autores ou achados com reticências ("..."); (3) Rastreabilidade precisa citando seção, capítulo/parte, tabela/figura e página real (diferenciando página da edição vs. página do PDF quando relevante) APENAS quando sustentados pelo PDF — se a localização exata não for verificável com segurança, declare explicitamente no idioma de saída em vez de estimar —, extraindo em "verifiedMetrics" APENAS dados numéricos explícitos na fonte ou [] se ausentes; (4) Separação clara entre o que consta na fonte, interpretação técnica e aplicação prática, declarando explicitamente lacunas, ambiguidades, limitações ou remissões externas sem inventar fatos nem repetir ideias entre seções; (5) Calibração de densidade conforme os entregáveis pré-selecionados (${selectedFormatNames}) mantendo prosa completa, clara e escaneável no Resumo Executivo Qualificado e concisão visual em mindMap, dashboard, infográfico, slides e whatsappMessage; (6) Auditoria silenciosa pré-entrega confrontando todo o rascunho com o PDF original e registro da Avaliação Final IQCR 0–100 honesta (Fidelidade 20, Completude 15, Precisão técnica 15, Profundidade 10, Organização 10, Clareza 10, Rastreabilidade 10, Aplicabilidade 5, Qualidade editorial 5) em "legalAudit.fidelityValidationSummary" — PROIBIDO atribuir 100/100 se houver truncamento, citação ambígua/não verificável ou divergência de paginação. Preencha todas as camadas estruturadas (identification com detectedLanguage, documentTheme, mindMap com 4 a 6 ramos temáticos personalizados e 2 a 4 subtópicos objetivos cada, executiveSummary, determinationMap, agentResponsibilities, deadlinesAndSystems, criticalRisks, relatedNormatives, implementationChecklist, priorities, practicalGuidance, legalAudit e whatsappMessage 100% no idioma de saída com linhas em branco entre blocos, bullets, emojis coerentes, aviso de conferência na fonte oficial e assinatura final ${APP_SIGNATURE}).`
+          `Aplique integralmente o PROMPT-MESTRE — LEXSCAN FEJEX (Modelo 360°) na leitura completa do PDF anexado do início ao fim no modo "${scanMode}". NUNCA recuse o PDF (${scanMode === 'Scan de Livros / Obras' ? 'defina isNormative: false e omita campos normativos/escolares' : 'defina isNormative: true'}). Redija 100% de TODO o conteúdo em "${languageDirective}" (ZERO mistura de idiomas, ZERO vazamento de chaves JSON em inglês, ZERO notação LaTeX — nunca use $...$, $$...$$, $100/100$, \\text{}, \\frac{}{}, ^, _, {, }, \\ e nunca confunda "§" com "3").${booksDirectiveNote} Execute todas as etapas obrigatórias: (1) Identificação documental e classificação automática de gênero em "documentTheme.documentNature" e "documentTheme.contentArchetype", adaptando integralmente vocabulário e estrutura ao gênero real do texto (artigo/TCC científico, livro/obra, relatório ou norma) e evitando rótulos artificiais de norma quando o material for acadêmico, científico, literário ou executivo; (2) Abertura em pirâmide invertida pela tese/essência central em "documentTheme.coreThesis" e desdobramento elegante e não redundante em "identification.qualifiedSummary", com parágrafos curtos (\\n\\n), bullets objetivos (• ) e frases sempre completas com início, meio e fim — JAMAIS corte frases, dados, percentuais, autores ou achados com reticências ("..."); (3) Rastreabilidade precisa citando seção, capítulo/parte, tabela/figura e página real (diferenciando página da edição vs. página do PDF quando relevante) APENAS quando sustentados pelo PDF — se a localização exata não for verificável com segurança, declare explicitamente no idioma de saída em vez de estimar —, extraindo em "verifiedMetrics" APENAS dados numéricos explícitos na fonte ou [] se ausentes; (4) Separação clara entre o que consta na fonte, interpretação técnica e aplicação prática, declarando explicitamente lacunas, ambiguidades, limitações ou remissões externas sem inventar fatos nem repetir ideias entre seções; (5) Calibração de densidade conforme os entregáveis pré-selecionados (${selectedFormatNames}) mantendo prosa completa, clara e escaneável no Resumo Executivo Qualificado e concisão visual em mindMap, dashboard, infográfico, slides e whatsappMessage; (6) Auditoria silenciosa pré-entrega confrontando todo o rascunho com o PDF original e registro da Avaliação Final IQCR 0–100 honesta (Fidelidade 20, Completude 15, Precisão técnica 15, Profundidade 10, Organização 10, Clareza 10, Rastreabilidade 10, Aplicabilidade 5, Qualidade editorial 5) em "legalAudit.fidelityValidationSummary" — PROIBIDO atribuir 100/100 se houver truncamento, citação ambígua/não verificável ou divergência de paginação. Preencha todas as camadas estruturadas (identification com detectedLanguage, documentTheme, mindMap com 4 a 6 ramos temáticos personalizados e 2 a 4 subtópicos objetivos cada, executiveSummary, determinationMap, agentResponsibilities, deadlinesAndSystems, criticalRisks, relatedNormatives, implementationChecklist, priorities, practicalGuidance, legalAudit e whatsappMessage 100% no idioma de saída com linhas em branco entre blocos, bullets, emojis coerentes, aviso de conferência na fonte oficial e assinatura final ${APP_SIGNATURE}).`
         );
 
         const estimatedPages =
@@ -2120,8 +2251,9 @@ async function createServer() {
               )
             : undefined;
 
+        const isBookScanMode = scanMode === 'Scan de Livros / Obras';
         const normalized: NormativeAnalysis = {
-          isNormative: true,
+          isNormative: isBookScanMode ? false : true,
           identification: {
             documentAnalyzed:
               parsed.identification?.documentAnalyzed?.trim() ||
@@ -2149,31 +2281,32 @@ async function createServer() {
             normalizedMindMap && normalizedMindMap.branches.length > 0
               ? normalizedMindMap
               : undefined,
-          executiveSummary: parsed.executiveSummary
-            ? {
-                normObject:
-                  parsed.executiveSummary.normObject?.trim() || defaultNotSpecified,
-                appliesTo:
-                  parsed.executiveSummary.appliesTo?.trim() || defaultNotSpecified,
-                purpose:
-                  parsed.executiveSummary.purpose?.trim() || defaultNotSpecified,
-                whatEffectivelyChanges:
-                  parsed.executiveSummary.whatEffectivelyChanges?.trim() ||
-                  defaultNotSpecified,
-                mainDeterminations:
-                  parsed.executiveSummary.mainDeterminations?.trim() ||
-                  defaultNotSpecified,
-                schoolDecisionsNeeded:
-                  parsed.executiveSummary.schoolDecisionsNeeded?.trim() ||
-                  defaultNotSpecified,
-                effectiveDate:
-                  parsed.executiveSummary.effectiveDate?.trim() ||
-                  defaultNotSpecified,
-                revokedOrAlteredNorms:
-                  parsed.executiveSummary.revokedOrAlteredNorms?.trim() ||
-                  locale.defaultNoRevocation,
-              }
-            : undefined,
+          executiveSummary:
+            !isBookScanMode && parsed.executiveSummary
+              ? {
+                  normObject:
+                    parsed.executiveSummary.normObject?.trim() || defaultNotSpecified,
+                  appliesTo:
+                    parsed.executiveSummary.appliesTo?.trim() || defaultNotSpecified,
+                  purpose:
+                    parsed.executiveSummary.purpose?.trim() || defaultNotSpecified,
+                  whatEffectivelyChanges:
+                    parsed.executiveSummary.whatEffectivelyChanges?.trim() ||
+                    defaultNotSpecified,
+                  mainDeterminations:
+                    parsed.executiveSummary.mainDeterminations?.trim() ||
+                    defaultNotSpecified,
+                  schoolDecisionsNeeded:
+                    parsed.executiveSummary.schoolDecisionsNeeded?.trim() ||
+                    defaultNotSpecified,
+                  effectiveDate:
+                    parsed.executiveSummary.effectiveDate?.trim() ||
+                    defaultNotSpecified,
+                  revokedOrAlteredNorms:
+                    parsed.executiveSummary.revokedOrAlteredNorms?.trim() ||
+                    locale.defaultNoRevocation,
+                }
+              : undefined,
           determinationMap: Array.isArray(parsed.determinationMap)
             ? parsed.determinationMap
                 .filter((item) => item && (item.determination || item.provision))
@@ -2414,10 +2547,10 @@ async function createServer() {
             stripSection8ForDelivery: false,
           });
 
-          // If severe structural/depth failure persists after deterministic remediation and
+          // If severe structural/depth failure or partial JSON recovery occurred and
           // time budget permits, run ONE targeted, non-fatal Gemini block-repair pass.
           if (
-            gateResult.audit.needsLlmRepair &&
+            (gateResult.audit.needsLlmRepair || Boolean(parsed._needsStructuredRepair)) &&
             !isProgressivePartial &&
             Date.now() - analyzeStartMs < 65_000
           ) {

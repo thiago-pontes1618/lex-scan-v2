@@ -12,6 +12,7 @@ import {
   DEFAULT_SELECTED_FORMATS,
   DELIVERABLE_FORMATS,
   FEJEX_BRAND_NAME,
+  isStructuredAnalysisOutcome,
   MAX_PDF_SIZE_LABEL,
   type AnalysisErrorInfo,
   type AnalysisOutcome,
@@ -825,10 +826,7 @@ export default function App() {
 
         const isOkStatus =
           uploadResult.status >= 200 && uploadResult.status < 300;
-        const hasValidOutcome =
-          Boolean(payload?.outcome) &&
-          typeof payload?.outcome === 'object' &&
-          payload?.outcome?.isNormative === true;
+        const hasValidOutcome = isStructuredAnalysisOutcome(payload?.outcome);
 
         if (!isOkStatus || !hasValidOutcome) {
           if (isOkStatus && !hasValidOutcome) {
@@ -969,7 +967,7 @@ export default function App() {
         const resolvedOutcome = payload!.outcome!;
         if (
           requestId !== analysisRequestIdRef.current ||
-          !resolvedOutcome.isNormative
+          !isStructuredAnalysisOutcome(resolvedOutcome)
         ) {
           return;
         }

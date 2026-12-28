@@ -18,10 +18,12 @@ import {
   type BookStructuralPreScanInput,
 } from './bookWorkProfile';
 import {
+  containsRawJsonOrEnglishSchemaLeak,
   sanitizeNormativeAnalysis,
   sanitizeNormativeText,
   sanitizeWhatsAppText,
 } from './textSanitizer';
+import { APP_PRODUCT_NAME } from '../types/normative';
 
 /**
  * PASSO 3 — GATE CENTRAL DE SANITIZAÇÃO, CONTRATO DE PROFUNDIDADE E REPROVAÇÃO
@@ -33,6 +35,8 @@ import {
  */
 
 export type BookGateIssueCode =
+  | 'RAW_JSON_OR_ENGLISH_KEY_LEAK'
+  | 'NORMATIVE_FIELD_LEAK'
   | 'FORBIDDEN_BRAND_OR_OCR_TOKEN'
   | 'RESIDUAL_LATEX'
   | 'BROKEN_NAME_OR_REF_LINEBREAK'
@@ -588,6 +592,217 @@ function ensureSubstantiveBookPriorities(
 }
 
 /**
+ * Guarantees Dashboard & Block 1 verified milestones/metrics NEVER zero out for Books/Works,
+ * deriving strictly real extracted counts/ranges from BookWorkProfile / pre-scan when absent.
+ */
+function ensureBookVerifiedMetrics(
+  analysis: NormativeAnalysis,
+  lang: ConcreteLanguage,
+  preScan?: BookStructuralPreScanInput
+): Array<{ label: string; value: string; reference: string }> {
+  const existing = (analysis.documentTheme?.verifiedMetrics ?? []).filter(
+    (m) =>
+      m &&
+      m.label &&
+      m.value &&
+      !containsRawJsonOrEnglishSchemaLeak(m.label) &&
+      !containsRawJsonOrEnglishSchemaLeak(m.value)
+  );
+  if (existing.length >= 2) {
+    return existing.slice(0, 6);
+  }
+
+  const isPt = lang === 'pt-BR';
+  const isEs = lang === 'es';
+  const bp = analysis.bookProfile;
+  const meta = bp?.structuralMeta;
+  const derived: Array<{ label: string; value: string; reference: string }> = [...existing];
+  const seen = new Set(derived.map((d) => normalizeBookEntityKey(d.label)));
+
+  const pushMetric = (label: string, value: string, reference: string) => {
+    const cleanVal = cleanBookFieldText(value, { stripNormativePrefix: true });
+    if (!cleanVal) return;
+    const key = normalizeBookEntityKey(label);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    derived.push({
+      label,
+      value: cleanVal,
+      reference: cleanBookFieldText(reference, { stripNormativePrefix: true }) || (isPt ? 'Estrutura do PDF' : 'PDF Structure'),
+    });
+  };
+
+  if (meta?.unifiedScopeLabel) {
+    pushMetric(
+      isPt ? 'Estrutura mapeada' : isEs ? 'Estructura mapeada' : 'Mapped structure',
+      meta.unifiedScopeLabel,
+      meta.pdfPageRange || meta.editionPageRange || (isPt ? 'Sumário / Corpo do PDF' : 'PDF Body')
+    );
+  } else if ((bp?.partsAndChapters?.length ?? 0) > 0) {
+    pushMetric(
+      isPt ? 'Blocos / Partes mapeados' : isEs ? 'Bloques / Partes mapeados' : 'Mapped parts / blocks',
+      `${bp!.partsAndChapters!.length}`,
+      bp!.partsAndChapters![0]?.pageIndication || (isPt ? 'Corpo da obra' : 'Work body')
+    );
+  }
+
+  const rangePageMatch = meta?.pdfPageRange?.match(/(\d+)\s*$/);
+  const totalPages =
+    preScan?.totalPdfPages ??
+    (rangePageMatch ? Number.parseInt(rangePageMatch[1], 10) : 0);
+  if (totalPages > 0) {
+    pushMetric(
+      isPt ? 'Extensão do arquivo PDF' : isEs ? 'Extensión del archivo PDF' : 'PDF file extent',
+      isPt ? `${totalPages} páginas` : isEs ? `${totalPages} páginas` : `${totalPages} pages`,
+      meta?.pdfPageRange || `pp. 1–${totalPages} (PDF)`
+    );
+  }
+
+  const actorCount = bp?.mainCharactersOrActors?.length ?? 0;
+  if (actorCount > 0) {
+    pushMetric(
+      isPt ? 'Elenco / Vozes canônicas' : isEs ? 'Elenco / Voces canónicas' : 'Canonical cast / voices',
+      `${actorCount}`,
+      bp?.mainCharactersOrActors?.[0]?.reference || (isPt ? 'Fichas consolidadas' : 'Consolidated profiles')
+    );
+  }
+
+  const dilemmaCount = bp?.centralDilemmas?.length ?? 0;
+  if (dilemmaCount > 0) {
+    pushMetric(
+      isPt ? 'Dilemas / Tensões centrais' : isEs ? 'Dilemas / Tensiones centrales' : 'Central dilemmas / tensions',
+      `${dilemmaCount}`,
+      bp?.centralDilemmas?.[0]?.reference || (isPt ? 'Bloco 6' : 'Block 6')
+    );
+  }
+
+  return derived.slice(0, 6);
+}
+
+/**
+ * BLOCO 7 — Derives the Books/Works WhatsApp summary EXCLUSIVELY from
+ * Block 1 (Identity), Block 2 (Thesis & Causal Synthesis), Block 3 (Compressed Arcs),
+ * and Block 6 (1-line central dilemma/open question), with zero system jargon and
+ * zero raw JSON/English leaks.
+ */
+export function buildCanonicalBookWhatsAppMessage(
+  analysis: NormativeAnalysis,
+  lang: ConcreteLanguage
+): string {
+  const isPt = lang === 'pt-BR';
+  const isEs = lang === 'es';
+  const bp = analysis.bookProfile;
+
+  const title =
+    cleanBookFieldText(bp?.workTitle || analysis.identification?.documentAnalyzed, {
+      stripNormativePrefix: true,
+    }) || (isPt ? 'Obra analisada' : isEs ? 'Obra analizada' : 'Analyzed work');
+  const author = cleanBookFieldText(bp?.authorOrInstitution ?? '', {
+    stripNormativePrefix: true,
+  });
+  const genre = normalizeSingleBookGenre(
+    bp?.literaryGenre || analysis.documentTheme?.documentNature,
+    isPt ? 'Livro / Obra' : isEs ? 'Libro / Obra' : 'Book / Work'
+  );
+  const scope = cleanBookFieldText(bp?.structuralMeta?.unifiedScopeLabel ?? '', {
+    stripNormativePrefix: true,
+  });
+
+  // Block 1: Identity
+  const identityLines = [
+    `📚 *${title}*`,
+    [author, genre, scope].filter(Boolean).join(' · '),
+  ].filter(Boolean);
+
+  // Block 2: Thesis + concise causal synthesis
+  const thesis = cleanBookFieldText(
+    bp?.centralPremiseOrThesis || analysis.documentTheme?.coreThesis || '',
+    { stripNormativePrefix: true }
+  );
+  const arcSummary = cleanBookFieldText(
+    bp?.narrativeOrArgumentativeArc ||
+      (analysis.identification?.qualifiedSummary ?? '').split(/\n\n+/)[0] ||
+      '',
+    { stripNormativePrefix: true }
+  );
+
+  // Block 3: Compressed arcs/parts (up to 3 concise bullets)
+  const partBullets = (bp?.partsAndChapters ?? [])
+    .slice(0, 3)
+    .map((p) => {
+      const ref = formatBookTraceableRef(p.pageIndication, p.partOrChapter, lang);
+      const core = cleanBookFieldText(p.synthesis, { stripNormativePrefix: true }).replace(
+        /\.$/,
+        ''
+      );
+      const shift = cleanBookFieldText(
+        p.tensionOrHypothesisShift || p.nextArcConsequence || '',
+        { stripNormativePrefix: true }
+      ).replace(/\.$/, '');
+      if (!core) return '';
+      const line = shift && !core.toLowerCase().includes(shift.toLowerCase().slice(0, 22))
+        ? `${core} — ${shift}`
+        : core;
+      return `• ${line}${ref ? ` (${ref})` : ''}.`;
+    })
+    .filter(Boolean);
+
+  // Block 6: 1-line central dilemma / open question
+  const topDilemma = bp?.centralDilemmas?.[0];
+  const dilemmaOneLine = topDilemma
+    ? cleanBookFieldText(
+        topDilemma.openQuestionOrReadingKey ||
+          `${topDilemma.dilemma}: ${topDilemma.tensionOrConflict}`,
+        { stripNormativePrefix: true }
+      )
+    : '';
+
+  const integrityNote = cleanBookFieldText(bp?.truncationOrIncompletenessAlert ?? '', {
+    stripNormativePrefix: true,
+  });
+
+  const blocks: string[] = [];
+  blocks.push(`📌 ${APP_PRODUCT_NAME} — ${isPt ? 'Livros / Obras' : isEs ? 'Libros / Obras' : 'Books / Works'}`);
+  blocks.push(identityLines.join('\n'));
+  if (thesis) {
+    blocks.push(
+      `${isPt ? '🎯 Tese central:' : isEs ? '🎯 Tesis central:' : '🎯 Core thesis:'} ${ensurePeriod(thesis)}`
+    );
+  }
+  if (arcSummary && (!thesis || !arcSummary.toLowerCase().includes(thesis.toLowerCase().slice(0, 32)))) {
+    blocks.push(
+      `${isPt ? '🧭 Síntese causal:' : isEs ? '🧭 Síntesis causal:' : '🧭 Causal arc:'} ${ensurePeriod(arcSummary)}`
+    );
+  }
+  if (partBullets.length > 0) {
+    blocks.push(
+      `${isPt ? '📖 Arquitetura da obra:' : isEs ? '📖 Arquitectura de la obra:' : '📖 Work architecture:'}\n${partBullets.join('\n')}`
+    );
+  }
+  if (dilemmaOneLine) {
+    blocks.push(
+      `${isPt ? '⚖️ Tensão central:' : isEs ? '⚖️ Tensión central:' : '⚖️ Core tension:'} ${ensurePeriod(dilemmaOneLine)}`
+    );
+  }
+  if (integrityNote) {
+    blocks.push(
+      `${isPt ? 'ℹ️ Nota de integridade do PDF:' : isEs ? 'ℹ️ Nota de integridad del PDF:' : 'ℹ️ PDF integrity note:'} ${ensurePeriod(integrityNote)}`
+    );
+  }
+
+  const fidelityLine = isPt
+    ? '📱 Consulte sempre a obra original; os demais entregáveis (Resumo em até 6 páginas, Mapa Mental, Dashboard, Infográfico e Slides) estão prontos no aplicativo.'
+    : isEs
+      ? '📱 Consulte siempre la obra original; los entregables completos (Resumen, Mapa Mental, Dashboard, Infografía y Diapositivas) están listos en la aplicación.'
+      : '📱 Always consult the original work; full deliverables (Executive Summary, Mind Map, Dashboard, Infographic & Slides) are ready in the app.';
+
+  blocks.push(fidelityLine);
+  blocks.push('FeJEx · Lex Scan | lsc-fejex.com.br');
+
+  return sanitizeWhatsAppText(blocks.join('\n\n'));
+}
+
+/**
  * Collects canonical author, character, and institutional names for atomic PDF
  * wrap protection across ALL Books/Works exporters (Summary, Mind Map, Dashboard,
  * Infographic, Slides) so names never break mid-token across lines.
@@ -665,6 +880,14 @@ export function auditBookPackageGate(
 
   for (const [field, text] of scanEntries) {
     if (!text) continue;
+    if (containsRawJsonOrEnglishSchemaLeak(text)) {
+      issues.push({
+        code: 'RAW_JSON_OR_ENGLISH_KEY_LEAK',
+        severity: 'error',
+        field,
+        detail: `Vazamento de JSON bruto ou chave técnica em inglês detectado em ${field}.`,
+      });
+    }
     if (FORBIDDEN_TOKEN_RE.test(text)) {
       issues.push({
         code: 'FORBIDDEN_BRAND_OR_OCR_TOKEN',
@@ -697,6 +920,24 @@ export function auditBookPackageGate(
         detail: `Erro ortográfico/OCR detectado em ${field} (ex.: "guardia").`,
       });
     }
+  }
+
+  // Enforce isNormative === false and absence of normative/school executiveSummary fields on Books/Works
+  if (analysis.isNormative === true) {
+    issues.push({
+      code: 'NORMATIVE_FIELD_LEAK',
+      severity: 'error',
+      field: 'isNormative',
+      detail: 'Perfil Livros/Obras deve manter isNormative: false.',
+    });
+  }
+  if (analysis.executiveSummary) {
+    issues.push({
+      code: 'NORMATIVE_FIELD_LEAK',
+      severity: 'error',
+      field: 'executiveSummary',
+      detail: 'Campos normativos/escolares (normObject, schoolDecisionsNeeded, revokedOrAlteredNorms) não devem existir em Livros/Obras.',
+    });
   }
 
   // Single genre check (no duplicate/concatenated labels)
@@ -808,6 +1049,7 @@ export function auditBookPackageGate(
   const errorIssues = issues.filter((i) => i.severity === 'error');
   const needsLlmRepair = errorIssues.some(
     (i) =>
+      i.code === 'RAW_JSON_OR_ENGLISH_KEY_LEAK' ||
       i.code === 'MISSING_SUMMARY_DEPTH' ||
       i.code === 'EMPTY_OR_GENERIC_SECTION_5'
   );
@@ -863,21 +1105,38 @@ export function runBookQualityGate(
     lang === 'en' ? 'Book / Reference Work' : lang === 'es' ? 'Libro / Obra' : 'Livro / Obra'
   );
 
-  // 4. Guarantee substantive Section 5 (never empty, never single generic line)
+  // 4. Guarantee substantive Section 5 (never empty, never single generic line) + verified metrics
   const substantiveSec5 = ensureSubstantiveBookSection5(
     refined,
     lang,
     options.bookPreScan
   );
+  const verifiedMetrics = ensureBookVerifiedMetrics(
+    refined,
+    lang,
+    options.bookPreScan
+  );
+
+  // Force isNormative = false and omit normative/school executiveSummary on Books/Works
+  const { executiveSummary: _strippedNormativeExecSummary, ...refinedWithoutExecSummary } =
+    refined;
 
   let gated: NormativeAnalysis = {
-    ...refined,
+    ...refinedWithoutExecSummary,
+    isNormative: false,
     documentTheme: refined.documentTheme
       ? {
           ...refined.documentTheme,
           documentNature: singleGenre,
+          verifiedMetrics,
         }
-      : undefined,
+      : {
+          domainArea: singleGenre,
+          documentNature: singleGenre,
+          thematicFocus: refined.bookProfile?.centralPremiseOrThesis || singleGenre,
+          coreThesis: refined.bookProfile?.centralPremiseOrThesis || '',
+          verifiedMetrics,
+        },
     bookProfile: refined.bookProfile
       ? {
           ...refined.bookProfile,
@@ -897,10 +1156,19 @@ export function runBookQualityGate(
     priorities: enrichedPriorities,
   };
 
-  // 6. Final string gate sweep (blocks Isc-fejex.com.br, FeJEx. Lex Scan, FJx, ΕΙΧΟ, ☐, LaTeX, typos)
-  gated = deepApplyBookStringGate(gated);
+  // 6. Derive clean WhatsApp message exclusively from Blocks 1, 2, 3 (compressed) and 6 (1 line)
+  if (gated.bookProfile) {
+    gated = {
+      ...gated,
+      whatsappMessage: buildCanonicalBookWhatsAppMessage(gated, lang),
+    };
+  }
 
-  // 7. Enforce Section 8 removal when preparing user-delivered Books/Works output
+  // 7. Final string gate sweep (blocks JSON/English leaks, Isc-fejex.com.br, FeJEx. Lex Scan, FJx, ΕΙΧΟ, ☐, LaTeX, typos)
+  gated = deepApplyBookStringGate(gated);
+  gated.isNormative = false;
+
+  // 8. Enforce Section 8 removal when preparing user-delivered Books/Works output
   if (options.stripSection8ForDelivery && gated.legalAudit) {
     const { legalAudit: _omitted, ...withoutAudit } = gated;
     gated = withoutAudit;

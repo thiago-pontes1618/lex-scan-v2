@@ -488,7 +488,7 @@ export interface BookWorkProfile {
 }
 
 export interface NormativeAnalysis {
-  isNormative: true;
+  isNormative: boolean;
   identification: {
     documentAnalyzed: string;
     scanMode?: ScanMode;
@@ -532,6 +532,24 @@ export interface NonNormativeRejection {
 }
 
 export type AnalysisOutcome = NormativeAnalysis | NonNormativeRejection;
+
+/**
+ * Discriminates a valid structured analysis outcome (including Books/Works where
+ * `isNormative === false`) from a NonNormativeRejection payload.
+ */
+export function isStructuredAnalysisOutcome(
+  outcome: unknown
+): outcome is NormativeAnalysis {
+  if (!outcome || typeof outcome !== 'object') return false;
+  const candidate = outcome as Record<string, unknown>;
+  if ('rejectionReason' in candidate && typeof candidate.rejectionReason === 'string') {
+    return false;
+  }
+  return (
+    typeof candidate.identification === 'object' &&
+    candidate.identification !== null
+  );
+}
 
 export interface SavedAnalysisRecord {
   id: string;

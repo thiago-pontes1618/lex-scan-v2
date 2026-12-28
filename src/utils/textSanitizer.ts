@@ -135,7 +135,93 @@ function normalizeVisualHomoglyphsAndOcrNoise(raw: string): string {
     .replace(/\bFeJEx\s*[·|–—-]\s*LexScan\b/gi, 'FeJEx · Lex Scan')
     .replace(/\(\s*FJx\s*\)/gi, '')
     .replace(/(?:^|\s)[·|–—-]\s*\bFJx\b/gi, '')
-    .replace(/\bFJx\b(?:\s*[·|–—-]\s*)?/gi, '');
+    .replace(/\bFJx\b(?:\s*[·|–—-]\s*)?/gi, '')
+    // 9. Strip ASCII control chars (except \n and \t), repair broken Portuguese truncations & duplicated adjacent words
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+    .replace(/\bper\s+diante\b/gi, (m) => (m[0] === 'P' ? 'Por diante' : 'por diante'))
+    .replace(/\b(segunda|ter[çc]a|quarta|quinta|sexta)-fe\b(?!ira)/gi, (m, day: string) =>
+      m[0] === m[0].toUpperCase() ? `${day}-Feira` : `${day}-feira`
+    )
+    .replace(/\b([A-Za-zÀ-ÿ]{4,})\s+\1\b/gi, '$1');
+}
+
+/**
+ * English JSON schema keys that must NEVER leak into user-facing prose, PDFs,
+ * Slides, Dashboard, Mind Map, Infographic, or WhatsApp output.
+ */
+export const ENGLISH_SCHEMA_KEY_LEAK_RE =
+  /"(?:isNormative|qualifiedSummary|mainCharactersOrActors|whatEffectivelyChanges|whatsappMessage|detectedLanguage|scanMode|normObject|revokedOrAlteredNorms|schoolDecisionsNeeded|determinationMap|agentResponsibilities|deadlinesAndSystems|criticalRisks|relatedNormatives|implementationChecklist|practicalGuidance|bookProfile|documentTheme|executiveSummary|legalAudit|fidelityValidationSummary|documentAnalyzed|partsAndChapters|centralDilemmas|structureMethodsAndResources|narrativeOrArgumentativeArc|centralPremiseOrThesis|tensionOrHypothesisShift|relationalShift|nextArcConsequence|openQuestionOrReadingKey)"\s*:|\b(?:isNormative|qualifiedSummary|mainCharactersOrActors|whatEffectivelyChanges|whatsappMessage|detectedLanguage|scanMode|normObject|revokedOrAlteredNorms|schoolDecisionsNeeded)\s*:/;
+
+/**
+ * Returns true if a string contains raw JSON structure or leaked English schema keys.
+ */
+export function containsRawJsonOrEnglishSchemaLeak(raw: unknown): boolean {
+  const s = String(raw ?? '');
+  if (!s || s.length < 8) return false;
+  if (ENGLISH_SCHEMA_KEY_LEAK_RE.test(s)) return true;
+  const trimmed = s.trim();
+  if (/^\{\s*"[a-zA-Z0-9_]+"\s*:/.test(trimmed)) return true;
+  if (/"[a-z][a-zA-Z]{5,}"\s*:\s*(?:true|false|\[|\{)/.test(trimmed)) return true;
+  return false;
+}
+
+/**
+ * Edge scrubber that removes leaked JSON fragments / English schema wrappers
+ * from prose strings so raw JSON can never render into PDFs, Slides, Dashboard,
+ * Mind Map, Infographic, or WhatsApp.
+ */
+export function scrubLeakedJsonSchemaArtifacts(raw: string): string {
+  if (!raw || !containsRawJsonOrEnglishSchemaLeak(raw)) return raw;
+
+  let text = raw;
+  // If the entire string is a JSON object containing qualifiedSummary/centralPremiseOrThesis, try extracting prose safely
+  const trimmed = text.trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      const idObj =
+        parsed.identification && typeof parsed.identification === 'object'
+          ? (parsed.identification as Record<string, unknown>)
+          : null;
+      const bpObj =
+        parsed.bookProfile && typeof parsed.bookProfile === 'object'
+          ? (parsed.bookProfile as Record<string, unknown>)
+          : null;
+      const extracted = [
+        typeof idObj?.qualifiedSummary === 'string' ? idObj.qualifiedSummary : '',
+        typeof bpObj?.centralPremiseOrThesis === 'string' ? bpObj.centralPremiseOrThesis : '',
+        typeof bpObj?.narrativeOrArgumentativeArc === 'string' ? bpObj.narrativeOrArgumentativeArc : '',
+      ]
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 20 && !containsRawJsonOrEnglishSchemaLeak(s));
+      if (extracted.length > 0) {
+        return extracted.join('\n\n');
+      }
+    } catch {
+      // Fall through to targeted regex scrubbing
+    }
+  }
+
+  // Strip literal key-value metadata lines like "isNormative": true, "detectedLanguage": "pt-BR", etc.
+  text = text
+    .replace(
+      /"?(?:isNormative|detectedLanguage|scanMode|outputLanguage)"?\s*:\s*(?:true|false|"[^"\n]{0,60}")\s*,?/gi,
+      ''
+    )
+    .replace(
+      /"?(?:qualifiedSummary|mainCharactersOrActors|whatEffectivelyChanges|whatsappMessage|normObject|revokedOrAlteredNorms|schoolDecisionsNeeded|determinationMap|agentResponsibilities|deadlinesAndSystems|criticalRisks|relatedNormatives|implementationChecklist|practicalGuidance|bookProfile|documentTheme|executiveSummary|legalAudit|fidelityValidationSummary|documentAnalyzed|partsAndChapters|centralDilemmas|structureMethodsAndResources|narrativeOrArgumentativeArc|centralPremiseOrThesis|tensionOrHypothesisShift|relationalShift|nextArcConsequence|openQuestionOrReadingKey|identification|mindMap|priorities)"?\s*:\s*/gi,
+      ''
+    )
+    .replace(/^\s*[\{\[\}\]]+\s*$/gm, '')
+    .replace(/[\{\}]/g, '')
+    .replace(/\\n/g, '\n')
+    .replace(/\\"/g, '"')
+    .replace(/",\s*"/g, '\n')
+    .replace(/(?:^|\n)\s*"([^"\n]+)"\s*,?(?=\n|$)/g, '\n$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  return text;
 }
 
 /**
@@ -169,7 +255,7 @@ export function sanitizeNormativeText(
   if (!input) return '';
 
   let text = normalizeVisualHomoglyphsAndOcrNoise(
-    String(input).replace(/\r\n?/g, '\n')
+    scrubLeakedJsonSchemaArtifacts(String(input).replace(/\r\n?/g, '\n'))
   );
 
   // 0. Normalize accidental double-escaped backslashes before LaTeX commands (e.g. \\circ -> \circ, \\$ -> \$)
@@ -747,11 +833,16 @@ export function sanitizeNormativeAnalysis(
         }
       : undefined;
 
+  const resolvedScanMode = safeId.scanMode ?? 'Scan de Normativas Legais';
+  const isBookMode =
+    resolvedScanMode === 'Scan de Livros / Obras' ||
+    Boolean(analysis?.bookProfile);
+
   const sanitized: NormativeAnalysis = {
-    isNormative: true,
+    isNormative: isBookMode ? false : true,
     identification: {
       documentAnalyzed: cleanPlain(safeId.documentAnalyzed),
-      scanMode: safeId.scanMode ?? 'Scan de Normativas Legais',
+      scanMode: resolvedScanMode,
       outputLanguage: safeId.outputLanguage,
       detectedLanguage: safeId.detectedLanguage,
       targetRole: safeId.targetRole,

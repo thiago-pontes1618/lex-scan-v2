@@ -160,7 +160,7 @@ function normalizeStoredRecords(parsed: unknown): SavedAnalysisRecord[] {
         selectedFormats: resolvedFormats,
         analysis: {
           ...item.analysis,
-          isNormative: true as const,
+          isNormative: resolvedMode === 'Scan de Livros / Obras' ? false : true,
           identification: {
             ...item.analysis.identification,
             scanMode: resolvedMode,
